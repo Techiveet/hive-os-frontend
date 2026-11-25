@@ -3,9 +3,19 @@
 import Link from "next/link";
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, KeyRound, UserPlus } from "lucide-react";
+import { Copy, KeyRound, UserCheck, UserPlus, UserX } from "lucide-react";
 import { toast } from "sonner";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,7 +26,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { learningApi, type LmsCreatedStaff, type LmsStaffRole } from "@/modules/Lms/api";
+import {
+  learningApi,
+  type LmsCreatedStaff,
+  type LmsStaffMember,
+  type LmsStaffRole,
+} from "@/modules/Lms/api";
 import { LMS_TOKENS, useLmsPublicBrand } from "@/modules/Lms/components/lms-site";
 import {
   LmsDashboardShell,
@@ -48,6 +63,7 @@ export default function StaffPage() {
   const [email, setEmail] = React.useState("");
   const [staffRole, setStaffRole] = React.useState<LmsStaffRole>("Teacher");
   const [created, setCreated] = React.useState<LmsCreatedStaff | null>(null);
+  const [deactivating, setDeactivating] = React.useState<LmsStaffMember | null>(null);
 
   const staff = useQuery({
     queryKey: ["lms", "staff"],
@@ -65,6 +81,16 @@ export default function StaffPage() {
     },
     onError: (error) =>
       toast.error(apiMessage(error, lms("admin.staff.toast.create_failed", "The account could not be created."))),
+  });
+
+  const setActive = useMutation({
+    mutationFn: ({ id, isActive }: { id: number; isActive: boolean }) => learningApi.setStaffActive(id, isActive),
+    onSuccess: (result) => {
+      toast.success(result.message);
+      queryClient.invalidateQueries({ queryKey: ["lms", "staff"] });
+    },
+    onError: (error) =>
+      toast.error(apiMessage(error, lms("admin.staff.toast.status_failed", "The account could not be updated."))),
   });
 
   const title = lms("admin.staff.title", "Staff");
@@ -190,15 +216,39 @@ export default function StaffPage() {
                     <p className="font-medium" style={{ color: LMS_TOKENS.navy }}>{member.name}</p>
                     <p className="text-sm" style={{ color: LMS_TOKENS.muted }}>{member.email}</p>
                   </div>
-                  <div className="text-right text-xs" style={{ color: LMS_TOKENS.muted }}>
-                    <p className="font-semibold" style={{ color: LMS_TOKENS.navy }}>{member.role}</p>
-                    <p>
-                      {!member.is_active
-                        ? lms("admin.staff.inactive", "Inactive")
-                        : member.must_change_password
-                          ? lms("admin.staff.invited", "Hasn't signed in yet")
-                          : lms("admin.staff.active", "Active")}
-                    </p>
+                  <div className="flex items-center gap-4">
+                    <div className="text-right text-xs" style={{ color: LMS_TOKENS.muted }}>
+                      <p className="font-semibold" style={{ color: LMS_TOKENS.navy }}>{member.role}</p>
+                      <p>
+                        {!member.is_active
+                          ? lms("admin.staff.inactive", "Inactive")
+                          : member.must_change_password
+                            ? lms("admin.staff.invited", "Hasn't signed in yet")
+                            : lms("admin.staff.active", "Active")}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={setActive.isPending}
+                      onClick={() => {
+                        if (member.is_active) {
+                          setDeactivating(member);
+                          return;
+                        }
+                        setActive.mutate({ id: member.id, isActive: true });
+                      }}
+                    >
+                      {member.is_active ? (
+                        <UserX className="mr-2 size-4" aria-hidden="true" />
+                      ) : (
+                        <UserCheck className="mr-2 size-4" aria-hidden="true" />
+                      )}
+                      {member.is_active
+                        ? lms("admin.staff.deactivate", "Deactivate")
+                        : lms("admin.staff.reactivate", "Reactivate")}
+                    </Button>
                   </div>
                 </li>
               ))}
@@ -206,6 +256,40 @@ export default function StaffPage() {
           )}
         </LmsPanel>
       </div>
+
+      <AlertDialog open={Boolean(deactivating)} onOpenChange={(open) => !open && setDeactivating(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{lms("admin.staff.deactivate_title", "Deactivate account")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deactivating ? (
+                <>
+                  {lms("admin.staff.deactivate_confirm", "Deactivate this account?")}{" "}
+                  <strong>{deactivating.name}</strong> —{" "}
+                  {lms(
+                    "admin.staff.deactivate_confirm_detail",
+                    "they will be signed out and unable to sign in. Their courses and records are kept, and you can reactivate them later.",
+                  )}
+                </>
+              ) : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{lms("common.cancel", "Cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (deactivating) {
+                  setActive.mutate({ id: deactivating.id, isActive: false });
+                }
+                setDeactivating(null);
+              }}
+            >
+              {lms("admin.staff.deactivate", "Deactivate")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </LmsDashboardShell>
   );
 }

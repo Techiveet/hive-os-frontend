@@ -14,6 +14,10 @@ import { LMS_TOKENS, useLmsPublicBrand } from "@/modules/Lms/components/lms-site
 export default function CertificatePrintPage() {
   const params = useParams<{ id: string }>();
   const { brandName } = useLmsPublicBrand();
+  // The certificate is always dark text on white (it must print that way), so
+  // it can't use LMS_TOKENS.navy/muted — those flip to light colours in dark mode.
+  const ink = LMS_TOKENS.navySolid;
+  const soft = "#4F547B";
 
   const certificate = useQuery({
     queryKey: ["lms", "certificate", params.id],
@@ -40,7 +44,7 @@ export default function CertificatePrintPage() {
       </div>
 
       {certificate.isPending ? (
-        <p className="text-center" style={{ color: LMS_TOKENS.muted }}>Loading certificate…</p>
+        <p className="text-center" style={{ color: soft }}>Loading certificate…</p>
       ) : !data ? (
         <p className="text-center text-red-600">This certificate could not be opened.</p>
       ) : !data.valid ? (
@@ -48,19 +52,19 @@ export default function CertificatePrintPage() {
       ) : (
         <section
           className="mx-auto flex aspect-[1.414/1] max-w-4xl flex-col items-center justify-center rounded-3xl border-[10px] bg-white p-10 text-center shadow-xl print:max-w-none print:rounded-none print:shadow-none"
-          style={{ borderColor: LMS_TOKENS.navy }}
+          style={{ borderColor: ink }}
         >
-          <p className="text-sm font-semibold uppercase tracking-[0.3em]" style={{ color: LMS_TOKENS.muted }}>{brandName}</p>
-          <h1 className="mt-6 text-4xl font-bold tracking-tight sm:text-5xl" style={{ color: LMS_TOKENS.navy }}>Certificate of Completion</h1>
-          <p className="mt-8 text-base" style={{ color: LMS_TOKENS.muted }}>This certifies that</p>
-          <p className="mt-3 text-3xl font-bold sm:text-4xl" style={{ color: LMS_TOKENS.navy }}>{data.learner_name}</p>
-          <p className="mt-6 text-base" style={{ color: LMS_TOKENS.muted }}>has successfully completed</p>
-          <p className="mt-3 max-w-2xl text-2xl font-semibold sm:text-3xl" style={{ color: LMS_TOKENS.navy }}>{data.course_title}</p>
-          <p className="mt-8 text-sm" style={{ color: LMS_TOKENS.muted }}>
+          <p className="text-sm font-semibold uppercase tracking-[0.3em]" style={{ color: soft }}>{brandName}</p>
+          <h1 className="mt-6 text-4xl font-bold tracking-tight sm:text-5xl" style={{ color: ink }}>Certificate of Completion</h1>
+          <p className="mt-8 text-base" style={{ color: soft }}>This certifies that</p>
+          <p className="mt-3 text-3xl font-bold sm:text-4xl" style={{ color: ink }}>{data.learner_name}</p>
+          <p className="mt-6 text-base" style={{ color: soft }}>has successfully completed</p>
+          <p className="mt-3 max-w-2xl text-2xl font-semibold sm:text-3xl" style={{ color: ink }}>{data.course_title}</p>
+          <p className="mt-8 text-sm" style={{ color: soft }}>
             {new Date(data.issued_at).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}
             {data.score !== null ? ` · score ${data.score}%` : ""}
           </p>
-          <p className="mt-6 text-xs" style={{ color: LMS_TOKENS.muted }}>
+          <p className="mt-6 text-xs" style={{ color: soft }}>
             Certificate {data.code}
             {verifyUrl ? <> · verify at <span className="break-all">{verifyUrl}</span></> : null}
           </p>

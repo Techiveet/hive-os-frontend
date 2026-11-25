@@ -350,6 +350,10 @@ export const learningApi = {
   getStaff: () => api.get<LmsStaffMember[]>(`${LMS_PREFIX}/staff`).then((res) => res.data),
   createStaff: (data: { name: string; email: string; role: LmsStaffRole }) =>
     api.post<{ data: LmsCreatedStaff; message: string }>(`${LMS_PREFIX}/staff`, data).then((res) => res.data),
+  setStaffActive: (id: number, isActive: boolean) =>
+    api
+      .patch<{ data: { id: number; is_active: boolean }; message: string }>(`${LMS_PREFIX}/staff/${id}/status`, { is_active: isActive })
+      .then((res) => res.data),
   searchUsers: (search: string) => api.get<LmsUser[]>(`${LMS_PREFIX}/users/search`, { params: { search } }).then((res) => res.data),
 };
 
