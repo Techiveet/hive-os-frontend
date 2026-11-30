@@ -272,10 +272,7 @@ export default function LmsStudentLoginPage() {
             an OAuth provider exists to put behind them.
           */}
 
-          <p className="mt-7 rounded-2xl px-4 py-3 text-center text-xs leading-5 text-[#4F547B]" style={{ backgroundColor: `${LMS_TOKENS.lavender}80` }}>
-            Demo learner: <strong style={{ color: LMS_TOKENS.navy }}>student@lms-demo.localhost</strong> / <strong style={{ color: LMS_TOKENS.navy }}>password</strong> · signed-in students continue in{" "}
-            <strong style={{ color: LMS_TOKENS.navy }}>My Learning</strong>.
-          </p>
+       
         </div>
       </LmsFormShell>
       <LmsSiteFooter brandSettings={brandSettings} brandName={brandName} />

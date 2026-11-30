@@ -19,6 +19,7 @@ import {
   ListChecks,
   LogOut,
   Megaphone,
+  Menu,
   MessageSquare,
   Settings,
   Star,
@@ -36,6 +37,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { logoutHiveSession } from "@/lib/auth-sync";
@@ -91,6 +98,12 @@ const STAFF: LmsDashboardRole[] = ["assistant", "instructor", "admin"];
 const AUTHORS: LmsDashboardRole[] = ["instructor", "admin"];
 /** Running the school itself: adding the people who teach. */
 const ADMINS: LmsDashboardRole[] = ["admin"];
+/** Screens that only make sense for someone who is taking courses. */
+const LEARNERS: LmsDashboardRole[] = ["learner"];
+/** Teachers and assistants: staff who are not administrators. */
+const TEACHING: LmsDashboardRole[] = ["assistant", "instructor"];
+/** Learners plus administrators (certificates are a learner thing; admins audit them). */
+const LEARNERS_AND_ADMINS: LmsDashboardRole[] = ["learner", "admin"];
 
 /**
  * Mirrors the template's dashboard sidebar, split by audience. A learner has no
@@ -99,10 +112,14 @@ const ADMINS: LmsDashboardRole[] = ["admin"];
  */
 const NAV_ITEMS: NavItem[] = [
   { key: "lms.nav.dashboard", label: "Dashboard", href: "/learn", icon: LayoutDashboard, roles: ALL },
-  { key: "lms.nav.my_courses", label: "My Courses", href: "/learn/courses", icon: BookOpen, roles: ALL },
-  { key: "lms.nav.bookmarks", label: "Bookmarks", href: "/learn/bookmarks", icon: Bookmark, roles: ALL },
-  { key: "lms.nav.grades", label: "Grades", href: "/learn/grades", icon: ListChecks, roles: ALL },
-  { key: "lms.nav.certificates", label: "Certificates", href: "/learn/certificates", icon: Award, roles: ALL },
+  // "My Courses" / "Grades" / "Bookmarks" / "Certificates" are what a student has.
+  // Teachers and assistants get the staff wording and none of the student-only ones.
+  { key: "lms.nav.my_courses", label: "My Courses", href: "/learn/courses", icon: BookOpen, roles: LEARNERS },
+  { key: "lms.nav.courses", label: "Courses", href: "/learn/courses", icon: BookOpen, roles: [...TEACHING, "admin"] },
+  { key: "lms.nav.bookmarks", label: "Bookmarks", href: "/learn/bookmarks", icon: Bookmark, roles: LEARNERS },
+  { key: "lms.nav.grades", label: "Grades", href: "/learn/grades", icon: ListChecks, roles: LEARNERS },
+  { key: "lms.nav.gradebook", label: "Gradebook", href: "/learn/grades", icon: ListChecks, roles: STAFF },
+  { key: "lms.nav.certificates", label: "Certificates", href: "/learn/certificates", icon: Award, roles: LEARNERS_AND_ADMINS },
   { key: "lms.nav.calendar", label: "Calendar", href: "/learn/calendar", icon: CalendarDays, roles: ALL },
   { key: "lms.nav.messages", label: "Messages", href: "/learn/messages", icon: MessageSquare, roles: ALL },
   { key: "lms.nav.create_course", label: "Create Course", href: "/learn/manage?tab=courses", icon: FileText, roles: AUTHORS },
@@ -425,6 +442,13 @@ export function LmsDashboardShell({
   const { resolvedTheme } = useTheme();
   const { hasModule } = useTenantModuleAccess();
   const items = React.useMemo(() => lmsNavForRole(role, hasModule), [role, hasModule]);
+  const [navOpen, setNavOpen] = React.useState(false);
+
+  // The drawer is navigation, not state: any route change closes it so the
+  // learner never lands on a page with the menu still covering the content.
+  React.useEffect(() => {
+    setNavOpen(false);
+  }, [pathname]);
 
   const isActive = React.useCallback(
     (href: string) => {
@@ -452,14 +476,26 @@ export function LmsDashboardShell({
         belongs where they actually spend their time, not only on the page they
         saw before signing up.
       */}
-      <LmsAnnouncementBar surface="learners" />
+      {role === "learner" ? <LmsAnnouncementBar surface="learners" /> : null}
 
       <header
         className="sticky top-0 z-30 [background-color:var(--lms-surface,#fff)]"
         style={{ borderBottom: `1px solid ${LMS_TOKENS.border}` }}
       >
         <div className="flex items-center justify-between gap-4 px-6 py-4 lg:px-8">
-          <Link href="/learn" className="shrink-0">
+          <div className="flex min-w-0 items-center gap-3">
+            {/* Below lg the sidebar is hidden entirely, so the menu has to live
+                here — without it mobile learners cannot reach any other page. */}
+            <button
+              type="button"
+              onClick={() => setNavOpen(true)}
+              aria-label="Open learning menu"
+              className="flex size-10 shrink-0 items-center justify-center rounded-xl transition hover:[background-color:var(--lms-light-bg,#F7F8FB)] lg:hidden"
+              style={{ color: LMS_TOKENS.navy }}
+            >
+              <Menu className="size-5" />
+            </button>
+            <Link href="/learn" className="shrink-0">
             {/* The dark logo variant, or the header reads as a dark-on-dark
                 smudge once the theme flips. */}
             <BrandMark
@@ -468,6 +504,7 @@ export function LmsDashboardShell({
               onDark={resolvedTheme === "dark"}
             />
           </Link>
+          </div>
           <div className="flex items-center gap-2">
             {actions}
             <LanguageSwitcher />
@@ -476,6 +513,33 @@ export function LmsDashboardShell({
           </div>
         </div>
       </header>
+
+      {/* Mobile navigation: the same role-filtered items as the desktop
+          sidebar, in a left slide-over. lg:hidden mirrors the aside's
+          hidden lg:block so exactly one of the two ever renders. */}
+      <Sheet open={navOpen} onOpenChange={setNavOpen}>
+        <SheetContent
+          side="left"
+          className="w-[280px] gap-0 p-0 sm:max-w-[280px]"
+          style={{ backgroundColor: "var(--lms-surface,#fff)", borderColor: LMS_TOKENS.border }}
+        >
+          <SheetHeader
+            className="px-5 py-4"
+            style={{ borderBottom: `1px solid ${LMS_TOKENS.border}` }}
+          >
+            <SheetTitle className="text-[17px] font-semibold" style={{ color: LMS_TOKENS.navy }}>
+              {brandName}
+            </SheetTitle>
+          </SheetHeader>
+          <nav className="flex flex-col gap-1 overflow-y-auto p-5" aria-label="Learning">
+            {items.map((item) => (
+              <div key={item.label} onClick={() => setNavOpen(false)}>
+                <SidebarLink item={item} active={isActive(item.href)} />
+              </div>
+            ))}
+          </nav>
+        </SheetContent>
+      </Sheet>
 
       <div className="flex">
         <aside

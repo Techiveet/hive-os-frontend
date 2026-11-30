@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import * as React from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowRight,
@@ -20,11 +20,10 @@ import {
   ShieldCheck,
   Users,
 } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { VideoPlayer } from "@/components/ui/video-player";
-import { getAccessToken, getStreamUrl } from "@/lib/runtime-context";
-import { cn } from "@/lib/utils";
+import { getAccessToken } from "@/lib/runtime-context";
 import {
   learningApi,
   publicLearningApi,
@@ -70,29 +69,15 @@ function formatDuration(minutes: number) {
   return rest ? `${hours}h ${rest}m` : `${hours}h`;
 }
 
-function LessonRow({
-  lesson,
-  index,
-  onPlay,
-  isActive,
-}: {
-  lesson: LmsPublicLesson;
-  index: number;
-  onPlay?: () => void;
-  isActive: boolean;
-}) {
+function LessonRow({ lesson, index }: { lesson: LmsPublicLesson; index: number }) {
   const Icon = LESSON_ICONS[lesson.content_type] ?? FileText;
-  const previewable = Boolean(lesson.preview_url);
 
   return (
     <div
-      className={cn(
-        "flex items-center gap-4 rounded-2xl border px-4 py-4 transition",
-        isActive ? "shadow-[0_10px_30px_-12px_rgba(100,64,251,0.5)]" : ""
-      )}
+      className="flex items-center gap-4 rounded-2xl border px-4 py-4"
       style={{
-        borderColor: isActive ? LMS_TOKENS.purple : LMS_TOKENS.border,
-        backgroundColor: isActive ? "rgba(100,64,251,0.08)" : LMS_TOKENS.surface,
+        borderColor: LMS_TOKENS.border,
+        backgroundColor: LMS_TOKENS.surface,
       }}
     >
       <span
@@ -116,32 +101,29 @@ function LessonRow({
           </span>
         </div>
       </div>
-      {previewable ? (
-        <button
-          type="button"
-          onClick={onPlay}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition"
-          style={{ backgroundColor: LMS_TOKENS.lavender, color: LMS_TOKENS.purple }}
-        >
-          <PlayCircle className="size-4" aria-hidden="true" />
-          Preview
-        </button>
-      ) : (
-        <span
-          className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium"
-          style={{ color: LMS_TOKENS.muted }}
-        >
-          <Lock className="size-3.5" aria-hidden="true" />
-          Locked
-        </span>
-      )}
+      <span
+        className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium"
+        style={{ color: LMS_TOKENS.muted }}
+      >
+        <Lock className="size-3.5" aria-hidden="true" />
+        Locked
+      </span>
     </div>
   );
+}
+
+function enrollErrorMessage(error: unknown) {
+  const response = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+  if (response) return response;
+  if (error instanceof Error && error.message) return error.message;
+  return "Could not enroll in this course.";
 }
 
 export default function CourseDetailPage() {
   const params = useParams<{ id: string }>();
   const courseId = Array.isArray(params?.id) ? params.id[0] : params?.id;
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const { brandSettings, brandName } = useLmsPublicBrand();
 
   const { data: course, isLoading, isError } = useQuery({
@@ -169,23 +151,19 @@ export default function CourseDetailPage() {
   });
 
   const isEnrolled = React.useMemo(
-    () => (myLearning ?? []).some((enrolment) => enrolment.course_id === courseId),
+    () => (myLearning ?? []).some((enrolment) => enrolment.course_id === courseId && enrolment.status !== "cancelled"),
     [myLearning, courseId],
   );
 
-  const previewLessons = React.useMemo(
-    () => (course?.lessons ?? []).filter((lesson) => Boolean(lesson.preview_url)),
-    [course]
-  );
-  const [activeLessonId, setActiveLessonId] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    setActiveLessonId(previewLessons[0]?.id ?? null);
-  }, [previewLessons]);
-
-  const activeLesson =
-    previewLessons.find((lesson) => lesson.id === activeLessonId) ?? previewLessons[0] ?? null;
-  const activeSrc = activeLesson?.preview_url ? getStreamUrl(activeLesson.preview_url) : null;
+  const enroll = useMutation({
+    mutationFn: () => learningApi.enrollInCourse(courseId as string),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["lms", "my-learning"] });
+      await queryClient.invalidateQueries({ queryKey: ["lms", "course", courseId] });
+      router.push(`/learn/courses/${courseId}`);
+    },
+    onError: (error: unknown) => toast.error(enrollErrorMessage(error)),
+  });
 
   const styleVars = { fontFamily: LMS_FONT_STACK } as React.CSSProperties;
 
@@ -308,44 +286,60 @@ export default function CourseDetailPage() {
       <section className="py-12 lg:py-16">
         <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[1fr_380px] lg:px-8">
           <div>
-            {/* Video player or locked poster */}
+            {/* Cover only. Lesson videos and files stay inside the course player after enrolment. */}
             <div className="overflow-hidden rounded-3xl">
-              {activeSrc ? (
-                <VideoPlayer
-                  key={activeLesson?.id}
-                  src={activeSrc}
-                  poster={undefined}
-                  title={activeLesson?.title}
-                  watermark={brandName}
-                  resumeKey={`lms-course:${course.id}:lesson:${activeLesson?.id ?? "preview"}`}
-                  className="!rounded-3xl"
-                />
-              ) : (
-                <div className="relative aspect-video w-full overflow-hidden rounded-3xl" style={{ backgroundColor: LMS_TOKENS.navySolid }}>
-                  <TemplateImage src={course.image} alt={`${course.title} preview`} priority />
-                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#140342]/70 text-center">
-                    <span
-                      className="grid size-16 place-items-center rounded-full text-white"
+              <div className="relative aspect-video w-full overflow-hidden rounded-3xl" style={{ backgroundColor: LMS_TOKENS.navySolid }}>
+                <TemplateImage src={course.image} alt={`${course.title} cover`} priority />
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#140342]/70 px-6 text-center">
+                  <span
+                    className="grid size-16 place-items-center rounded-full text-white"
+                    style={{ backgroundColor: LMS_TOKENS.purple }}
+                  >
+                    <Lock className="size-7" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className="text-lg font-bold text-white">
+                      {isEnrolled ? "You are enrolled" : "Lessons are locked"}
+                    </p>
+                    <p className="mt-1 text-sm text-white/70">
+                      {isEnrolled
+                        ? "Open the course to watch lessons and download materials."
+                        : signedIn
+                          ? "Enroll with this account to unlock the lessons. You do not need a new account."
+                          : "Create a learner account to enroll. Course materials stay hidden until you do."}
+                    </p>
+                  </div>
+                  {isEnrolled ? (
+                    <Button
+                      asChild
+                      className="h-11 rounded-lg px-6 font-medium text-white"
                       style={{ backgroundColor: LMS_TOKENS.purple }}
                     >
-                      <Lock className="size-7" aria-hidden="true" />
-                    </span>
-                    <div>
-                      <p className="text-lg font-bold text-white">Preview not available</p>
-                      <p className="mt-1 text-sm text-white/70">Register as a student to unlock all lessons.</p>
-                    </div>
+                      <Link href={`/learn/courses/${course.id}`}>Continue learning</Link>
+                    </Button>
+                  ) : signedIn ? (
+                    <Button
+                      type="button"
+                      disabled={enroll.isPending}
+                      onClick={() => enroll.mutate()}
+                      className="h-11 rounded-lg px-6 font-medium text-white"
+                      style={{ backgroundColor: LMS_TOKENS.purple }}
+                    >
+                      {enroll.isPending ? "Enrolling…" : "Enroll in this course"}
+                    </Button>
+                  ) : (
                     <Button
                       asChild
                       className="h-11 rounded-lg px-6 font-medium text-white"
                       style={{ backgroundColor: LMS_TOKENS.purple }}
                     >
                       <Link href={`${REGISTER_HREF}?course_id=${encodeURIComponent(course.id)}`}>
-                        Register to watch
+                        Register to enroll
                       </Link>
                     </Button>
-                  </div>
+                  )}
                 </div>
-              )}
+              </div>
             </div>
 
             {/* Overview */}
@@ -381,18 +375,7 @@ export default function CourseDetailPage() {
                   </p>
                 ) : (
                   course.lessons.map((lesson, index) => (
-                    <LessonRow
-                      key={lesson.id}
-                      lesson={lesson}
-                      index={index}
-                      isActive={Boolean(lesson.preview_url) && lesson.id === activeLesson?.id}
-                      onPlay={() => {
-                        setActiveLessonId(lesson.id);
-                        if (typeof window !== "undefined") {
-                          window.scrollTo({ top: 0, behavior: "smooth" });
-                        }
-                      }}
-                    />
+                    <LessonRow key={lesson.id} lesson={lesson} index={index} />
                   ))
                 )}
               </div>
@@ -408,18 +391,6 @@ export default function CourseDetailPage() {
               >
                 <div className="relative aspect-[16/10]" style={{ backgroundColor: LMS_TOKENS.lavender }}>
                   <TemplateImage src={course.image} alt={`${course.title} cover`} />
-                  {activeSrc ? (
-                    <button
-                      type="button"
-                      onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-                      className="absolute inset-0 grid place-items-center bg-[#140342]/30 transition hover:bg-[#140342]/45"
-                      aria-label="Play preview"
-                    >
-                      <span className="grid size-16 place-items-center rounded-full bg-white/90 text-[#6440FB] shadow-xl">
-                        <PlayCircle className="size-8" aria-hidden="true" />
-                      </span>
-                    </button>
-                  ) : null}
                 </div>
                 <div className="p-6">
                   <div className="flex items-baseline gap-2">
@@ -430,28 +401,40 @@ export default function CourseDetailPage() {
                       to enroll
                     </span>
                   </div>
-                  <Button
-                    asChild
-                    className="mt-5 h-13 w-full rounded-lg text-[15px] font-medium text-white shadow-lg"
-                    style={{ backgroundColor: LMS_TOKENS.purple, boxShadow: "0 16px 32px rgba(100,64,251,0.3)" }}
-                  >
-                    {isEnrolled ? (
+                  {isEnrolled ? (
+                    <Button
+                      asChild
+                      className="mt-5 h-13 w-full rounded-lg text-[15px] font-medium text-white shadow-lg"
+                      style={{ backgroundColor: LMS_TOKENS.purple, boxShadow: "0 16px 32px rgba(100,64,251,0.3)" }}
+                    >
                       <Link href={`/learn/courses/${course.id}`}>
                         Continue learning
                         <ArrowRight className="size-4" aria-hidden="true" />
                       </Link>
-                    ) : signedIn ? (
-                      <Link href="/learn/courses">
-                        Go to my courses
-                        <ArrowRight className="size-4" aria-hidden="true" />
-                      </Link>
-                    ) : (
+                    </Button>
+                  ) : signedIn ? (
+                    <Button
+                      type="button"
+                      disabled={enroll.isPending}
+                      onClick={() => enroll.mutate()}
+                      className="mt-5 h-13 w-full rounded-lg text-[15px] font-medium text-white shadow-lg"
+                      style={{ backgroundColor: LMS_TOKENS.purple, boxShadow: "0 16px 32px rgba(100,64,251,0.3)" }}
+                    >
+                      {enroll.isPending ? "Enrolling…" : "Enroll in this course"}
+                      <ArrowRight className="size-4" aria-hidden="true" />
+                    </Button>
+                  ) : (
+                    <Button
+                      asChild
+                      className="mt-5 h-13 w-full rounded-lg text-[15px] font-medium text-white shadow-lg"
+                      style={{ backgroundColor: LMS_TOKENS.purple, boxShadow: "0 16px 32px rgba(100,64,251,0.3)" }}
+                    >
                       <Link href={`${REGISTER_HREF}?course_id=${encodeURIComponent(course.id)}`}>
                         Enroll now
                         <ArrowRight className="size-4" aria-hidden="true" />
                       </Link>
-                    )}
-                  </Button>
+                    </Button>
+                  )}
 
                   {/* Only offered to a visitor who is not signed in — for
                       anyone else this link would end their session. */}
@@ -468,7 +451,7 @@ export default function CourseDetailPage() {
 
                   {signedIn && !isEnrolled ? (
                     <p className="mt-3 text-center text-[13px]" style={{ color: LMS_TOKENS.muted }}>
-                      You are not enrolled in this course yet — your instructor assigns it.
+                      Uses the account you are already signed in with, including if you are already in another course.
                     </p>
                   ) : null}
 

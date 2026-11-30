@@ -65,7 +65,7 @@ function CoursePlayerContent() {
   const queryClient = useQueryClient();
 
   const { brandSettings, brandName } = useLmsPublicBrand();
-  const { role } = useLmsRole();
+  const { role, isStaff } = useLmsRole();
 
   const course = useQuery({
     queryKey: ["lms", "course", courseId],
@@ -79,8 +79,24 @@ function CoursePlayerContent() {
   });
 
   const enrolment: LmsEnrollment | undefined = (myLearning.data ?? []).find(
-    (row) => row.course_id === courseId,
+    (row) => row.course_id === courseId && row.status !== "cancelled",
   );
+  // Lesson files, video, and article bodies belong to enrolled learners and course staff.
+  const canReadResources = Boolean(enrolment) || isStaff;
+
+  const enroll = useMutation({
+    mutationFn: () => learningApi.enrollInCourse(courseId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["lms", "my-learning"] });
+      await queryClient.invalidateQueries({ queryKey: ["lms", "course", courseId] });
+      toast.success("You are enrolled. Lesson materials are now available.");
+    },
+    onError: (error: unknown) =>
+      toast.error(
+        (error as { response?: { data?: { message?: string } } })?.response?.data?.message ??
+          "Could not enroll in this course.",
+      ),
+  });
 
   const lessons: LmsLesson[] = React.useMemo(
     () => [...(course.data?.lessons ?? [])].sort((a, b) => a.sort_order - b.sort_order),
@@ -195,7 +211,8 @@ function CoursePlayerContent() {
   };
 
   const title = course.data?.title ?? "Course";
-  const activeSrc = activeLesson?.resource_url ? getStreamUrl(activeLesson.resource_url) : null;
+  const activeSrc =
+    canReadResources && activeLesson?.resource_url ? getStreamUrl(activeLesson.resource_url) : null;
   const activeStatus = activeLesson ? progressByLesson.get(activeLesson.id)?.status : undefined;
 
   return (
@@ -211,7 +228,7 @@ function CoursePlayerContent() {
       }
       breadcrumbs={[
         { label: "Dashboard", href: "/learn" },
-        { label: "My Courses", href: "/learn/courses" },
+        { label: "Courses", href: "/learn/courses" },
         { label: title },
       ]}
     >
@@ -337,7 +354,7 @@ function CoursePlayerContent() {
                   ) : null}
                 </div>
 
-                {activeLesson?.content ? (
+                {canReadResources && activeLesson?.content ? (
                   <>
                     <h3 className="mt-8 text-[18px] font-medium" style={{ color: LMS_TOKENS.navy }}>
                       Description
@@ -348,7 +365,7 @@ function CoursePlayerContent() {
                   </>
                 ) : null}
 
-                {activeLesson?.resource_url && activeLesson.content_type !== "video" ? (
+                {canReadResources && activeLesson?.resource_url && activeLesson.content_type !== "video" ? (
                   <a
                     href={activeLesson.resource_url}
                     target="_blank"
@@ -361,7 +378,24 @@ function CoursePlayerContent() {
                   </a>
                 ) : null}
 
-                {activeLesson && (activeLesson.content || activeLesson.resource_url) ? (
+                {!canReadResources && !isStaff ? (
+                  <div className="mt-8 rounded-2xl border px-5 py-5" style={{ borderColor: LMS_TOKENS.border }}>
+                    <p className="text-[15px]" style={{ color: LMS_TOKENS.muted }}>
+                      Lesson videos and files stay locked until you enroll. You can join this course with the account you already have.
+                    </p>
+                    <Button
+                      type="button"
+                      className="mt-4"
+                      disabled={enroll.isPending}
+                      onClick={() => enroll.mutate()}
+                      style={{ backgroundColor: LMS_TOKENS.purple }}
+                    >
+                      {enroll.isPending ? "Enrolling…" : "Enroll in this course"}
+                    </Button>
+                  </div>
+                ) : null}
+
+                {canReadResources && activeLesson && (activeLesson.content || activeLesson.resource_url) ? (
                   <div className="mt-9 flex flex-wrap items-center justify-between gap-4">
                     <Button
                       variant="outline"
@@ -530,11 +564,20 @@ function CoursePlayerContent() {
               </LmsPanel>
             ) : null}
 
-            {!enrolment ? (
+            {!enrolment && !isStaff ? (
               <LmsPanel>
                 <p className="text-[15px]" style={{ color: LMS_TOKENS.muted }}>
-                  You are not enrolled in this course, so your progress will not be recorded.
+                  You are not enrolled in this course yet. Enroll to open the lessons and record progress.
                 </p>
+                <Button
+                  type="button"
+                  className="mt-4"
+                  disabled={enroll.isPending}
+                  onClick={() => enroll.mutate()}
+                  style={{ backgroundColor: LMS_TOKENS.purple }}
+                >
+                  {enroll.isPending ? "Enrolling…" : "Enroll in this course"}
+                </Button>
               </LmsPanel>
             ) : null}
           </aside>

@@ -291,15 +291,18 @@ export type LmsCoursePayload = Partial<Pick<
 
 export const learningApi = {
   getSummary: () => api.get<LmsSummary>(`${LMS_PREFIX}/summary`).then((res) => res.data),
-  getCourses: (params?: { search?: string; status?: LmsCourseStatus | "all"; level?: LmsCourseLevel | "all"; per_page?: number }) =>
+  getCourses: (params?: { search?: string; status?: LmsCourseStatus | "all"; level?: LmsCourseLevel | "all"; per_page?: number; mine?: boolean }) =>
     api.get<{ data: LmsCourse[] }>(`${LMS_PREFIX}/courses`, {
       params: {
         ...params,
         status: params?.status === "all" ? undefined : params?.status,
         level: params?.level === "all" ? undefined : params?.level,
+        mine: params?.mine ? 1 : undefined,
       },
     }).then((res) => res.data),
   getCourse: (id: string) => api.get<LmsCourse>(`${LMS_PREFIX}/courses/${id}`).then((res) => res.data),
+  enrollInCourse: (courseId: string) =>
+    api.post<LmsEnrollment>(`${LMS_PREFIX}/courses/${courseId}/enroll`).then((res) => res.data),
   createCourse: (data: LmsCoursePayload) => api.post<LmsCourse>(`${LMS_PREFIX}/courses`, data).then((res) => res.data),
   updateCourse: (id: string, data: LmsCoursePayload) => api.put<LmsCourse>(`${LMS_PREFIX}/courses/${id}`, data).then((res) => res.data),
   deleteCourse: (id: string) => api.delete(`${LMS_PREFIX}/courses/${id}`),
@@ -326,6 +329,11 @@ export const learningApi = {
     api.put<LmsEnrollment>(`${LMS_PREFIX}/enrollments/${id}`, data).then((res) => res.data),
   updateLessonProgress: (enrollmentId: string, lessonId: string, data: { status: "not_started" | "in_progress" | "completed"; progress_percent?: number; score?: number | null }) =>
     api.post<LmsLessonProgress>(`${LMS_PREFIX}/enrollments/${enrollmentId}/lessons/${lessonId}/progress`, data).then((res) => res.data),
+  // Course team: the teachers and assistants attached to a course besides its creator.
+  getCourseTeam: (courseId: string) =>
+    api.get<{ data: LmsCourseTeam }>(`${LMS_PREFIX}/courses/${courseId}/team`).then((res) => res.data.data),
+  syncCourseTeam: (courseId: string, userIds: number[]) =>
+    api.put<{ data: LmsCourseTeam }>(`${LMS_PREFIX}/courses/${courseId}/team`, { user_ids: userIds }).then((res) => res.data.data),
   getMyLearning: () => api.get<LmsEnrollment[]>(`${LMS_PREFIX}/my-learning`).then((res) => res.data),
   getLearners: () => api.get<LmsLearnerSummary[]>(`${LMS_PREFIX}/learners`).then((res) => res.data),
   getReports: () => api.get<LmsReports>(`${LMS_PREFIX}/reports`).then((res) => res.data),
@@ -434,3 +442,9 @@ export type LmsCreatedStaff = {
   /** Shown once, to be handed to the new member. Never returned again. */
   temporary_password: string;
 };
+
+export interface LmsCourseTeam {
+  owner_id: number | null;
+  members: { user_id: number; name: string | null; email: string | null }[];
+  candidates: { id: number; name: string; email: string; role: string | null }[];
+}

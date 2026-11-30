@@ -117,7 +117,9 @@ export default function LearningManagementPage({ initialTab = "overview" }: Lear
   const canViewCourses = hasAnyPermission(["view_lms_courses", "manage_lms_courses", "view_learning_management", "manage_learning_management"]);
   const canViewLearners = hasAnyPermission(["view_lms_learners", "manage_lms_enrollments", "manage_learning_management"]);
   const canViewReports = hasAnyPermission(["view_lms_reports", "manage_lms_reports", "manage_learning_management"]);
-  const canViewMyLearning = hasAnyPermission(["view_my_learning", "view_learning_management", "manage_learning_management"]);
+  // "My learning" is a student's view. view_learning_management is held by teachers and
+  // assistants too, so it must not unlock it; only the learner permission does.
+  const canViewMyLearning = hasAnyPermission(["view_my_learning"]);
   // Quizzes, assignments, grading, announcements, reviews, certificates and analytics live in the
   // learning portal (/learn). Inside the portal itself (this page is also mounted at /learn/manage)
   // the sidebar already has them, so the shortcuts only show on the ERP dashboard.
@@ -1096,6 +1098,7 @@ function CourseDialog({
             </Button>
           </DialogFooter>
         </form>
+        {course ? <CourseTeamSection courseId={course.id} /> : null}
       </DialogContent>
     </Dialog>
   );
@@ -1706,4 +1709,70 @@ function formatDate(value?: string | null) {
 
 function slug(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+}
+
+
+/**
+ * The people who work on this course besides its creator. This is how a Teaching
+ * Assistant is given the course they mark: a course is only visible to its
+ * creator, its team and administrators.
+ */
+function CourseTeamSection({ courseId }: { courseId: string }) {
+  const queryClient = useQueryClient();
+  const team = useQuery({
+    queryKey: ["lms", "course-team", courseId],
+    queryFn: () => learningApi.getCourseTeam(courseId),
+  });
+  const save = useMutation({
+    mutationFn: (userIds: number[]) => learningApi.syncCourseTeam(courseId, userIds),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["lms", "course-team", courseId], data);
+      toast.success("Course team updated.");
+    },
+    onError: (error) => toast.error(errorMessage(error, "Unable to update the course team.")),
+  });
+
+  const selected = new Set((team.data?.members ?? []).map((member) => member.user_id));
+  const toggle = (id: number, on: boolean) => {
+    const next = new Set(selected);
+    if (on) next.add(id);
+    else next.delete(id);
+    save.mutate([...next]);
+  };
+
+  return (
+    <div className="mt-6 space-y-3 border-t pt-5">
+      <div>
+        <p className="text-sm font-semibold">Course team</p>
+        <p className="text-sm text-muted-foreground">
+          Teachers and teaching assistants who can see and work on this course. Only you and the people ticked here
+          (and administrators) can open it.
+        </p>
+      </div>
+      {team.isPending ? (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      ) : (team.data?.candidates.length ?? 0) === 0 ? (
+        <p className="text-sm text-muted-foreground">No other teachers or assistants have been added to the system yet.</p>
+      ) : (
+        <ul className="space-y-2">
+          {team.data!.candidates.map((person) => (
+            <li key={person.id} className="flex items-center gap-3">
+              <Checkbox
+                id={`lms-team-${person.id}`}
+                checked={selected.has(person.id)}
+                disabled={save.isPending}
+                onCheckedChange={(value) => toggle(person.id, value === true)}
+              />
+              <Label htmlFor={`lms-team-${person.id}`} className="flex flex-col font-normal">
+                <span>
+                  {person.name} <span className="text-muted-foreground">· {person.role ?? "Staff"}</span>
+                </span>
+                <span className="text-xs text-muted-foreground">{person.email}</span>
+              </Label>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
