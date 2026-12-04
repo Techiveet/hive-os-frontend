@@ -378,6 +378,94 @@ textarea,
   background: hsl(var(--primary) / 0.4);
 }
 
+@media print {
+  @page logistics-quotation {
+    size: A4;
+    margin: 12mm;
+  }
+
+  html:has(.logistics-quotation-print-shell),
+  body:has(.logistics-quotation-print-shell) {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+
+  .logistics-quotation-print-shell {
+    position: static !important;
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  .logistics-quotation-print-frame {
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .logistics-quotation-print-scroll {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .logistics-quotation-print-card,
+  .logistics-quotation-print-paper {
+    position: static !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #fff !important;
+    box-shadow: none !important;
+    color: #111 !important;
+    padding: 0 !important;
+    backdrop-filter: none !important;
+  }
+
+  .logistics-quotation-print-shell .logistics-quotation-print-decoration,
+  .logistics-quotation-print-shell .logistics-quotation-print-chrome {
+    display: none !important;
+  }
+
+  .logistics-quotation-print-document,
+  .logistics-quotation-print-document * {
+    color: #111 !important;
+  }
+
+  .logistics-quotation-print-document {
+    max-width: none !important;
+    gap: 1rem !important;
+    page: logistics-quotation;
+  }
+
+  .logistics-quotation-print-paper {
+    gap: 1rem !important;
+  }
+
+  .logistics-quotation-print-document section {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  .logistics-quotation-print-document tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
 /* Mobile sidebar needs a visible internal scrollbar. */
 .hive-mobile-sidebar-scroll {
   overflow-x: hidden;

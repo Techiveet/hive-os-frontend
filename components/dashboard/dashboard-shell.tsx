@@ -53,6 +53,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   const isLandingStudioRoute = /^\/dashboard\/landing-library\/[^/]+\/(builder|preview)\/?$/.test(
     pathname,
   );
+  const isLogisticsQuotationPrintRoute =
+    /^\/dashboard\/logistics\/quotations\/[^/]+\/print\/?$/.test(pathname);
 
   useEffect(() => {
     // 🚀 DELAYED TRIGGER TO ENSURE DOM IS READY AND BRANDING IS APPLIED
@@ -158,31 +160,31 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="hive-noise relative h-screen w-screen overflow-hidden bg-background">
-      <div className="fixed inset-0 -z-10 pointer-events-none">
+    <div className={`hive-noise relative h-screen w-screen overflow-hidden bg-background${isLogisticsQuotationPrintRoute ? " logistics-quotation-print-shell" : ""}`}>
+      <div className="fixed inset-0 -z-10 pointer-events-none logistics-quotation-print-decoration">
         <div className="absolute inset-0 bg-primary/5 opacity-30 blur-3xl" />
       </div>
 
-      <div className="mx-auto flex h-full w-full max-w-[2400px] px-2 py-2 sm:px-4 sm:py-4 md:px-6 md:py-6 relative z-10 transition-all">
-        <DashboardSidebarDesktop collapsed={collapsed} onToggle={toggleCollapsed} />
+      <div className={`mx-auto flex h-full w-full max-w-[2400px] px-2 py-2 sm:px-4 sm:py-4 md:px-6 md:py-6 relative z-10 transition-all${isLogisticsQuotationPrintRoute ? " logistics-quotation-print-frame" : ""}`}>
+        <div className="contents logistics-quotation-print-chrome"><DashboardSidebarDesktop collapsed={collapsed} onToggle={toggleCollapsed} /></div>
 
         <div className="flex min-w-0 flex-1 flex-col h-full relative">
-          <DashboardTopbar />
+          <div className="contents logistics-quotation-print-chrome"><DashboardTopbar /></div>
 
           <main
             ref={mainRef}
-            className="mt-2 md:mt-4 flex-1 min-w-0 overflow-y-auto pr-0 sm:pr-1 scroll-smooth no-scrollbar"
+            className={`mt-2 md:mt-4 flex-1 min-w-0 overflow-y-auto pr-0 sm:pr-1 scroll-smooth no-scrollbar${isLogisticsQuotationPrintRoute ? " logistics-quotation-print-scroll" : ""}`}
           >
-            <div className="min-h-full w-full rounded-2xl md:rounded-[2.5rem] border border-border/40 bg-card/60 p-3 sm:p-5 md:p-6 lg:p-8 shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2 duration-500 relative overflow-hidden">
-              <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-transparent to-primary/5 pointer-events-none" />
+            <div className={`min-h-full w-full rounded-2xl md:rounded-[2.5rem] border border-border/40 bg-card/60 p-3 sm:p-5 md:p-6 lg:p-8 shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2 duration-500 relative overflow-hidden${isLogisticsQuotationPrintRoute ? " logistics-quotation-print-card" : ""}`}>
+              <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-transparent to-primary/5 pointer-events-none logistics-quotation-print-decoration" />
               <div className="relative z-10">
-                <TenantSubscriptionBillingGuard />
+                <div className="contents logistics-quotation-print-chrome"><TenantSubscriptionBillingGuard /></div>
                 {children}
               </div>
             </div>
           </main>
 
-          <div className="shrink-0 pt-2">
+          <div className="shrink-0 pt-2 logistics-quotation-print-chrome">
             <DashboardFooter />
           </div>
         </div>

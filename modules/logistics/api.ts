@@ -12,6 +12,9 @@ export const logisticsApi = {
   rateSheets: (params?: Record<string, unknown>) =>
     http.get(`${BASE}/rate-sheets`, { params }),
   rateSheet: (id: number | string) => http.get(`${BASE}/rate-sheets/${id}`),
+  marginRules: (params?: Record<string, unknown>) => http.get(`${BASE}/margin-rules`, { params }),
+  createMarginRule: (payload: Payload) => http.post(`${BASE}/margin-rules`, payload),
+  updateMarginRule: (id: number | string, payload: Payload) => http.put(`${BASE}/margin-rules/${id}`, payload),
   createRateSheet: (payload: Payload) =>
     http.post(`${BASE}/rate-sheets`, payload),
   reviseRateSheet: (id: number | string, version: Payload) =>
@@ -52,10 +55,11 @@ export const logisticsApi = {
       `${BASE}/quotations/${id}/revisions/${revisionId}/reject`,
       payload,
     ),
-  convertQuotation: (id: number | string, revisionId: number | string) =>
-    http.post(`${BASE}/quotations/${id}/revisions/${revisionId}/convert`),
+  convertQuotation: (id: number | string, revisionId: number | string, splitByProvider = false) =>
+    http.post(`${BASE}/quotations/${id}/revisions/${revisionId}/convert`, splitByProvider ? { split_by_provider: true } : undefined),
   bookings: (params?: Record<string, unknown>) =>
     http.get(`${BASE}/bookings`, { params }),
+  createBooking: (payload: Payload) => http.post(`${BASE}/bookings`, payload),
   booking: (id: number | string) => http.get(`${BASE}/bookings/${id}`),
   transitionBooking: (id: number | string, payload: Payload) =>
     http.post(`${BASE}/bookings/${id}/status`, payload),

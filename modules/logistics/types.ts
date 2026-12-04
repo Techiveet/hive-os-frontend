@@ -9,6 +9,11 @@ export interface LogisticsOption {
 export interface LogisticsSelectorOption extends LogisticsOption {
   meta?: Record<string, unknown>;
 }
+export interface LogisticsEmployee {
+  id: number;
+  employee_number: string;
+  primary_name: string;
+}
 export interface LogisticsReferences {
   customers: LogisticsOption[];
   employees: LogisticsOption[];
@@ -182,6 +187,15 @@ export interface RateLine {
   sell_rate: string;
   minimum_buy_amount?: string;
   minimum_sell_amount?: string;
+  maximum_buy_amount?: string;
+  maximum_sell_amount?: string;
+  percentage_base?: string;
+  is_optional?: boolean;
+  calculation_order?: number;
+  valid_from?: string | null;
+  valid_until?: string | null;
+  min_quantity?: string | null;
+  max_quantity?: string | null;
   charge_code?: LogisticsOption;
 }
 export interface RateSheetVersion {
@@ -209,6 +223,9 @@ export interface RateSheet {
   current_version: number;
   is_customer_specific: boolean;
   notes: string | null;
+  /** Highest draft version waiting for approval behind a live version (null when none). */
+  pending_version?: number | null;
+  equipment_type_id?: number | null;
   supplier?: LogisticsOption;
   customer?: LogisticsOption;
   transport_mode?: LogisticsOption;
@@ -228,6 +245,10 @@ export interface QuotationLine {
   buy_unit_rate?: string;
   buy_amount?: string;
   is_overridden: boolean;
+  charge_code_id?: number;
+  override_reason?: string | null;
+  /** Surcharge or discount added on top of the calculated rate. */
+  is_adjustment?: boolean;
 }
 export interface QuotationLeg {
   id: number;
@@ -268,11 +289,20 @@ export interface QuotationRevision {
   destination_node_id: number;
   requested_transport_mode_id: number | null;
   incoterm_id: number | null;
+  requested_transport_mode?: LogisticsOption | null;
+  incoterm?: LogisticsOption | null;
+  salesperson?: LogisticsEmployee | null;
+  operations_owner?: LogisticsEmployee | null;
   service_type: string | null;
   cargo_summary: string | null;
   requested_departure_at: string | null;
   valid_until: string;
   currency: string;
+  estimated_transit_minutes?: number | null;
+  salesperson_employee_id?: number | null;
+  operations_owner_employee_id?: number | null;
+  terms?: string | null;
+  notes?: string | null;
   total_sell: string;
   total_buy?: string;
   profit_amount?: string;
@@ -297,6 +327,8 @@ export interface FreightQuotation {
   current_revision: number;
   customer?: LogisticsOption;
   revision: QuotationRevision | null;
+  /** Booking and job created from the accepted revision (null until converted). */
+  conversion?: { booking_id: number; booking_number: string; job_id: number | null; job_number: string | null } | null;
   revision_history?: Array<{
     id: number;
     revision: number;
@@ -332,8 +364,8 @@ export interface Booking {
   id: number;
   booking_number: string;
   status: string;
-  quotation_revision_id: number;
-  quotation_option_id: number;
+  quotation_revision_id: number | null;
+  quotation_option_id: number | null;
   forwarding_job_id: number | null;
   sales_customer_id: number;
   provider_supplier_id: number | null;
@@ -348,6 +380,15 @@ export interface Booking {
   carrier_booking_reference: string | null;
   cargo_summary: string | null;
   notes: string | null;
+  lock_version: number;
+  current_amendment?: number;
+  documentation_cutoff_at?: string | null;
+  cargo_cutoff_at?: string | null;
+  equipment_request?: Array<{ equipment_type_id: number; quantity: number }> | null;
+  status_reason?: string | null;
+  cancellation_fee_amount?: string | null;
+  cancellation_fee_currency?: string | null;
+  legs?: Array<{ id: number; sequence: number; status: string; origin_node?: LogisticsOption; destination_node?: LogisticsOption; transport_mode?: LogisticsOption }>;
   customer?: LogisticsOption;
   provider?: LogisticsOption;
   transport_mode?: LogisticsOption;
@@ -554,6 +595,8 @@ export interface ForwardingJob {
   destination_node_id: number;
   primary_transport_mode_id: number | null;
   service_category: string | null;
+  shipment_direction?: string | null;
+  load_type?: string | null;
   incoterm_id: number | null;
   external_reference: string | null;
   planned_departure_at: string | null;
