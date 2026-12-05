@@ -7,9 +7,11 @@ import {
   ArrowLeft,
   Box,
   History,
+  Image as ImageIcon,
   Link2,
   Scale,
   ShieldCheck,
+  TriangleAlert,
 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -31,10 +33,8 @@ import type {
   Equipment,
   EquipmentAssignment,
   EquipmentFreeTimeRule,
-  ForwardingJob,
-  LogisticsReferences,
-  LogisticsOption,
 } from "@/modules/logistics/types";
+import { RecordPicker } from "@/modules/logistics/RecordPicker";
 import { useTranslation } from "@/store/use-translation";
 
 const EVENT_TYPES = [
@@ -92,20 +92,6 @@ export default function LogisticsEquipmentDetailPage({
         .then((response) => response.data.data as Equipment),
     enabled: Number.isInteger(id),
   });
-  const refs = useQuery({
-    queryKey: ["logistics", "references"],
-    queryFn: () =>
-      logisticsApi
-        .references()
-        .then((response) => response.data.data as LogisticsReferences),
-  });
-  const jobs = useQuery({
-    queryKey: ["logistics", "jobs", "equipment-assignment"],
-    queryFn: () =>
-      logisticsApi
-        .jobs({ per_page: 100 })
-        .then((response) => (response.data.data ?? []) as ForwardingJob[]),
-  });
   const freeTimeRules = useQuery({
     queryKey: ["logistics", "equipment-free-time-rules"],
     queryFn: () =>
@@ -138,7 +124,19 @@ export default function LogisticsEquipmentDetailPage({
     }: {
       assignment: number;
       payload: Record<string, unknown>;
-    }) => logisticsApi.recordEquipmentEvent(assignment, payload),
+    }) => {
+      const photo = payload.damage_photo;
+      const fields = Object.fromEntries(Object.entries(payload).filter(([key]) => key !== "damage_photo"));
+      if (photo instanceof File && photo.size > 0) {
+        const body = new FormData();
+        Object.entries(fields).forEach(([key, value]) => {
+          if (value !== null && value !== undefined && value !== "") body.append(key, String(value));
+        });
+        body.append("damage_photo", photo);
+        return logisticsApi.recordEquipmentEvent(assignment, body);
+      }
+      return logisticsApi.recordEquipmentEvent(assignment, fields);
+    },
     onSuccess: () => refresh(t("logistics.messages.event_recorded")),
     onError: (value) => setError(message(value)),
   });
@@ -258,31 +256,23 @@ export default function LogisticsEquipmentDetailPage({
                 <FieldLabel htmlFor="assignment-job">
                   {t("logistics.fields.job")}
                 </FieldLabel>
-                <NativeSelect
+                <RecordPicker
                   id="assignment-job"
                   name="forwarding_job_id"
+                  type="jobs"
                   required
-                >
-                  <option value="">{t("common.select")}</option>
-                  {jobs.data?.map((job) => (
-                    <option key={job.id} value={job.id}>
-                      {job.job_number} — {job.customer?.name}
-                    </option>
-                  ))}
-                </NativeSelect>
+                />
               </Field>
               <Field>
                 <FieldLabel htmlFor="assignment-node">
                   {t("logistics.fields.current_node")}
                 </FieldLabel>
-                <NativeSelect id="assignment-node" name="current_node_id">
-                  <option value="">{t("logistics.optional.none")}</option>
-                  {refs.data?.nodes.map((node) => (
-                    <option key={node.id} value={node.id}>
-                      {node.code} — {node.name}
-                    </option>
-                  ))}
-                </NativeSelect>
+                <RecordPicker
+                  id="assignment-node"
+                  name="current_node_id"
+                  type="nodes"
+                  emptyLabel={t("logistics.optional.none")}
+                />
               </Field>
               <Button
                 className="min-h-11 self-end"
@@ -308,8 +298,7 @@ export default function LogisticsEquipmentDetailPage({
                 canEvent={canEvent}
                 canUpdate={canUpdate}
                 canOverrideFreeTime={canOverrideFreeTime}
-                nodes={refs.data?.nodes ?? []}
-                freeTimeRules={freeTimeRules.data ?? []}
+                freeTimeRules={(freeTimeRules.data ?? []).filter((rule) => rule.is_active !== false)}
                 t={t}
                 onEvent={(payload) =>
                   eventMutation.mutate({ assignment: assignment.id, payload })
@@ -350,7 +339,6 @@ function AssignmentCard({
   canEvent,
   canUpdate,
   canOverrideFreeTime,
-  nodes,
   freeTimeRules,
   t,
   onEvent,
@@ -363,7 +351,6 @@ function AssignmentCard({
   canEvent: boolean;
   canUpdate: boolean;
   canOverrideFreeTime: boolean;
-  nodes: LogisticsOption[];
   freeTimeRules: EquipmentFreeTimeRule[];
   t: (key: string, fallback?: string) => string;
   onEvent: (payload: Record<string, unknown>) => void;
@@ -373,6 +360,12 @@ function AssignmentCard({
   pending: boolean;
 }) {
   const [eventType, setEventType] = React.useState(EVENT_TYPES[0]);
+  const openPhoto = async () => {
+    const response = await logisticsApi.equipmentDamagePhoto(assignment.id);
+    const url = URL.createObjectURL(response.data as Blob);
+    window.open(url, "_blank", "noopener");
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  };
   const submit = (
     event: React.FormEvent<HTMLFormElement>,
     callback: (payload: Record<string, unknown>) => void,
@@ -402,12 +395,26 @@ function AssignmentCard({
               {assignment.current_node?.name ?? "—"}
             </CardDescription>
           </div>
-          <Badge>
-            {t(
-              `logistics.status.${assignment.status}`,
-              assignment.status.replaceAll("_", " "),
-            )}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            {assignment.is_overweight ? (
+              <Badge variant="destructive">
+                <TriangleAlert aria-hidden="true" />
+                {t("logistics.equipment.overweight_by")} {assignment.overweight_kg} kg
+              </Badge>
+            ) : null}
+            {assignment.damage_file_entry_id ? (
+              <Button type="button" size="sm" variant="outline" onClick={openPhoto}>
+                <ImageIcon aria-hidden="true" />
+                {t("logistics.equipment.view_damage_photo")}
+              </Button>
+            ) : null}
+            <Badge>
+              {t(
+                `logistics.status.${assignment.status}`,
+                assignment.status.replaceAll("_", " "),
+              )}
+            </Badge>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-5">
@@ -513,17 +520,12 @@ function AssignmentCard({
                 <FieldLabel htmlFor={`event-node-${assignment.id}`}>
                   {t("logistics.fields.current_node")}
                 </FieldLabel>
-                <NativeSelect
+                <RecordPicker
                   id={`event-node-${assignment.id}`}
                   name="transport_node_id"
-                >
-                  <option value="">{t("logistics.optional.none")}</option>
-                  {nodes.map((node) => (
-                    <option key={node.id} value={node.id}>
-                      {node.code} — {node.name}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  type="nodes"
+                  emptyLabel={t("logistics.optional.none")}
+                />
               </Field>
               {eventType === "damage_detected" ? (
                 <>
@@ -553,6 +555,17 @@ function AssignmentCard({
                       id={`damage-notes-${assignment.id}`}
                       name="damage_notes"
                       required
+                    />
+                  </Field>
+                  <Field className="mt-3">
+                    <FieldLabel htmlFor={`damage-photo-${assignment.id}`}>
+                      {t("logistics.fields.damage_photo")}
+                    </FieldLabel>
+                    <Input
+                      id={`damage-photo-${assignment.id}`}
+                      name="damage_photo"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
                     />
                   </Field>
                 </>
@@ -654,7 +667,16 @@ function AssignmentCard({
                   </option>
                 </NativeSelect>
               </Field>
-              <input type="hidden" name="status" value="verified" />
+              <Field className="mt-3">
+                <FieldLabel htmlFor={`vgm-status-${assignment.id}`}>
+                  {t("logistics.fields.vgm_status")}
+                </FieldLabel>
+                <NativeSelect id={`vgm-status-${assignment.id}`} name="status" defaultValue="verified">
+                  <option value="verified">{t("logistics.vgm_status.verified")}</option>
+                  <option value="draft">{t("logistics.vgm_status.draft")}</option>
+                  <option value="rejected">{t("logistics.vgm_status.rejected")}</option>
+                </NativeSelect>
+              </Field>
               <input type="hidden" name="source" value="manual" />
               <Button
                 className="mt-3 min-h-11 w-full"
@@ -717,7 +739,9 @@ function AssignmentCard({
           <HistoryList
             title={t("logistics.equipment.events")}
             empty={t("logistics.empty.events")}
-            items={assignment.events?.map(
+            items={[...(assignment.events ?? [])]
+              .sort((a, b) => new Date(b.event_at).getTime() - new Date(a.event_at).getTime())
+              .map(
               (item) =>
                 `${t(`logistics.status.${item.event_type}`, item.event_type.replaceAll("_", " "))} · ${new Date(item.event_at).toLocaleString()}`,
             )}
@@ -733,7 +757,7 @@ function AssignmentCard({
             title={t("logistics.equipment.vgm")}
             empty={t("logistics.empty.events")}
             items={assignment.vgms?.map(
-              (item) => `${item.weight_kg} kg · ${item.method}`,
+              (item) => `${item.weight_kg} kg · ${item.method} · ${t(`logistics.vgm_status.${item.status}`, item.status)}`,
             )}
           />
         </div>

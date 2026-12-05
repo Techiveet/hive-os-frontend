@@ -466,6 +466,9 @@ export interface EquipmentAssignment {
   damage_severity: string | null;
   damage_notes: string | null;
   damage_file_entry_id: number | null;
+  free_time_rule_id?: number | null;
+  is_overweight?: boolean;
+  overweight_kg?: string | null;
   job?: { id: number; job_number: string; status: string };
   current_node?: LogisticsOption | null;
   legs?: Array<{
@@ -508,6 +511,9 @@ export interface EquipmentFreeTimeRule {
   start_event: string;
   free_days: number;
   currency: string;
+  demurrage_daily_rate?: string | null;
+  detention_daily_rate?: string | null;
+  is_active?: boolean;
   effective_date: string;
   expiry_date: string | null;
   supplier?: LogisticsOption | null;

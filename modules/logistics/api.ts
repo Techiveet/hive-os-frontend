@@ -5,9 +5,9 @@ type Payload = Record<string, unknown>;
 export const logisticsApi = {
   overview: () => http.get(`${BASE}/overview`),
   references: () => http.get(`${BASE}/reference-data`),
-  selector: (type: string, search = "", page = 1) =>
+  selector: (type: string, search = "", page = 1, ids?: number[]) =>
     http.get(`${BASE}/reference-data/select`, {
-      params: { type, search: search || undefined, page, per_page: 20 },
+      params: { type, search: search || undefined, page, per_page: 20, ids },
     }),
   rateSheets: (params?: Record<string, unknown>) =>
     http.get(`${BASE}/rate-sheets`, { params }),
@@ -102,13 +102,19 @@ export const logisticsApi = {
     http.post(`${BASE}/equipment`, payload),
   assignEquipment: (id: number | string, payload: Payload) =>
     http.post(`${BASE}/equipment/${id}/assignments`, payload),
-  recordEquipmentEvent: (assignmentId: number | string, payload: Payload) =>
+  recordEquipmentEvent: (assignmentId: number | string, payload: Payload | FormData) =>
     http.post(`${BASE}/equipment-assignments/${assignmentId}/events`, payload),
+  equipmentDamagePhoto: (assignmentId: number | string) =>
+    http.get(`${BASE}/equipment-assignments/${assignmentId}/damage-photo`, { responseType: "blob" }),
   recordEquipmentSeal: (assignmentId: number | string, payload: Payload) =>
     http.post(`${BASE}/equipment-assignments/${assignmentId}/seals`, payload),
   recordEquipmentVgm: (assignmentId: number | string, payload: Payload) =>
     http.post(`${BASE}/equipment-assignments/${assignmentId}/vgms`, payload),
   equipmentFreeTimeRules: () => http.get(`${BASE}/equipment/free-time-rules`),
+  createEquipmentFreeTimeRule: (payload: Payload) =>
+    http.post(`${BASE}/equipment/free-time-rules`, payload),
+  updateEquipmentFreeTimeRule: (id: number | string, payload: Payload) =>
+    http.put(`${BASE}/equipment/free-time-rules/${id}`, payload),
   applyEquipmentFreeTime: (assignmentId: number | string, payload: Payload) =>
     http.post(
       `${BASE}/equipment-assignments/${assignmentId}/free-time`,
@@ -207,5 +213,10 @@ export const logisticsApi = {
   partnerPortalJobs: () => http.get(`${BASE}/portal/partner/jobs`),
   partnerPortalJob: (id: number | string) => http.get(`${BASE}/portal/partner/jobs/${id}`),
   submitPartnerEvent: (id: number | string, payload: Payload) => http.post(`${BASE}/portal/partner/jobs/${id}/events`, payload),
+  quotationShares: (id: number | string, revisionId: number | string) => http.get(`${BASE}/quotations/${id}/revisions/${revisionId}/shares`),
+  createQuotationShare: (id: number | string, revisionId: number | string, payload: Payload) => http.post(`${BASE}/quotations/${id}/revisions/${revisionId}/shares`, payload),
+  revokeQuotationShare: (shareId: number | string) => http.post(`${BASE}/quotation-shares/${shareId}/revoke`),
+  publicQuotation: (token: string) => http.get(`${BASE}/public/quotations/${encodeURIComponent(token)}`),
+  respondPublicQuotation: (token: string, payload: Payload) => http.post(`${BASE}/public/quotations/${encodeURIComponent(token)}/respond`, payload),
   publicTracking: (token: string) => http.get(`${BASE}/public/track/${encodeURIComponent(token)}`),
 };
