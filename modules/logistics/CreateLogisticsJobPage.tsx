@@ -2,229 +2,331 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowLeft, ArrowUp, Calculator, Plus, Trash2 } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowLeft, Save } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { usePermissions } from "@/hooks/use-permissions";
 import { logisticsApi } from "@/modules/logistics/api";
-import { SERVICE_TYPES, apiError, toDateInput, toLocalInput, toUtcTimestamp } from "@/modules/logistics/constants";
-import type { FreightQuotation, LogisticsReferences } from "@/modules/logistics/types";
+import { apiError, LOAD_TYPES, LOAD_TYPE_LABELS, SERVICE_TYPES, SHIPMENT_DIRECTIONS, toUtcTimestamp } from "@/modules/logistics/constants";
+import type { LogisticsOption, LogisticsReferences } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
 
-type Change = React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>;
-type DraftLeg = { key: string; transport_mode_id: string; origin_node_id: string; destination_node_id: string; provider_supplier_id: string; estimated_departure_at: string; estimated_arrival_at: string };
-type DraftCargo = { key: string; description: string; quantity: string; package_type: string; gross_weight: string; volume_cbm: string; length_cm: string; width_cm: string; height_cm: string; hs_code: string; declared_value: string; declared_value_currency: string; is_hazardous: boolean; is_temperature_controlled: boolean };
-type DraftParty = { role: "shipper" | "consignee" | "notify_party"; legal_name: string; contact_name: string; email: string; phone: string; country_code: string; address_snapshot: string };
-type RateMatch = { rate_sheet_version_id: number; version: number; rate_sheet: { id: number; rate_sheet_number: string; name: string; currency: string }; calculation: { sell_total: string; buy_total?: string; profit_amount?: string; gross_margin_percentage?: string | null; markup_percentage?: string | null; is_complete: boolean; missing_components: Array<{ component: string }> } };
-type DraftAdjustment = { key: string; kind: "discount" | "surcharge"; charge_code_id: string; description_snapshot: string; amount: string; buy_amount: string; override_reason: string };
-type DraftOption = { key: string; label: string; provider_supplier_id: string; legs: DraftLeg[]; inputs: Record<string, string>; matches: RateMatch[] | null; selected: number | null; signature: string | null; adjustments: DraftAdjustment[] };
+const employeeLabel = (employee: LogisticsOption) => {
+  const identifier = employee.employee_number ?? employee.code;
+  const name = employee.primary_name ?? employee.name;
+  return identifier ? `${identifier} — ${name}` : name;
+};
 
-const uid = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Math.random()));
-const newLeg = (): DraftLeg => ({ key: uid(), transport_mode_id: "", origin_node_id: "", destination_node_id: "", provider_supplier_id: "", estimated_departure_at: "", estimated_arrival_at: "" });
-const newCargo = (): DraftCargo => ({ key: uid(), description: "", quantity: "1", package_type: "", gross_weight: "", volume_cbm: "", length_cm: "", width_cm: "", height_cm: "", hs_code: "", declared_value: "", declared_value_currency: "USD", is_hazardous: false, is_temperature_controlled: false });
-const newOption = (label: string): DraftOption => ({ key: uid(), label, provider_supplier_id: "", legs: [newLeg()], inputs: {}, matches: null, selected: null, signature: null, adjustments: [] });
-const newAdjustment = (): DraftAdjustment => ({ key: uid(), kind: "discount", charge_code_id: "", description_snapshot: "", amount: "", buy_amount: "", override_reason: "" });
-const emptyParty = (role: DraftParty["role"]): DraftParty => ({ role, legal_name: "", contact_name: "", email: "", phone: "", country_code: "", address_snapshot: "" });
-const emptyHeader = { sales_customer_id: "", origin_node_id: "", destination_node_id: "", requested_transport_mode_id: "", incoterm_id: "", service_type: "door_to_door", currency: "USD", requested_departure_at: "", valid_until: "", transit_days: "", salesperson_employee_id: "", operations_owner_employee_id: "", cargo_summary: "", terms: "", notes: "" };
-/** Extra quantities some rate bases need. Weight, volume and package count are derived from the cargo lines. */
-const EXTRA_INPUTS: Array<[string, string, string]> = [["container_count", "logistics.inputs.container_count", "Containers"], ["teu", "logistics.inputs.teu", "TEU"], ["feu", "logistics.inputs.feu", "FEU"], ["chargeable_weight_kg", "logistics.inputs.chargeable_weight", "Chargeable weight (kg)"], ["distance_km", "logistics.inputs.distance", "Distance (km)"], ["manual_amount", "logistics.inputs.manual_amount", "Manual amount (buy and sell)"], ["manual_buy_amount", "logistics.inputs.manual_buy", "Manual buy amount"], ["manual_sell_amount", "logistics.inputs.manual_sell", "Manual sell amount"]];
-const str = (value: unknown) => (value === null || value === undefined ? "" : String(value));
-const sum = (values: string[]) => String(Number(values.reduce((total, value) => total + (Number(value) || 0), 0).toFixed(3)));
-/** Readable, de-duplicated list of the quantities a rate still needs (the API can repeat a component). */
-const missingList = (components: Array<{ component: string }>) => Array.from(new Set(components.map((item) => item.component.replaceAll("_", " ")))).join(", ");
+const blankToNull = (value: FormDataEntryValue | null) => {
+  const text = String(value ?? "").trim();
+  return text || null;
+};
 
-export default function CreateLogisticsQuotationPage({ quotationId }: { quotationId?: string }) {
-  const { t } = useTranslation(); const router = useRouter(); const { hasAnyPermission, isLoaded } = usePermissions();
-  const revising = Boolean(quotationId);
-  const canOverride = hasAnyPermission(["override_logistics_rates", "manage_logistics"]);
-  const allowed = isLoaded && hasAnyPermission(revising ? ["update_logistics_quotations", "manage_logistics"] : ["create_logistics_quotations", "manage_logistics"]);
-  const [header, setHeader] = React.useState(emptyHeader);
-  const [cargo, setCargo] = React.useState<DraftCargo[]>([newCargo()]);
-  const [parties, setParties] = React.useState<DraftParty[]>([emptyParty("shipper"), emptyParty("consignee"), emptyParty("notify_party")]);
-  const [options, setOptions] = React.useState<DraftOption[]>(() => [newOption(t("logistics.quotations.primary_option", "Option A"))]);
-  const [error, setError] = React.useState(""); const [saving, setSaving] = React.useState(false); const [lookingUp, setLookingUp] = React.useState<string | null>(null);
-  const [seeded, setSeeded] = React.useState(false);
-  const refsQuery = useQuery({ queryKey: ["logistics", "references"], queryFn: () => logisticsApi.references().then((response) => response.data.data as LogisticsReferences) });
-  const sourceQuery = useQuery({ queryKey: ["logistics", "quotation", quotationId], queryFn: () => logisticsApi.quotation(quotationId as string).then((response) => response.data.data as FreightQuotation), enabled: revising });
-  const refs = refsQuery.data;
+export default function CreateLogisticsJobPage() {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const { hasAnyPermission, isLoaded } = usePermissions();
+  const allowed = isLoaded && hasAnyPermission(["create_logistics_jobs", "manage_logistics"]);
+  const [error, setError] = React.useState("");
+  const [notice, setNotice] = React.useState("");
+  const [plannedDepartureAt, setPlannedDepartureAt] = React.useState("");
+  const [plannedArrivalAt, setPlannedArrivalAt] = React.useState("");
+  const [submittedForApproval, setSubmittedForApproval] = React.useState(false);
 
-  // Revision mode: start from the current revision so the user edits rather than retypes. Prices are re-quoted from today's rates.
-  React.useEffect(() => {
-    const quotation = sourceQuery.data; const revision = quotation?.revision;
-    if (!quotation || !revision || seeded) return;
-    setHeader({ ...emptyHeader, sales_customer_id: str(quotation.customer?.id), origin_node_id: str(revision.origin_node_id), destination_node_id: str(revision.destination_node_id), requested_transport_mode_id: str(revision.requested_transport_mode_id), incoterm_id: str(revision.incoterm_id), service_type: revision.service_type ?? "", currency: revision.currency, requested_departure_at: toLocalInput(revision.requested_departure_at), valid_until: "", transit_days: revision.estimated_transit_minutes ? String(Math.round(revision.estimated_transit_minutes / 1440)) : "", salesperson_employee_id: str(revision.salesperson_employee_id), operations_owner_employee_id: str(revision.operations_owner_employee_id), cargo_summary: revision.cargo_summary ?? "", terms: revision.terms ?? "", notes: revision.notes ?? "" });
-    if (revision.cargo.length) setCargo(revision.cargo.map((item) => ({ ...newCargo(), description: str(item.description), quantity: str(item.quantity) || "1", package_type: str(item.package_type), gross_weight: str(item.gross_weight), volume_cbm: str(item.volume_cbm), length_cm: str(item.length_cm), width_cm: str(item.width_cm), height_cm: str(item.height_cm), hs_code: str(item.hs_code), declared_value: str(item.declared_value), declared_value_currency: str(item.declared_value_currency) || "USD", is_hazardous: Boolean(item.is_hazardous), is_temperature_controlled: Boolean(item.is_temperature_controlled) })));
-    setParties((["shipper", "consignee", "notify_party"] as const).map((role) => { const found = revision.parties.find((party) => party.role === role); return found ? { ...emptyParty(role), legal_name: str(found.legal_name), contact_name: str(found.contact_name), email: str(found.email), phone: str(found.phone), country_code: str(found.country_code), address_snapshot: str(found.address_snapshot) } : emptyParty(role); }));
-    if (revision.options.length) setOptions(revision.options.map((option) => ({ ...newOption(option.label), provider_supplier_id: str(option.provider?.id), legs: option.legs.length ? option.legs.map((leg) => ({ key: uid(), transport_mode_id: str(leg.transport_mode_id), origin_node_id: str(leg.origin_node_id), destination_node_id: str(leg.destination_node_id), provider_supplier_id: str(leg.provider_supplier_id), estimated_departure_at: toLocalInput(leg.estimated_departure_at), estimated_arrival_at: toLocalInput(leg.estimated_arrival_at) })) : [newLeg()], adjustments: option.lines.filter((line) => line.is_adjustment).map((line) => ({ key: uid(), kind: Number(line.sell_amount) < 0 ? "discount" as const : "surcharge" as const, charge_code_id: str(line.charge_code_id), description_snapshot: line.description, amount: String(Math.abs(Number(line.sell_amount))), buy_amount: line.buy_amount && Number(line.buy_amount) > 0 ? line.buy_amount : "", override_reason: str(line.override_reason) })) })));
-    setSeeded(true);
-  }, [sourceQuery.data, seeded]);
+  const references = useQuery({
+    queryKey: ["logistics", "references"],
+    queryFn: () =>
+      logisticsApi.references().then((response) => response.data.data as LogisticsReferences),
+    enabled: allowed,
+  });
 
-  const setH = (name: keyof typeof emptyHeader) => (event: Change) => setHeader((current) => ({ ...current, [name]: event.target.value }));
-  const patchOption = (index: number, patch: Partial<DraftOption>) => setOptions((current) => current.map((option, position) => (position === index ? { ...option, ...patch } : option)));
-  const patchCargo = (index: number, patch: Partial<DraftCargo>) => setCargo((current) => current.map((item, position) => (position === index ? { ...item, ...patch } : item)));
-  const patchParty = (role: DraftParty["role"], patch: Partial<DraftParty>) => setParties((current) => current.map((party) => (party.role === role ? { ...party, ...patch } : party)));
-  const patchLeg = (optionIndex: number, legIndex: number, patch: Partial<DraftLeg>) => setOptions((current) => current.map((option, position) => (position === optionIndex ? { ...option, legs: option.legs.map((leg, legPosition) => (legPosition === legIndex ? { ...leg, ...patch } : leg)) } : option)));
-  const moveLeg = (optionIndex: number, legIndex: number, direction: -1 | 1) => setOptions((current) => current.map((option, position) => { if (position !== optionIndex) return option; const target = legIndex + direction; if (target < 0 || target >= option.legs.length) return option; const legs = [...option.legs]; [legs[legIndex], legs[target]] = [legs[target], legs[legIndex]]; return { ...option, legs }; }));
+  const createJob = useMutation({
+    mutationFn: (payload: Record<string, unknown>) => logisticsApi.createJob(payload),
+    onSuccess: (response) => {
+      setError("");
+      if (response.status === 202) {
+        setSubmittedForApproval(true);
+        setNotice(t("logistics.messages.awaiting_approval", "The job is waiting for workflow approval."));
+        return;
+      }
 
-  // Quantities the calculator needs: totals from the cargo lines, plus anything typed under "Other pricing quantities".
-  const rateInputs = (option: DraftOption) => {
-    const raw: Record<string, string> = { weight_kg: sum(cargo.map((item) => item.gross_weight)), cbm: sum(cargo.map((item) => item.volume_cbm)), packages: sum(cargo.map((item) => item.quantity)), ...option.inputs };
-    return Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== "" && value !== "0").map(([key, value]) => [key, String(value)]));
-  };
-  // A quote is only trustworthy while it matches the inputs it was priced from.
-  const signature = (option: DraftOption) => JSON.stringify([header.sales_customer_id, header.origin_node_id, header.destination_node_id, header.requested_transport_mode_id, header.service_type, header.currency, header.requested_departure_at, option.provider_supplier_id, rateInputs(option)]);
-  const selectedMatch = (option: DraftOption) => option.matches?.find((match) => match.rate_sheet_version_id === option.selected) ?? null;
-  const isStale = (option: DraftOption) => option.matches !== null && option.signature !== signature(option);
+      const jobId = response.data?.data?.id;
+      if (!jobId) {
+        setError(t("logistics.errors.job_create_response", "The job was created, but its details could not be opened."));
+        return;
+      }
+      router.push(`/dashboard/logistics/jobs/${jobId}`);
+    },
+    onError: (value: unknown) =>
+      setError(apiError(value, t("logistics.errors.save", "The change could not be saved."))),
+  });
 
-  const findRates = async (index: number) => {
-    const option = options[index]; setError("");
-    if (!header.sales_customer_id || !header.origin_node_id || !header.destination_node_id || !header.requested_transport_mode_id) { setError(t("logistics.errors.rate_prerequisites", "Choose the customer, route and mode before finding rates.")); return; }
-    setLookingUp(option.key);
-    try {
-      const response = await logisticsApi.lookupRates({ customer_id: Number(header.sales_customer_id), provider_id: option.provider_supplier_id ? Number(option.provider_supplier_id) : undefined, mode_id: Number(header.requested_transport_mode_id), origin_node_id: Number(header.origin_node_id), destination_node_id: Number(header.destination_node_id), service_type: header.service_type || undefined, currency: header.currency, as_of: header.requested_departure_at.slice(0, 10) || undefined, equipment_type_id: option.inputs.equipment_type_id ? Number(option.inputs.equipment_type_id) : undefined, inputs: rateInputs(option) });
-      const matches = response.data.data as RateMatch[];
-      patchOption(index, { matches, selected: matches[0]?.rate_sheet_version_id ?? null, signature: signature(option) });
-      if (!matches.length) setError(t("logistics.errors.no_rate"));
-    } catch (value) { setError(apiError(value, t("logistics.errors.rate_lookup"))); } finally { setLookingUp(null); }
-  };
+  const submit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError("");
+    setNotice("");
 
-  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); setError("");
-    for (const option of options) {
-      const match = selectedMatch(option);
-      if (!match) { setError(`${option.label}: ${t("logistics.errors.apply_rate_first")}`); return; }
-      if (isStale(option)) { setError(`${option.label}: ${t("logistics.errors.rate_stale", "The route, cargo or pricing details changed. Find rates again.")}`); return; }
-      if (!match.calculation.is_complete) { setError(`${option.label}: ${t("logistics.errors.rate_incomplete", "This rate needs more quantities before it can be priced:")} ${missingList(match.calculation.missing_components)}`); return; }
-      if (option.legs.some((leg) => !leg.transport_mode_id || !leg.origin_node_id || !leg.destination_node_id)) { setError(`${option.label}: ${t("logistics.errors.leg_incomplete", "Every leg needs a mode, origin and destination.")}`); return; }
+    const data = new FormData(event.currentTarget);
+    const originNodeId = String(data.get("origin_node_id") ?? "");
+    const destinationNodeId = String(data.get("destination_node_id") ?? "");
+    if (originNodeId === destinationNodeId) {
+      setError(t("logistics.errors.route_same_node", "Origin and destination must be different."));
+      return;
     }
-    const blank = (value: string) => (value.trim() === "" ? null : value.trim());
-    const revision = {
-      origin_node_id: Number(header.origin_node_id), destination_node_id: Number(header.destination_node_id), requested_transport_mode_id: Number(header.requested_transport_mode_id),
-      incoterm_id: header.incoterm_id ? Number(header.incoterm_id) : null, service_type: header.service_type || null, cargo_summary: blank(header.cargo_summary),
-      requested_departure_at: toUtcTimestamp(header.requested_departure_at || null), estimated_transit_minutes: header.transit_days ? Math.round(Number(header.transit_days) * 1440) : null,
-      valid_until: header.valid_until, currency: header.currency.toUpperCase(), terms: blank(header.terms), notes: blank(header.notes),
-      salesperson_employee_id: header.salesperson_employee_id ? Number(header.salesperson_employee_id) : null, operations_owner_employee_id: header.operations_owner_employee_id ? Number(header.operations_owner_employee_id) : null,
-      parties: parties.filter((party) => party.legal_name.trim()).map((party) => ({ role: party.role, legal_name: party.legal_name.trim(), contact_name: blank(party.contact_name), email: blank(party.email), phone: blank(party.phone), country_code: blank(party.country_code)?.toUpperCase() ?? null, address_snapshot: blank(party.address_snapshot) })),
-      cargo: cargo.map((item) => ({ description: item.description, quantity: item.quantity, package_type: blank(item.package_type), gross_weight: blank(item.gross_weight), volume_cbm: blank(item.volume_cbm), length_cm: blank(item.length_cm), width_cm: blank(item.width_cm), height_cm: blank(item.height_cm), hs_code: blank(item.hs_code), declared_value: blank(item.declared_value), declared_value_currency: blank(item.declared_value) ? item.declared_value_currency.toUpperCase() : null, is_hazardous: item.is_hazardous, is_temperature_controlled: item.is_temperature_controlled })),
-      options: options.map((option) => ({ label: option.label, provider_supplier_id: option.provider_supplier_id ? Number(option.provider_supplier_id) : null, primary_transport_mode_id: Number(header.requested_transport_mode_id), service_type: header.service_type || null, rate_sheet_version_id: option.selected, rate_inputs: rateInputs(option), ...(canOverride && option.adjustments.length ? { adjustments: option.adjustments.map((item) => ({ kind: item.kind, charge_code_id: Number(item.charge_code_id), description_snapshot: item.description_snapshot, amount: item.amount, buy_amount: item.kind === "surcharge" && item.buy_amount ? item.buy_amount : null, override_reason: item.override_reason })) } : {}), legs: option.legs.map(({ key, ...leg }) => ({ ...leg, transport_mode_id: Number(leg.transport_mode_id), origin_node_id: Number(leg.origin_node_id), destination_node_id: Number(leg.destination_node_id), provider_supplier_id: leg.provider_supplier_id ? Number(leg.provider_supplier_id) : null, estimated_departure_at: toUtcTimestamp(leg.estimated_departure_at || null), estimated_arrival_at: toUtcTimestamp(leg.estimated_arrival_at || null) })) })),
+    if (plannedArrivalAt && (!plannedDepartureAt || plannedArrivalAt < plannedDepartureAt)) {
+      setError(t("logistics.errors.job_arrival_order", "Planned arrival must be on or after planned departure."));
+      return;
+    }
+
+    const numberOrNull = (name: string) => {
+      const value = blankToNull(data.get(name));
+      return value === null ? null : Number(value);
     };
-    setSaving(true);
-    try {
-      if (revising) { await logisticsApi.reviseQuotation(quotationId as string, revision); router.push(`/dashboard/logistics/quotations/${quotationId}`); }
-      else { const response = await logisticsApi.createQuotation({ sales_customer_id: Number(header.sales_customer_id), revision }); router.push(`/dashboard/logistics/quotations/${response.data.data.id}`); }
-    } catch (value) { setError(apiError(value, t("logistics.errors.save"))); setSaving(false); }
+
+    createJob.mutate({
+      sales_customer_id: Number(data.get("sales_customer_id")),
+      responsible_employee_id: numberOrNull("responsible_employee_id"),
+      salesperson_employee_id: numberOrNull("salesperson_employee_id"),
+      origin_node_id: Number(originNodeId),
+      destination_node_id: Number(destinationNodeId),
+      primary_transport_mode_id: numberOrNull("primary_transport_mode_id"),
+      incoterm_id: numberOrNull("incoterm_id"),
+      service_category: blankToNull(data.get("service_category")),
+      shipment_direction: blankToNull(data.get("shipment_direction")),
+      load_type: blankToNull(data.get("load_type")),
+      external_reference: blankToNull(data.get("external_reference")),
+      planned_departure_at: toUtcTimestamp(plannedDepartureAt || null),
+      planned_arrival_at: toUtcTimestamp(plannedArrivalAt || null),
+      internal_notes: blankToNull(data.get("internal_notes")),
+    });
   };
 
-  if (!isLoaded || refsQuery.isLoading || (revising && sourceQuery.isLoading)) return <div role="status" className="flex items-center gap-2"><Spinner />{t("logistics.loading")}</div>;
-  if (refsQuery.isError || sourceQuery.isError) return <Alert variant="destructive"><AlertTitle>{t("logistics.errors.load_title")}</AlertTitle><AlertDescription>{t("logistics.errors.references")}</AlertDescription></Alert>;
-  if (!allowed) return <Alert variant="destructive"><AlertTitle>{t("logistics.errors.permission_title")}</AlertTitle><AlertDescription>{t("logistics.errors.create_quotation_forbidden")}</AlertDescription></Alert>;
+  if (!isLoaded) {
+    return <p role="status">{t("logistics.loading", "Loading logistics operations…")}</p>;
+  }
+  if (!allowed) {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>{t("logistics.errors.permission_title", "Permission required")}</AlertTitle>
+        <AlertDescription>{t("logistics.errors.create_forbidden", "You do not have permission to create forwarding jobs.")}</AlertDescription>
+      </Alert>
+    );
+  }
+  if (references.isLoading) {
+    return <p role="status">{t("logistics.loading", "Loading logistics operations…")}</p>;
+  }
+  if (references.isError || !references.data) {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>{t("logistics.errors.load_title", "Unable to load logistics data")}</AlertTitle>
+        <AlertDescription>{t("logistics.errors.references", "Customer and route reference data could not be loaded.")}</AlertDescription>
+      </Alert>
+    );
+  }
 
-  const nodes = (id: string, label: string, value: string, onChange: (event: Change) => void, required = true) => <Field><FieldLabel htmlFor={id}>{label}</FieldLabel><NativeSelect id={id} value={value} required={required} onChange={onChange}><option value="">{t("common.select")}</option>{refs?.nodes.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}</NativeSelect></Field>;
-  const backHref = revising ? `/dashboard/logistics/quotations/${quotationId}` : "/dashboard/logistics/quotations";
+  const refs = references.data;
 
-  return <main className="flex flex-col gap-6">
-    <header className="flex flex-col gap-2"><Button variant="link" asChild className="h-auto justify-start p-0"><Link href={backHref}><ArrowLeft data-icon="inline-start" aria-hidden="true" />{revising ? t("logistics.actions.back_quotation", "Back to quotation") : t("logistics.actions.back_quotations")}</Link></Button><h1 className="text-3xl font-black tracking-tight">{revising ? t("logistics.quotations.revise_title", "New revision") : t("logistics.quotations.create_title")}</h1><p className="text-sm text-muted-foreground">{revising ? t("logistics.quotations.revise_description", "Edit the details, then find rates again. The new revision is priced from today's rates and the previous revision is kept in the history.") : t("logistics.quotations.create_description")}</p></header>
-    {revising && !canOverride && sourceQuery.data?.revision?.options.some((option) => option.lines.some((line) => line.is_adjustment)) ? <Alert><AlertDescription>{t("logistics.quotations.adjustments_dropped", "This quotation has price adjustments you are not allowed to edit. They will not be carried into the new revision.")}</AlertDescription></Alert> : null}
-    {error ? <Alert variant="destructive"><AlertTitle>{t("logistics.errors.validation_title")}</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}
-    <form onSubmit={submit} className="flex flex-col gap-6">
-      <Card><CardHeader><CardTitle>{t("logistics.quotations.customer_route")}</CardTitle><CardDescription>{t("logistics.quotations.customer_route_description")}</CardDescription></CardHeader><CardContent><FieldGroup className="grid md:grid-cols-2 xl:grid-cols-3">
-        <Field><FieldLabel htmlFor="quote-customer">{t("logistics.fields.customer")}</FieldLabel><NativeSelect id="quote-customer" value={header.sales_customer_id} required disabled={revising} onChange={setH("sales_customer_id")}><option value="">{t("common.select")}</option>{refs?.customers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</NativeSelect></Field>
-        {nodes("quote-origin", t("logistics.fields.origin"), header.origin_node_id, setH("origin_node_id"))}
-        {nodes("quote-destination", t("logistics.fields.destination"), header.destination_node_id, setH("destination_node_id"))}
-        <Field><FieldLabel htmlFor="quote-mode">{t("logistics.fields.mode")}</FieldLabel><NativeSelect id="quote-mode" value={header.requested_transport_mode_id} required onChange={setH("requested_transport_mode_id")}><option value="">{t("common.select")}</option>{refs?.modes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</NativeSelect></Field>
-        <Field><FieldLabel htmlFor="quote-incoterm">{t("logistics.fields.incoterm", "Incoterm")}</FieldLabel><NativeSelect id="quote-incoterm" value={header.incoterm_id} required onChange={setH("incoterm_id")}><option value="">{t("common.select")}</option>{refs?.incoterms.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}</NativeSelect></Field>
-        <Field><FieldLabel htmlFor="quote-service">{t("logistics.fields.service")}</FieldLabel><NativeSelect id="quote-service" value={header.service_type} onChange={setH("service_type")}><option value="">{t("logistics.rates.all_services", "Any service")}</option>{header.service_type && !(SERVICE_TYPES as readonly string[]).includes(header.service_type) ? <option value={header.service_type}>{header.service_type}</option> : null}{SERVICE_TYPES.map((type) => <option key={type} value={type}>{t(`logistics.service_type.${type}`, type.replaceAll("_", " "))}</option>)}</NativeSelect></Field>
-        <Field><FieldLabel htmlFor="quote-currency">{t("logistics.fields.currency")}</FieldLabel><Input id="quote-currency" value={header.currency} required minLength={3} maxLength={3} onChange={setH("currency")} /></Field>
-        <Field><FieldLabel htmlFor="quote-departure">{t("logistics.fields.requested_departure", "Requested departure")}</FieldLabel><Input id="quote-departure" type="datetime-local" value={header.requested_departure_at} onChange={setH("requested_departure_at")} /></Field>
-        <Field><FieldLabel htmlFor="quote-transit">{t("logistics.fields.transit_days", "Transit time (days)")}</FieldLabel><Input id="quote-transit" inputMode="numeric" value={header.transit_days} onChange={setH("transit_days")} /></Field>
-        <Field><FieldLabel htmlFor="quote-valid">{t("logistics.fields.valid_until")}</FieldLabel><Input id="quote-valid" type="date" required min={toDateInput(new Date().toISOString())} value={header.valid_until} onChange={setH("valid_until")} /></Field>
-        <Field><FieldLabel htmlFor="quote-sales">{t("logistics.fields.salesperson", "Salesperson")}</FieldLabel><NativeSelect id="quote-sales" value={header.salesperson_employee_id} onChange={setH("salesperson_employee_id")}><option value="">{t("logistics.select.employee", "Unassigned")}</option>{refs?.employees.map((item) => <option key={item.id} value={item.id}>{item.employee_number} — {item.primary_name}</option>)}</NativeSelect></Field>
-        <Field><FieldLabel htmlFor="quote-ops">{t("logistics.fields.operations_owner", "Operations owner")}</FieldLabel><NativeSelect id="quote-ops" value={header.operations_owner_employee_id} onChange={setH("operations_owner_employee_id")}><option value="">{t("logistics.select.employee", "Unassigned")}</option>{refs?.employees.map((item) => <option key={item.id} value={item.id}>{item.employee_number} — {item.primary_name}</option>)}</NativeSelect></Field>
-      </FieldGroup></CardContent></Card>
+  return (
+    <main className="flex flex-col gap-6">
+      <header className="flex flex-col gap-2">
+        <Button variant="link" asChild className="h-auto justify-start p-0">
+          <Link href="/dashboard/logistics/jobs">
+            <ArrowLeft data-icon="inline-start" aria-hidden="true" />
+            {t("logistics.actions.back_jobs", "Back to forwarding jobs")}
+          </Link>
+        </Button>
+        <h1 className="text-3xl font-black tracking-tight">{t("logistics.create.title", "Create forwarding job")}</h1>
+        <p className="text-sm text-muted-foreground">
+          {t("logistics.create.subtitle", "Start with the customer, responsibility, endpoints, and planned timing. Cargo and route legs are added after creation.")}
+        </p>
+      </header>
 
-      <Card><CardHeader><CardTitle>{t("logistics.quotations.parties", "Parties")}</CardTitle><CardDescription>{t("logistics.quotations.parties_description", "Shipper and consignee are copied onto the job. Add the full legal address: customs and the bill of lading need it.")}</CardDescription></CardHeader><CardContent className="flex flex-col gap-4">
-        {parties.map((party) => <FieldSet key={party.role} className="rounded-xl border p-4"><FieldLegend variant="label">{t(`logistics.party.${party.role}`, party.role.replaceAll("_", " "))}</FieldLegend><FieldGroup className="grid md:grid-cols-2 xl:grid-cols-3">
-          <Field><FieldLabel htmlFor={`party-${party.role}-name`}>{t("logistics.fields.legal_name", "Legal name")}</FieldLabel><Input id={`party-${party.role}-name`} value={party.legal_name} required={party.role !== "notify_party"} maxLength={180} onChange={(event) => patchParty(party.role, { legal_name: event.target.value })} /></Field>
-          <Field><FieldLabel htmlFor={`party-${party.role}-contact`}>{t("logistics.fields.contact", "Contact")}</FieldLabel><Input id={`party-${party.role}-contact`} value={party.contact_name} maxLength={160} onChange={(event) => patchParty(party.role, { contact_name: event.target.value })} /></Field>
-          <Field><FieldLabel htmlFor={`party-${party.role}-email`}>{t("logistics.fields.email", "Email")}</FieldLabel><Input id={`party-${party.role}-email`} type="email" value={party.email} onChange={(event) => patchParty(party.role, { email: event.target.value })} /></Field>
-          <Field><FieldLabel htmlFor={`party-${party.role}-phone`}>{t("logistics.fields.phone", "Phone")}</FieldLabel><Input id={`party-${party.role}-phone`} value={party.phone} maxLength={60} onChange={(event) => patchParty(party.role, { phone: event.target.value })} /></Field>
-          <Field><FieldLabel htmlFor={`party-${party.role}-country`}>{t("logistics.fields.country_code", "Country (2-letter code)")}</FieldLabel><Input id={`party-${party.role}-country`} value={party.country_code} maxLength={2} onChange={(event) => patchParty(party.role, { country_code: event.target.value })} /></Field>
-          <Field className="md:col-span-2 xl:col-span-3"><FieldLabel htmlFor={`party-${party.role}-address`}>{t("logistics.fields.address", "Address")}</FieldLabel><Textarea id={`party-${party.role}-address`} rows={2} value={party.address_snapshot} maxLength={4000} onChange={(event) => patchParty(party.role, { address_snapshot: event.target.value })} /></Field>
-        </FieldGroup></FieldSet>)}
-      </CardContent></Card>
+      {notice ? (
+        <Alert aria-live="polite">
+          <AlertTitle>{notice}</AlertTitle>
+          <AlertDescription>{t("logistics.messages.awaiting_approval_detail", "You can return to forwarding jobs while the request is reviewed.")}</AlertDescription>
+        </Alert>
+      ) : null}
+      {error ? (
+        <Alert variant="destructive" aria-live="polite">
+          <AlertTitle>{t("logistics.errors.validation_title", "Please check the job details")}</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
 
-      <Card><CardHeader><CardTitle>{t("logistics.detail.cargo")}</CardTitle><CardDescription>{t("logistics.quotations.cargo_description")}</CardDescription></CardHeader><CardContent className="flex flex-col gap-4">
-        {cargo.map((item, index) => <FieldSet key={item.key} className="rounded-xl border p-4"><FieldLegend variant="label">{t("logistics.cargo.line", "Cargo line")} {index + 1}</FieldLegend><FieldGroup className="grid md:grid-cols-2 xl:grid-cols-4">
-          <Field className="xl:col-span-2"><FieldLabel htmlFor={`cargo-desc-${item.key}`}>{t("logistics.fields.description")}</FieldLabel><Input id={`cargo-desc-${item.key}`} value={item.description} required maxLength={255} onChange={(event) => patchCargo(index, { description: event.target.value })} /></Field>
-          <Field><FieldLabel htmlFor={`cargo-qty-${item.key}`}>{t("logistics.fields.quantity")}</FieldLabel><Input id={`cargo-qty-${item.key}`} inputMode="decimal" value={item.quantity} required onChange={(event) => patchCargo(index, { quantity: event.target.value })} /></Field>
-          <Field><FieldLabel htmlFor={`cargo-pkg-${item.key}`}>{t("logistics.fields.package_type")}</FieldLabel><Input id={`cargo-pkg-${item.key}`} value={item.package_type} onChange={(event) => patchCargo(index, { package_type: event.target.value })} /></Field>
-          <Field><FieldLabel htmlFor={`cargo-wt-${item.key}`}>{t("logistics.fields.weight")}</FieldLabel><Input id={`cargo-wt-${item.key}`} inputMode="decimal" value={item.gross_weight} onChange={(event) => patchCargo(index, { gross_weight: event.target.value })} /></Field>
-          <Field><FieldLabel htmlFor={`cargo-vol-${item.key}`}>{t("logistics.fields.volume")}</FieldLabel><Input id={`cargo-vol-${item.key}`} inputMode="decimal" value={item.volume_cbm} onChange={(event) => patchCargo(index, { volume_cbm: event.target.value })} /></Field>
-          <Field><FieldLabel htmlFor={`cargo-hs-${item.key}`}>{t("logistics.fields.hs_code", "HS code")}</FieldLabel><Input id={`cargo-hs-${item.key}`} value={item.hs_code} maxLength={20} onChange={(event) => patchCargo(index, { hs_code: event.target.value })} /></Field>
-          <Field><FieldLabel htmlFor={`cargo-val-${item.key}`}>{t("logistics.fields.declared_value", "Declared value")}</FieldLabel><div className="grid grid-cols-[1fr_5rem] gap-2"><Input id={`cargo-val-${item.key}`} inputMode="decimal" value={item.declared_value} onChange={(event) => patchCargo(index, { declared_value: event.target.value })} /><Input aria-label={t("logistics.fields.currency")} value={item.declared_value_currency} maxLength={3} onChange={(event) => patchCargo(index, { declared_value_currency: event.target.value })} /></div></Field>
-          {(["length_cm", "width_cm", "height_cm"] as const).map((field) => <Field key={field}><FieldLabel htmlFor={`cargo-${field}-${item.key}`}>{t(`logistics.fields.${field}`, field.replace("_cm", "").replace(/^./, (c) => c.toUpperCase()) + " (cm)")}</FieldLabel><Input id={`cargo-${field}-${item.key}`} inputMode="decimal" value={item[field]} onChange={(event) => patchCargo(index, { [field]: event.target.value } as Partial<DraftCargo>)} /></Field>)}
-        </FieldGroup>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><div className="flex flex-wrap gap-5 text-sm"><label className="flex items-center gap-2"><input type="checkbox" checked={item.is_hazardous} onChange={(event) => patchCargo(index, { is_hazardous: event.target.checked })} />{t("logistics.cargo.hazardous", "Hazardous (dangerous goods)")}</label><label className="flex items-center gap-2"><input type="checkbox" checked={item.is_temperature_controlled} onChange={(event) => patchCargo(index, { is_temperature_controlled: event.target.checked })} />{t("logistics.cargo.temperature_controlled", "Temperature-controlled")}</label></div>
-            <Button type="button" variant="outline" size="sm" disabled={cargo.length === 1} onClick={() => setCargo(cargo.filter((_, position) => position !== index))}><Trash2 data-icon="inline-start" aria-hidden="true" />{t("logistics.actions.remove_line", "Remove line")}</Button></div></FieldSet>)}
-        <div><Button type="button" variant="outline" onClick={() => setCargo([...cargo, newCargo()])}><Plus data-icon="inline-start" aria-hidden="true" />{t("logistics.actions.add_cargo", "Add cargo line")}</Button></div>
-        <Field><FieldLabel htmlFor="quote-cargo-summary">{t("logistics.fields.cargo_summary", "Cargo summary")}</FieldLabel><Textarea id="quote-cargo-summary" rows={2} maxLength={4000} value={header.cargo_summary} onChange={setH("cargo_summary")} /></Field>
-      </CardContent></Card>
+      <form onSubmit={submit} className="flex flex-col gap-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("logistics.create.ownership", "Customer and owner")}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <FieldGroup className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              <Field>
+                <FieldLabel htmlFor="sales_customer_id">{t("logistics.fields.customer", "Customer")}</FieldLabel>
+                <NativeSelect id="sales_customer_id" name="sales_customer_id" required>
+                  <option value="">{t("common.select", "Select")}</option>
+                  {refs.customers.map((customer) => (
+                    <option key={customer.id} value={customer.id}>{customer.name}</option>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="responsible_employee_id">{t("logistics.fields.responsible", "Responsible employee")}</FieldLabel>
+                <NativeSelect id="responsible_employee_id" name="responsible_employee_id">
+                  <option value="">{t("logistics.select.employee", "Unassigned")}</option>
+                  {refs.employees.map((employee) => (
+                    <option key={employee.id} value={employee.id}>{employeeLabel(employee)}</option>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="salesperson_employee_id">{t("logistics.fields.salesperson", "Salesperson")}</FieldLabel>
+                <NativeSelect id="salesperson_employee_id" name="salesperson_employee_id">
+                  <option value="">{t("logistics.select.employee", "Unassigned")}</option>
+                  {refs.employees.map((employee) => (
+                    <option key={employee.id} value={employee.id}>{employeeLabel(employee)}</option>
+                  ))}
+                </NativeSelect>
+              </Field>
+            </FieldGroup>
+          </CardContent>
+        </Card>
 
-      {options.map((option, optionIndex) => {
-        const match = selectedMatch(option); const stale = isStale(option);
-        return <Card key={option.key}><CardHeader><div className="flex flex-wrap items-center justify-between gap-3"><div><CardTitle>{t("logistics.quotations.option", "Option")} {optionIndex + 1}</CardTitle><CardDescription>{t("logistics.quotations.option_description", "Each option is a priced alternative the customer can accept: its own route, carrier and rate.")}</CardDescription></div>{options.length > 1 ? <Button type="button" variant="outline" size="sm" onClick={() => setOptions(options.filter((_, position) => position !== optionIndex))}><Trash2 data-icon="inline-start" aria-hidden="true" />{t("logistics.actions.remove_option", "Remove option")}</Button> : null}</div></CardHeader><CardContent className="flex flex-col gap-5">
-          <FieldGroup className="grid md:grid-cols-2"><Field><FieldLabel htmlFor={`option-label-${option.key}`}>{t("logistics.fields.option_label")}</FieldLabel><Input id={`option-label-${option.key}`} value={option.label} required onChange={(event) => patchOption(optionIndex, { label: event.target.value })} /></Field>
-            <Field><FieldLabel htmlFor={`option-provider-${option.key}`}>{t("logistics.fields.provider")}</FieldLabel><NativeSelect id={`option-provider-${option.key}`} value={option.provider_supplier_id} onChange={(event) => patchOption(optionIndex, { provider_supplier_id: event.target.value })}><option value="">{t("logistics.optional.any_provider")}</option>{refs?.suppliers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</NativeSelect></Field></FieldGroup>
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("logistics.create.route", "Primary movement")}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <FieldGroup className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              <Field>
+                <FieldLabel htmlFor="origin_node_id">{t("logistics.fields.origin", "Origin")}</FieldLabel>
+                <NativeSelect id="origin_node_id" name="origin_node_id" required>
+                  <option value="">{t("common.select", "Select")}</option>
+                  {refs.nodes.map((node) => (
+                    <option key={node.id} value={node.id}>{node.code ? `${node.code} — ${node.name}` : node.name}</option>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="destination_node_id">{t("logistics.fields.destination", "Destination")}</FieldLabel>
+                <NativeSelect id="destination_node_id" name="destination_node_id" required>
+                  <option value="">{t("common.select", "Select")}</option>
+                  {refs.nodes.map((node) => (
+                    <option key={node.id} value={node.id}>{node.code ? `${node.code} — ${node.name}` : node.name}</option>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="primary_transport_mode_id">{t("logistics.fields.mode", "Mode")}</FieldLabel>
+                <NativeSelect id="primary_transport_mode_id" name="primary_transport_mode_id">
+                  <option value="">{t("logistics.optional.none", "Not set")}</option>
+                  {refs.modes.map((mode) => (
+                    <option key={mode.id} value={mode.id}>{mode.name}</option>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="incoterm_id">{t("logistics.fields.incoterm", "Incoterm")}</FieldLabel>
+                <NativeSelect id="incoterm_id" name="incoterm_id">
+                  <option value="">{t("logistics.optional.none", "Not set")}</option>
+                  {refs.incoterms.map((incoterm) => (
+                    <option key={incoterm.id} value={incoterm.id}>
+                      {incoterm.code ? `${incoterm.code} — ${incoterm.name}` : incoterm.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="service_category">{t("logistics.fields.service", "Service category")}</FieldLabel>
+                <NativeSelect id="service_category" name="service_category">
+                  <option value="">{t("logistics.optional.none", "Not set")}</option>
+                  {SERVICE_TYPES.map((service) => (
+                    <option key={service} value={service}>
+                      {t(`logistics.service_type.${service}`, service.replaceAll("_", " "))}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="shipment_direction">{t("logistics.fields.direction", "Direction")}</FieldLabel>
+                <NativeSelect id="shipment_direction" name="shipment_direction">
+                  <option value="">{t("logistics.optional.none", "Not set")}</option>
+                  {SHIPMENT_DIRECTIONS.map((direction) => (
+                    <option key={direction} value={direction}>
+                      {t(`logistics.direction.${direction}`, direction.replaceAll("_", " "))}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="load_type">{t("logistics.fields.load_type", "Load type")}</FieldLabel>
+                <NativeSelect id="load_type" name="load_type">
+                  <option value="">{t("logistics.optional.none", "Not set")}</option>
+                  {LOAD_TYPES.map((loadType) => (
+                    <option key={loadType} value={loadType}>{LOAD_TYPE_LABELS[loadType]}</option>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="external_reference">{t("logistics.fields.external_reference", "Customer / external reference")}</FieldLabel>
+                <Input id="external_reference" name="external_reference" maxLength={120} />
+              </Field>
+            </FieldGroup>
+          </CardContent>
+        </Card>
 
-          <ol className="flex flex-col gap-4">{option.legs.map((leg, legIndex) => <li key={leg.key} className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-4"><div className="flex flex-col items-center gap-2"><span className="grid size-9 place-items-center rounded-full bg-primary font-mono text-sm font-bold text-primary-foreground">{legIndex + 1}</span>{legIndex < option.legs.length - 1 ? <span className="h-full w-px bg-border" aria-hidden="true" /> : null}</div>
-            <FieldSet className="rounded-xl border p-4"><FieldLegend variant="label">{t("logistics.route.leg", undefined, { number: legIndex + 1 })}</FieldLegend><FieldGroup className="grid md:grid-cols-2 xl:grid-cols-3">
-              <Field><FieldLabel htmlFor={`leg-mode-${leg.key}`}>{t("logistics.fields.mode")}</FieldLabel><NativeSelect id={`leg-mode-${leg.key}`} value={leg.transport_mode_id} required onChange={(event) => patchLeg(optionIndex, legIndex, { transport_mode_id: event.target.value })}><option value="">{t("common.select")}</option>{refs?.modes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</NativeSelect></Field>
-              <Field><FieldLabel htmlFor={`leg-origin-${leg.key}`}>{t("logistics.fields.origin")}</FieldLabel><NativeSelect id={`leg-origin-${leg.key}`} value={leg.origin_node_id} required onChange={(event) => patchLeg(optionIndex, legIndex, { origin_node_id: event.target.value })}><option value="">{t("common.select")}</option>{refs?.nodes.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}</NativeSelect></Field>
-              <Field><FieldLabel htmlFor={`leg-dest-${leg.key}`}>{t("logistics.fields.destination")}</FieldLabel><NativeSelect id={`leg-dest-${leg.key}`} value={leg.destination_node_id} required onChange={(event) => patchLeg(optionIndex, legIndex, { destination_node_id: event.target.value })}><option value="">{t("common.select")}</option>{refs?.nodes.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}</NativeSelect></Field>
-              <Field><FieldLabel htmlFor={`leg-provider-${leg.key}`}>{t("logistics.fields.provider")}</FieldLabel><NativeSelect id={`leg-provider-${leg.key}`} value={leg.provider_supplier_id} onChange={(event) => patchLeg(optionIndex, legIndex, { provider_supplier_id: event.target.value })}><option value="">{t("logistics.optional.any_provider")}</option>{refs?.suppliers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</NativeSelect></Field>
-              <Field><FieldLabel htmlFor={`leg-dep-${leg.key}`}>{t("logistics.fields.departure")}</FieldLabel><Input id={`leg-dep-${leg.key}`} type="datetime-local" value={leg.estimated_departure_at} onChange={(event) => patchLeg(optionIndex, legIndex, { estimated_departure_at: event.target.value })} /></Field>
-              <Field><FieldLabel htmlFor={`leg-arr-${leg.key}`}>{t("logistics.fields.arrival")}</FieldLabel><Input id={`leg-arr-${leg.key}`} type="datetime-local" value={leg.estimated_arrival_at} onChange={(event) => patchLeg(optionIndex, legIndex, { estimated_arrival_at: event.target.value })} /></Field>
-            </FieldGroup><div className="mt-3 flex flex-wrap gap-2"><Button type="button" variant="outline" size="sm" disabled={legIndex === 0} onClick={() => moveLeg(optionIndex, legIndex, -1)} aria-label={t("logistics.route.move_up", "Move up")}><ArrowUp aria-hidden="true" /></Button><Button type="button" variant="outline" size="sm" disabled={legIndex === option.legs.length - 1} onClick={() => moveLeg(optionIndex, legIndex, 1)} aria-label={t("logistics.route.move_down", "Move down")}><ArrowDown aria-hidden="true" /></Button><Button type="button" variant="outline" size="sm" disabled={option.legs.length === 1} onClick={() => patchOption(optionIndex, { legs: option.legs.filter((_, position) => position !== legIndex) })}><Trash2 data-icon="inline-start" aria-hidden="true" />{t("logistics.actions.remove_leg", "Remove leg")}</Button></div></FieldSet></li>)}</ol>
-          <div><Button type="button" variant="outline" onClick={() => patchOption(optionIndex, { legs: [...option.legs, newLeg()] })}><Plus data-icon="inline-start" aria-hidden="true" />{t("logistics.actions.add_leg", "Add leg")}</Button></div>
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("logistics.create.timing", "Timing and instructions")}</CardTitle>
+            <CardDescription>{t("logistics.create.timing_description", "Planned dates are optional. Arrival cannot precede departure.")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <FieldGroup className="grid gap-4 md:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="planned_departure_at">{t("logistics.fields.planned_departure", "Planned departure")}</FieldLabel>
+                <Input
+                  id="planned_departure_at"
+                  name="planned_departure_at"
+                  type="datetime-local"
+                  value={plannedDepartureAt}
+                  max={plannedArrivalAt || undefined}
+                  onChange={(event) => setPlannedDepartureAt(event.target.value)}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="planned_arrival_at">{t("logistics.fields.planned_arrival", "Planned arrival")}</FieldLabel>
+                <Input
+                  id="planned_arrival_at"
+                  name="planned_arrival_at"
+                  type="datetime-local"
+                  value={plannedArrivalAt}
+                  min={plannedDepartureAt || undefined}
+                  onChange={(event) => setPlannedArrivalAt(event.target.value)}
+                />
+              </Field>
+              <Field className="md:col-span-2">
+                <FieldLabel htmlFor="internal_notes">{t("logistics.fields.notes", "Internal notes")}</FieldLabel>
+                <Textarea id="internal_notes" name="internal_notes" rows={4} maxLength={10000} />
+              </Field>
+            </FieldGroup>
+          </CardContent>
+        </Card>
 
-          <details className="rounded-xl border p-4"><summary className="min-h-11 cursor-pointer font-semibold">{t("logistics.quotations.other_quantities", "Other pricing quantities")}</summary><div className="mt-3 flex flex-col gap-3"><FieldDescription>{t("logistics.quotations.other_quantities_hint", "Weight, volume and package count come from the cargo lines. Fill these in when the rate is per container, TEU, chargeable kg, distance, or a manual amount.")}</FieldDescription>
-            <Field className="md:max-w-sm"><FieldLabel htmlFor={`input-equipment-${option.key}`}>{t("logistics.fields.equipment_type", "Container / equipment type")}</FieldLabel><NativeSelect id={`input-equipment-${option.key}`} value={option.inputs.equipment_type_id ?? ""} onChange={(event) => patchOption(optionIndex, { inputs: { ...option.inputs, equipment_type_id: event.target.value } })}><option value="">{t("logistics.rates.any_equipment", "Any / not container-specific")}</option>{refs?.equipment_types.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}</NativeSelect></Field>
-            <FieldGroup className="grid md:grid-cols-2 xl:grid-cols-4">{EXTRA_INPUTS.map(([name, key, fallback]) => <Field key={name}><FieldLabel htmlFor={`input-${name}-${option.key}`}>{t(key, fallback)}</FieldLabel><Input id={`input-${name}-${option.key}`} inputMode="decimal" value={option.inputs[name] ?? ""} onChange={(event) => patchOption(optionIndex, { inputs: { ...option.inputs, [name]: event.target.value } })} /></Field>)}</FieldGroup></div></details>
-
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-semibold">{t("logistics.quotations.pricing")}</h3><Button type="button" variant="outline" onClick={() => findRates(optionIndex)} disabled={lookingUp === option.key}>{lookingUp === option.key ? <Spinner data-icon="inline-start" /> : <Calculator data-icon="inline-start" aria-hidden="true" />}{t("logistics.actions.find_rates")}</Button></div>
-            {stale ? <Alert variant="destructive"><AlertDescription>{t("logistics.errors.rate_stale", "The route, cargo or pricing details changed. Find rates again.")}</AlertDescription></Alert> : null}
-            {option.matches && !option.matches.length ? <Alert><AlertDescription>{t("logistics.errors.no_rate")}</AlertDescription></Alert> : null}
-            {option.matches?.length ? <fieldset className="flex min-w-0 flex-col gap-2" disabled={stale}><legend className="sr-only">{t("logistics.quotations.available_rates", "Available rates")}</legend>{option.matches.map((candidate) => <label key={candidate.rate_sheet_version_id} className="flex min-h-11 min-w-0 cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm"><input type="radio" className="mt-1 shrink-0" name={`rate-${option.key}`} checked={option.selected === candidate.rate_sheet_version_id} onChange={() => patchOption(optionIndex, { selected: candidate.rate_sheet_version_id })} /><span className="flex min-w-0 flex-1 flex-col gap-1"><span className="break-words font-semibold">{candidate.rate_sheet.rate_sheet_number} · {candidate.rate_sheet.name} · v{candidate.version}</span><span className="break-words">{candidate.rate_sheet.currency} {candidate.calculation.sell_total}{candidate.calculation.gross_margin_percentage !== undefined ? ` · ${t("logistics.fields.margin")} ${candidate.calculation.gross_margin_percentage ?? "—"}%` : ""}</span>{!candidate.calculation.is_complete ? <Badge variant="destructive" className="h-auto w-fit max-w-full whitespace-normal break-words rounded-lg px-2 py-1 text-left leading-snug">{t("logistics.errors.rate_incomplete", "This rate needs more quantities before it can be priced:")} {missingList(candidate.calculation.missing_components)}</Badge> : null}</span></label>)}</fieldset> : null}
-            {match && !stale && match.calculation.is_complete ? <Alert><Calculator aria-hidden="true" /><AlertTitle>{match.rate_sheet.rate_sheet_number}</AlertTitle><AlertDescription>{match.rate_sheet.currency} {(Number(match.calculation.sell_total) + option.adjustments.reduce((total, item) => total + (item.kind === "discount" ? -1 : 1) * (Number(item.amount) || 0), 0)).toFixed(2)}{option.adjustments.length ? ` (${t("logistics.quotations.includes_adjustments", "includes adjustments")})` : ""}</AlertDescription></Alert> : null}
-          </div>
-          {canOverride ? <details className="rounded-xl border p-4" open={option.adjustments.length > 0}><summary className="min-h-11 cursor-pointer font-semibold">{t("logistics.quotations.adjustments", "Price adjustments (discount or surcharge)")}</summary><div className="mt-3 flex flex-col gap-3">
-            <FieldDescription>{t("logistics.quotations.adjustments_hint", "Added on top of the calculated rate. Every adjustment needs a reason and is recorded against your name.")}</FieldDescription>
-            {option.adjustments.map((item, adjIndex) => { const patchAdj = (patch: Partial<DraftAdjustment>) => patchOption(optionIndex, { adjustments: option.adjustments.map((row, position) => (position === adjIndex ? { ...row, ...patch } : row)) }); return <FieldSet key={item.key} className="rounded-xl border p-3"><FieldGroup className="grid md:grid-cols-2 xl:grid-cols-4">
-              <Field><FieldLabel htmlFor={`adj-kind-${item.key}`}>{t("logistics.fields.type", "Type")}</FieldLabel><NativeSelect id={`adj-kind-${item.key}`} value={item.kind} onChange={(event) => patchAdj({ kind: event.target.value as DraftAdjustment["kind"] })}><option value="discount">{t("logistics.quotations.discount", "Discount")}</option><option value="surcharge">{t("logistics.quotations.surcharge", "Surcharge")}</option></NativeSelect></Field>
-              <Field><FieldLabel htmlFor={`adj-code-${item.key}`}>{t("logistics.fields.charge_code", "Charge code")}</FieldLabel><NativeSelect id={`adj-code-${item.key}`} value={item.charge_code_id} required onChange={(event) => patchAdj({ charge_code_id: event.target.value })}><option value="">{t("common.select")}</option>{refs?.charge_codes.map((code) => <option key={code.id} value={code.id}>{code.code} — {code.name}</option>)}</NativeSelect></Field>
-              <Field className="xl:col-span-2"><FieldLabel htmlFor={`adj-desc-${item.key}`}>{t("logistics.fields.description")}</FieldLabel><Input id={`adj-desc-${item.key}`} value={item.description_snapshot} required maxLength={180} onChange={(event) => patchAdj({ description_snapshot: event.target.value })} /></Field>
-              <Field><FieldLabel htmlFor={`adj-amount-${item.key}`}>{t("logistics.fields.amount", "Amount")} ({header.currency})</FieldLabel><Input id={`adj-amount-${item.key}`} inputMode="decimal" required value={item.amount} onChange={(event) => patchAdj({ amount: event.target.value })} /></Field>
-              {item.kind === "surcharge" ? <Field><FieldLabel htmlFor={`adj-buy-${item.key}`}>{t("logistics.fields.buy_cost", "Our cost")} ({header.currency})</FieldLabel><Input id={`adj-buy-${item.key}`} inputMode="decimal" value={item.buy_amount} onChange={(event) => patchAdj({ buy_amount: event.target.value })} /></Field> : null}
-              <Field className="md:col-span-2"><FieldLabel htmlFor={`adj-reason-${item.key}`}>{t("logistics.fields.reason", "Reason")}</FieldLabel><Input id={`adj-reason-${item.key}`} value={item.override_reason} required maxLength={2000} onChange={(event) => patchAdj({ override_reason: event.target.value })} /></Field>
-            </FieldGroup><div className="mt-2"><Button type="button" variant="outline" size="sm" onClick={() => patchOption(optionIndex, { adjustments: option.adjustments.filter((_, position) => position !== adjIndex) })}><Trash2 data-icon="inline-start" aria-hidden="true" />{t("logistics.actions.remove_line", "Remove line")}</Button></div></FieldSet>; })}
-            <div><Button type="button" variant="outline" onClick={() => patchOption(optionIndex, { adjustments: [...option.adjustments, newAdjustment()] })}><Plus data-icon="inline-start" aria-hidden="true" />{t("logistics.actions.add_adjustment", "Add adjustment")}</Button></div>
-          </div></details> : null}
-        </CardContent></Card>;
-      })}
-      <div><Button type="button" variant="outline" onClick={() => setOptions([...options, newOption(`${t("logistics.quotations.option", "Option")} ${String.fromCharCode(65 + options.length)}`)])}><Plus data-icon="inline-start" aria-hidden="true" />{t("logistics.actions.add_option", "Add another option")}</Button></div>
-
-      <Card><CardHeader><CardTitle>{t("logistics.quotations.terms", "Terms and notes")}</CardTitle></CardHeader><CardContent><FieldGroup className="grid md:grid-cols-2"><Field><FieldLabel htmlFor="quote-terms">{t("logistics.fields.terms")}</FieldLabel><Textarea id="quote-terms" rows={4} maxLength={10000} value={header.terms} onChange={setH("terms")} /></Field><Field><FieldLabel htmlFor="quote-notes">{t("logistics.fields.notes")}</FieldLabel><Textarea id="quote-notes" rows={4} maxLength={10000} value={header.notes} onChange={setH("notes")} /></Field></FieldGroup></CardContent></Card>
-      <div className="flex justify-end"><Button type="submit" disabled={saving}>{saving ? <Spinner data-icon="inline-start" /> : null}{revising ? t("logistics.actions.create_revision") : t("logistics.actions.create_quotation")}</Button></div>
-    </form>
-  </main>;
+        <div className="flex justify-end">
+          <Button type="submit" className="min-h-11" disabled={createJob.isPending || submittedForApproval}>
+            {createJob.isPending ? <Spinner data-icon="inline-start" /> : <Save data-icon="inline-start" aria-hidden="true" />}
+            {t("logistics.actions.create", "Create job")}
+          </Button>
+        </div>
+      </form>
+    </main>
+  );
 }

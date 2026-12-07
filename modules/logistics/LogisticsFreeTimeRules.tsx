@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { logisticsApi } from "@/modules/logistics/api";
 import { RecordPicker } from "@/modules/logistics/RecordPicker";
-import type { EquipmentFreeTimeRule, LogisticsOption } from "@/modules/logistics/types";
+import type { EquipmentFreeTimeRule, LogisticsOption, RateTier } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
 
 const START_EVENTS = ["discharged", "available", "gate_out", "pickup"] as const;
@@ -24,6 +24,7 @@ export function LogisticsFreeTimeRules({ equipmentTypes }: { equipmentTypes: Log
   const cache = useQueryClient();
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
+  const [tiers, setTiers] = React.useState<RateTier[]>([]);
   const rules = useQuery({
     queryKey: ["logistics", "equipment-free-time-rules"],
     queryFn: () =>
@@ -53,6 +54,8 @@ export function LogisticsFreeTimeRules({ equipmentTypes }: { equipmentTypes: Log
         free_days: rule.free_days,
         demurrage_daily_rate: rule.demurrage_daily_rate ?? null,
         detention_daily_rate: rule.detention_daily_rate ?? null,
+        detention_free_days: rule.detention_free_days ?? null,
+        tiers: rule.tiers ?? [],
         currency: rule.currency,
         effective_date: rule.effective_date,
         expiry_date: rule.expiry_date,
@@ -76,12 +79,14 @@ export function LogisticsFreeTimeRules({ equipmentTypes }: { equipmentTypes: Log
         free_days: Number(data.get("free_days")),
         demurrage_daily_rate: text("demurrage_daily_rate"),
         detention_daily_rate: text("detention_daily_rate"),
+        detention_free_days: text("detention_free_days") ? Number(text("detention_free_days")) : null,
+        tiers: tiers.map((tier) => ({ ...tier, to_day: tier.to_day || null })),
         currency: text("currency")?.toUpperCase() ?? null,
         effective_date: text("effective_date"),
         expiry_date: text("expiry_date"),
         is_active: true,
       },
-      { onSuccess: () => form.reset() },
+      { onSuccess: () => { form.reset(); setTiers([]); } },
     );
   };
 
@@ -122,6 +127,11 @@ export function LogisticsFreeTimeRules({ equipmentTypes }: { equipmentTypes: Log
           <Input id="rule-detention" name="detention_daily_rate" type="number" min={0} step="0.01" />
         </Field>
         <Field>
+          <FieldLabel htmlFor="rule-detention-days">{t("logistics.free_time_rules.detention_free_days")}</FieldLabel>
+          <Input id="rule-detention-days" name="detention_free_days" type="number" min={0} max={365} step={1} />
+          <p className="text-xs text-muted-foreground">{t("logistics.free_time_rules.detention_free_days_hint")}</p>
+        </Field>
+        <Field>
           <FieldLabel htmlFor="rule-currency">{t("logistics.free_time_rules.currency")}</FieldLabel>
           <Input id="rule-currency" name="currency" maxLength={3} minLength={3} placeholder="USD" />
         </Field>
@@ -148,6 +158,49 @@ export function LogisticsFreeTimeRules({ equipmentTypes }: { equipmentTypes: Log
             <Input id="rule-to" name="expiry_date" type="date" />
           </Field>
         </div>
+        <fieldset className="space-y-2 md:col-span-3">
+          <legend className="text-sm font-semibold">{t("logistics.free_time_rules.tiers")}</legend>
+          <p className="text-xs text-muted-foreground">{t("logistics.free_time_rules.tiers_hint")}</p>
+          {tiers.map((tier, index) => (
+            <div key={index} className="grid gap-2 sm:grid-cols-[10rem_6rem_6rem_8rem_auto]">
+              <NativeSelect
+                aria-label={t("logistics.free_time_rules.tier_type")}
+                value={tier.charge_type}
+                onChange={(event) =>
+                  setTiers(tiers.map((row, i) => (i === index ? { ...row, charge_type: event.target.value as RateTier["charge_type"] } : row)))
+                }
+              >
+                <option value="demurrage">{t("logistics.free_time_rules.demurrage")}</option>
+                <option value="detention">{t("logistics.free_time_rules.detention")}</option>
+              </NativeSelect>
+              <Input
+                aria-label={t("logistics.free_time_rules.from_day")}
+                type="number" min={1} step={1} required value={tier.from_day}
+                onChange={(event) => setTiers(tiers.map((row, i) => (i === index ? { ...row, from_day: Number(event.target.value) } : row)))}
+              />
+              <Input
+                aria-label={t("logistics.free_time_rules.to_day")}
+                type="number" min={1} step={1} placeholder={t("logistics.free_time_rules.open_ended")} value={tier.to_day ?? ""}
+                onChange={(event) => setTiers(tiers.map((row, i) => (i === index ? { ...row, to_day: event.target.value === "" ? null : Number(event.target.value) } : row)))}
+              />
+              <Input
+                aria-label={t("logistics.free_time_rules.tier_rate")}
+                type="number" min={0} step="0.01" required value={tier.daily_rate}
+                onChange={(event) => setTiers(tiers.map((row, i) => (i === index ? { ...row, daily_rate: event.target.value } : row)))}
+              />
+              <Button type="button" variant="outline" size="sm" onClick={() => setTiers(tiers.filter((_, i) => i !== index))}>
+                {t("logistics.free_time_rules.remove_tier")}
+              </Button>
+            </div>
+          ))}
+          <Button
+            type="button" variant="outline" size="sm"
+            disabled={tiers.length >= 24}
+            onClick={() => setTiers([...tiers, { charge_type: "demurrage", from_day: (tiers.at(-1)?.to_day ?? 0) + 1, to_day: null, daily_rate: "" }])}
+          >
+            {t("logistics.free_time_rules.add_tier")}
+          </Button>
+        </fieldset>
         <Button type="submit" className="min-h-11 md:col-span-3 md:justify-self-end" disabled={create.isPending}>
           {t("logistics.free_time_rules.create")}
         </Button>
@@ -170,7 +223,13 @@ export function LogisticsFreeTimeRules({ equipmentTypes }: { equipmentTypes: Log
               <tr key={rule.id} className="border-t">
                 <td className="py-2 pr-3 font-medium">{rule.name}</td>
                 <td className="py-2 pr-3">{t(`logistics.free_time_rules.start.${rule.start_event}`)}</td>
-                <td className="py-2 pr-3">{rule.free_days}</td>
+                <td className="py-2 pr-3">
+                  {rule.free_days}
+                  {rule.detention_free_days !== null && rule.detention_free_days !== undefined
+                    ? ` / ${rule.detention_free_days}`
+                    : ""}
+                  {(rule.tiers ?? []).length > 0 ? ` · ${(rule.tiers ?? []).length} ${t("logistics.free_time_rules.tiers_short")}` : ""}
+                </td>
                 <td className="py-2 pr-3">
                   {rule.equipment_type?.code ?? t("logistics.free_time_rules.any_type")} · {rule.supplier?.name ?? t("logistics.free_time_rules.any_carrier")}
                 </td>

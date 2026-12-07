@@ -28,6 +28,7 @@ export function RecordPicker({
   required,
   disabled,
   emptyLabel,
+  extra,
 }: {
   id: string;
   name: string;
@@ -37,6 +38,8 @@ export function RecordPicker({
   required?: boolean;
   disabled?: boolean;
   emptyLabel?: string;
+  /** Extra query parameters for the selector, such as warehouse_id for locations. */
+  extra?: Record<string, unknown>;
 }) {
   const { t } = useTranslation();
   const [search, setSearch] = React.useState("");
@@ -50,18 +53,18 @@ export function RecordPicker({
   }, [search]);
 
   const results = useQuery({
-    queryKey: ["logistics", "picker", type, debounced],
+    queryKey: ["logistics", "picker", type, debounced, extra],
     queryFn: () =>
       logisticsApi
-        .selector(type, debounced)
+        .selector(type, debounced, 1, undefined, extra)
         .then((response) => (response.data.data ?? []) as PickerRecord[]),
     staleTime: 30_000,
   });
   const selected = useQuery({
-    queryKey: ["logistics", "picker", type, "selected", current],
+    queryKey: ["logistics", "picker", type, "selected", current, extra],
     queryFn: () =>
       logisticsApi
-        .selector(type, "", 1, [Number(current)])
+        .selector(type, "", 1, [Number(current)], extra)
         .then((response) => ((response.data.data ?? []) as PickerRecord[])[0]),
     enabled: Boolean(current) && !(results.data ?? []).some((record) => String(record.id) === current),
     staleTime: 60_000,

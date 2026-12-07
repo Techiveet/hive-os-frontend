@@ -208,6 +208,8 @@ test("commercial rate becomes an accepted multimodal forwarding job", async ({
       name: /create freight quotation/i,
     }),
   ).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator("#quote-customer")).toBeVisible();
+  await expect(page.locator("#sales_customer_id")).toHaveCount(0);
   await page.locator("#quote-customer").selectOption({
     label: "ABC Manufacturing",
   });

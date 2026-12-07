@@ -5,9 +5,9 @@ type Payload = Record<string, unknown>;
 export const logisticsApi = {
   overview: () => http.get(`${BASE}/overview`),
   references: () => http.get(`${BASE}/reference-data`),
-  selector: (type: string, search = "", page = 1, ids?: number[]) =>
+  selector: (type: string, search = "", page = 1, ids?: number[], extra?: Record<string, unknown>) =>
     http.get(`${BASE}/reference-data/select`, {
-      params: { type, search: search || undefined, page, per_page: 20, ids },
+      params: { type, search: search || undefined, page, per_page: 20, ids, ...extra },
     }),
   rateSheets: (params?: Record<string, unknown>) =>
     http.get(`${BASE}/rate-sheets`, { params }),
@@ -104,6 +104,12 @@ export const logisticsApi = {
     http.post(`${BASE}/equipment/${id}/assignments`, payload),
   recordEquipmentEvent: (assignmentId: number | string, payload: Payload | FormData) =>
     http.post(`${BASE}/equipment-assignments/${assignmentId}/events`, payload),
+  updateEquipment: (id: number | string, payload: Payload) =>
+    http.patch(`${BASE}/equipment/${id}`, payload),
+  updateEquipmentReefer: (assignmentId: number | string, payload: Payload) =>
+    http.put(`${BASE}/equipment-assignments/${assignmentId}/reefer`, payload),
+  recordEquipmentTemperature: (assignmentId: number | string, payload: Payload) =>
+    http.post(`${BASE}/equipment-assignments/${assignmentId}/temperature-readings`, payload),
   equipmentDamagePhoto: (assignmentId: number | string) =>
     http.get(`${BASE}/equipment-assignments/${assignmentId}/damage-photo`, { responseType: "blob" }),
   recordEquipmentSeal: (assignmentId: number | string, payload: Payload) =>
@@ -132,16 +138,43 @@ export const logisticsApi = {
     http.delete(`${BASE}/consolidations/${id}/members/${memberId}`),
   transitionConsolidation: (id: number | string, status: string) =>
     http.post(`${BASE}/consolidations/${id}/status`, { status }),
+  updateConsolidation: (id: number | string, payload: Payload) =>
+    http.patch(`${BASE}/consolidations/${id}`, payload),
+  updateConsolidationMember: (id: number | string, memberId: number | string, payload: Payload) =>
+    http.patch(`${BASE}/consolidations/${id}/members/${memberId}`, payload),
+  recordConsolidationReceiving: (id: number | string, memberId: number | string, payload: Payload) =>
+    http.post(`${BASE}/consolidations/${id}/members/${memberId}/receiving`, payload),
+  refreshConsolidationMembers: (id: number | string) =>
+    http.post(`${BASE}/consolidations/${id}/refresh-members`),
+  consolidationCostAllocations: (id: number | string) =>
+    http.get(`${BASE}/consolidations/${id}/cost-allocations`),
   allocateConsolidationCost: (id: number | string, payload: Payload) =>
     http.post(`${BASE}/consolidations/${id}/cost-allocations`, payload),
   customsCases: (params?: Record<string, unknown>) => http.get(`${BASE}/customs-cases`, { params }),
   customsCase: (id: number | string) => http.get(`${BASE}/customs-cases/${id}`),
   createCustomsCase: (payload: Payload) => http.post(`${BASE}/customs-cases`, payload),
   transitionCustomsCase: (id: number | string, payload: Payload) => http.post(`${BASE}/customs-cases/${id}/status`, payload),
+  updateCustomsCase: (id: number | string, payload: Payload) => http.patch(`${BASE}/customs-cases/${id}`, payload),
+  addCustomsAssessment: (id: number | string, payload: Payload) => http.post(`${BASE}/customs-cases/${id}/assessments`, payload),
+  removeCustomsAssessment: (id: number | string, assessmentId: number | string) => http.delete(`${BASE}/customs-cases/${id}/assessments/${assessmentId}`),
+  recordCustomsInspection: (id: number | string, payload: Payload | FormData) => http.post(`${BASE}/customs-cases/${id}/inspections`, payload),
+  customsInspectionPhoto: (id: number | string, inspectionId: number | string) =>
+    http.get(`${BASE}/customs-cases/${id}/inspections/${inspectionId}/photo`, { responseType: "blob" }),
+  addCustomsTask: (id: number | string, payload: Payload) => http.post(`${BASE}/customs-cases/${id}/tasks`, payload),
+  updateCustomsTask: (id: number | string, taskId: number | string, payload: Payload) => http.patch(`${BASE}/customs-cases/${id}/tasks/${taskId}`, payload),
+  syncCustomsChecklist: (id: number | string) => http.post(`${BASE}/customs-cases/${id}/sync-checklist`),
+  customsEstimate: (id: number | string) => http.get(`${BASE}/customs-cases/${id}/estimate`),
   placeCustomsHold: (id: number | string, payload: Payload) => http.post(`${BASE}/customs-cases/${id}/holds`, payload),
   resolveCustomsHold: (caseId: number | string, holdId: number | string, resolution: string) => http.post(`${BASE}/customs-cases/${caseId}/holds/${holdId}/resolve`, { resolution }),
   updateCustomsChecklist: (caseId: number | string, itemId: number | string, payload: Payload) => http.patch(`${BASE}/customs-cases/${caseId}/checklist/${itemId}`, payload),
-  documentTypes: () => http.get(`${BASE}/document-types`),
+  documentTypes: (params?: Record<string, unknown>) => http.get(`${BASE}/document-types`, { params }),
+  createDocumentType: (payload: Payload) => http.post(`${BASE}/document-types`, payload),
+  updateDocumentType: (id: number | string, payload: Payload) => http.patch(`${BASE}/document-types/${id}`, payload),
+  updateDocument: (id: number | string, payload: Payload) => http.patch(`${BASE}/documents/${id}`, payload),
+  releaseDocument: (id: number | string, payload: Payload) => http.post(`${BASE}/documents/${id}/release`, payload),
+  shareDocument: (id: number | string, payload: Payload) => http.post(`${BASE}/documents/${id}/share`, payload),
+  documentRequirements: (jobId: number | string) => http.get(`${BASE}/documents/requirements`, { params: { forwarding_job_id: jobId } }),
+  documentCrossCheck: (jobId: number | string) => http.get(`${BASE}/documents/cross-check`, { params: { forwarding_job_id: jobId } }),
   documents: (params?: Record<string, unknown>) => http.get(`${BASE}/documents`, { params }),
   document: (id: number | string) => http.get(`${BASE}/documents/${id}`),
   createDocument: (payload: Payload) => http.post(`${BASE}/documents`, payload),
@@ -153,7 +186,21 @@ export const logisticsApi = {
   warehouseHandoffs: (params?: Record<string, unknown>) => http.get(`${BASE}/warehouse-handoffs`, { params }),
   warehouseHandoff: (id: number | string) => http.get(`${BASE}/warehouse-handoffs/${id}`),
   createWarehouseHandoff: (payload: Payload) => http.post(`${BASE}/warehouse-handoffs`, payload),
-  completeWarehouseHandoff: (id: number | string, lines: Array<Record<string, unknown>>) => http.post(`${BASE}/warehouse-handoffs/${id}/complete`, { lines }),
+  transitionWarehouseHandoff: (id: number | string, payload: Payload) => http.post(`${BASE}/warehouse-handoffs/${id}/transition`, payload),
+  resolveCargoDiscrepancy: (id: number | string, discrepancyId: number | string, payload: Payload) =>
+    http.post(`${BASE}/warehouse-handoffs/${id}/discrepancies/${discrepancyId}/resolve`, payload),
+  financializeWarehouseHandoff: (id: number | string, payload: Payload) => http.post(`${BASE}/warehouse-handoffs/${id}/financialize`, payload),
+  completeWarehouseHandoff: (id: number | string, lines: Array<Record<string, unknown>>, signedBy?: string | null) =>
+    http.post(`${BASE}/warehouse-handoffs/${id}/complete`, { lines, signed_by_name: signedBy || undefined }),
+  recordWarehouseGate: (id: number | string, payload: Payload) => http.post(`${BASE}/warehouse-handoffs/${id}/gate`, payload),
+  createWarehouseReceipt: (id: number | string) => http.post(`${BASE}/warehouse-handoffs/${id}/receipt`),
+  uploadHandoffLinePhoto: (id: number | string, lineId: number | string, file: File) => {
+    const body = new FormData();
+    body.append("photo", file);
+    return http.post(`${BASE}/warehouse-handoffs/${id}/lines/${lineId}/photo`, body);
+  },
+  handoffLinePhoto: (id: number | string, lineId: number | string) =>
+    http.get(`${BASE}/warehouse-handoffs/${id}/lines/${lineId}/photo`, { responseType: "blob" }),
   jobFinanceReferences: () => http.get(`${BASE}/job-finance/references`),
   jobFinance: (id: number | string) => http.get(`${BASE}/jobs/${id}/finance`),
   financialDashboard: (params?: Record<string, unknown>) => http.get(`${BASE}/financial-dashboard`, { params }),

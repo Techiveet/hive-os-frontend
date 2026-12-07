@@ -34,28 +34,30 @@ import type {
   EquipmentAssignment,
   EquipmentFreeTimeRule,
 } from "@/modules/logistics/types";
+import { LogisticsReeferPanel } from "@/modules/logistics/LogisticsReeferPanel";
 import { RecordPicker } from "@/modules/logistics/RecordPicker";
 import { useTranslation } from "@/store/use-translation";
 
-const EVENT_TYPES = [
+const STARTING_EVENT_TYPES = [
   "empty_released",
   "empty_picked_up",
   "stuffing_started",
-  "stuffing_completed",
-  "sealed",
   "gate_in",
   "loaded",
-  "departed",
-  "transshipped",
-  "discharged",
-  "available",
-  "gate_out",
-  "delivered",
-  "emptied",
-  "empty_returned",
   "damage_detected",
   "corrected",
 ];
+
+function formatEquipmentSpec(value: string | null | undefined, unit: string) {
+  if (value === null || value === undefined || value === "") return "—";
+  const numericValue = Number(value);
+  const formattedValue = Number.isFinite(numericValue)
+    ? new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(
+        numericValue,
+      )
+    : value;
+  return `${formattedValue} ${unit}`;
+}
 
 export default function LogisticsEquipmentDetailPage({
   equipmentId,
@@ -108,9 +110,19 @@ export default function LogisticsEquipmentDetailPage({
     setError("");
     setNotice(message);
   };
-  const message = (value: unknown) =>
-    (value as { response?: { data?: { message?: string } } }).response?.data
-      ?.message ?? t("logistics.errors.action");
+  const message = (value: unknown) => {
+    const data = (
+      value as {
+        response?: { data?: { message?: string; errors?: Record<string, string[] | string> } };
+      }
+    ).response?.data;
+    const firstError = data?.errors
+      ? Object.values(data.errors)
+          .flatMap((item) => (Array.isArray(item) ? item : [item]))
+          .find((item) => item.trim() !== "")
+      : undefined;
+    return firstError || data?.message || t("logistics.errors.action");
+  };
   const assign = useMutation({
     mutationFn: (payload: Record<string, unknown>) =>
       logisticsApi.assignEquipment(id, payload),
@@ -160,6 +172,12 @@ export default function LogisticsEquipmentDetailPage({
       payload: Record<string, unknown>;
     }) => logisticsApi.recordEquipmentVgm(assignment, payload),
     onSuccess: () => refresh(t("logistics.messages.vgm_recorded")),
+    onError: (value) => setError(message(value)),
+  });
+  const ownershipMutation = useMutation({
+    mutationFn: (ownership_type: string) =>
+      logisticsApi.updateEquipment(id, { ownership_type }),
+    onSuccess: () => refresh(t("logistics.messages.ownership_updated")),
     onError: (value) => setError(message(value)),
   });
   const freeTimeMutation = useMutation({
@@ -212,6 +230,21 @@ export default function LogisticsEquipmentDetailPage({
           {equipment.type?.name ?? "—"} ·{" "}
           {equipment.owner?.name ?? t("logistics.optional.none")}
         </p>
+        <div className="mt-3 max-w-xs">
+          <label className="text-xs font-semibold uppercase text-muted-foreground" htmlFor="equipment-ownership-edit">
+            {t("logistics.equipment.ownership")}
+          </label>
+          <NativeSelect
+            id="equipment-ownership-edit"
+            value={equipment.ownership_type ?? "carrier_owned"}
+            disabled={!canEvent || ownershipMutation.isPending}
+            onChange={(event) => ownershipMutation.mutate(event.target.value)}
+          >
+            {["carrier_owned", "leased", "shipper_owned", "company_owned"].map((value) => (
+              <option key={value} value={value}>{t(`logistics.ownership.${value}`)}</option>
+            ))}
+          </NativeSelect>
+        </div>
       </header>
       <div aria-live="polite">
         {notice ? (
@@ -226,6 +259,52 @@ export default function LogisticsEquipmentDetailPage({
           </Alert>
         ) : null}
       </div>
+      {equipment.type ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("logistics.equipment.specifications", "Container specifications")}</CardTitle>
+            <CardDescription>
+              {equipment.type.code} · {equipment.type.name}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <dt className="text-xs uppercase text-muted-foreground">
+                  {t("logistics.fields.length_feet", "Length")}
+                </dt>
+                <dd className="mt-1 font-semibold">
+                  {formatEquipmentSpec(equipment.type.length_feet, "ft")}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase text-muted-foreground">
+                  {t("logistics.fields.max_gross_weight", "Max gross")}
+                </dt>
+                <dd className="mt-1 font-semibold">
+                  {formatEquipmentSpec(equipment.type.max_gross_weight_kg, "kg")}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase text-muted-foreground">
+                  {t("logistics.fields.tare_weight", "Tare")}
+                </dt>
+                <dd className="mt-1 font-semibold">
+                  {formatEquipmentSpec(equipment.type.tare_weight_kg, "kg")}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase text-muted-foreground">
+                  {t("logistics.fields.capacity_cbm", "Capacity (CBM)")}
+                </dt>
+                <dd className="mt-1 font-semibold">
+                  {formatEquipmentSpec(equipment.type.capacity_cbm, "CBM")}
+                </dd>
+              </div>
+            </dl>
+          </CardContent>
+        </Card>
+      ) : null}
       {canAssign ? (
         <Card>
           <CardHeader>
@@ -298,7 +377,11 @@ export default function LogisticsEquipmentDetailPage({
                 canEvent={canEvent}
                 canUpdate={canUpdate}
                 canOverrideFreeTime={canOverrideFreeTime}
-                freeTimeRules={(freeTimeRules.data ?? []).filter((rule) => rule.is_active !== false)}
+                freeTimeRules={(freeTimeRules.data ?? []).filter(
+                  (rule) =>
+                    rule.is_active !== false ||
+                    rule.id === assignment.free_time_rule_id,
+                )}
                 t={t}
                 onEvent={(payload) =>
                   eventMutation.mutate({ assignment: assignment.id, payload })
@@ -359,7 +442,21 @@ function AssignmentCard({
   onFreeTime: (payload: Record<string, unknown>) => void;
   pending: boolean;
 }) {
-  const [eventType, setEventType] = React.useState(EVENT_TYPES[0]);
+  const allowedEventTypes = assignment.allowed_event_types?.length
+    ? assignment.allowed_event_types
+    : STARTING_EVENT_TYPES;
+  const [eventType, setEventType] = React.useState(allowedEventTypes[0]);
+  React.useEffect(() => {
+    if (!allowedEventTypes.includes(eventType)) {
+      setEventType(allowedEventTypes[0]);
+    }
+  }, [allowedEventTypes, eventType]);
+  const [selectedFreeTimeRuleId, setSelectedFreeTimeRuleId] = React.useState(
+    String(assignment.free_time_rule_id ?? ""),
+  );
+  React.useEffect(() => {
+    setSelectedFreeTimeRuleId(String(assignment.free_time_rule_id ?? ""));
+  }, [assignment.free_time_rule_id]);
   const openPhoto = async () => {
     const response = await logisticsApi.equipmentDamagePhoto(assignment.id);
     const url = URL.createObjectURL(response.data as Blob);
@@ -456,6 +553,31 @@ function AssignmentCard({
             </dd>
           </div>
         </dl>
+        {assignment.free_time.separate_clocks ? (
+          <dl className="grid gap-3 rounded-xl border p-3 sm:grid-cols-4">
+            <div>
+              <dt className="text-xs uppercase text-muted-foreground">{t("logistics.equipment.demurrage_days")}</dt>
+              <dd className="font-semibold">{assignment.free_time.demurrage_overdue_days ?? 0}</dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase text-muted-foreground">{t("logistics.equipment.detention_free_end")}</dt>
+              <dd className="font-semibold">{assignment.free_time.detention_free_end_at ?? "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase text-muted-foreground">{t("logistics.equipment.detention_days")}</dt>
+              <dd className="font-semibold">{assignment.free_time.detention_overdue_days ?? 0}</dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase text-muted-foreground">{t("logistics.equipment.detention_exposure")}</dt>
+              <dd className="font-semibold">
+                {assignment.free_time.detention_exposure === null
+                  ? "—"
+                  : `${assignment.free_time.currency ?? ""} ${assignment.free_time.detention_exposure}`}
+              </dd>
+            </div>
+          </dl>
+        ) : null}
+        <LogisticsReeferPanel assignment={assignment} canUpdate={canEvent} />
         <div className="grid gap-4 xl:grid-cols-4">
           {canEvent ? (
             <form
@@ -477,7 +599,7 @@ function AssignmentCard({
                   onChange={(event) => setEventType(event.target.value)}
                   required
                 >
-                  {EVENT_TYPES.map((value) => (
+                  {allowedEventTypes.map((value) => (
                     <option key={value} value={value}>
                       {t(
                         `logistics.status.${value}`,
@@ -704,14 +826,40 @@ function AssignmentCard({
                   id={`free-rule-${assignment.id}`}
                   name="free_time_rule_id"
                   required
+                  value={selectedFreeTimeRuleId}
+                  onChange={(event) =>
+                    setSelectedFreeTimeRuleId(event.target.value)
+                  }
                 >
                   <option value="">{t("common.select")}</option>
-                  {freeTimeRules.map((rule) => (
-                    <option key={rule.id} value={rule.id}>
-                      {rule.name} · {rule.free_days}{" "}
+                  {assignment.free_time_rule &&
+                  !freeTimeRules.some(
+                    (rule) => rule.id === assignment.free_time_rule_id,
+                  ) ? (
+                    <option
+                      value={assignment.free_time_rule.id}
+                      key={assignment.free_time_rule.id}
+                    >
+                      {assignment.free_time_rule.name} ·{" "}
+                      {assignment.free_days_snapshot ??
+                        assignment.free_time_rule.free_days}{" "}
                       {t("logistics.fields.free_days")}
                     </option>
-                  ))}
+                  ) : null}
+                  {freeTimeRules.map((rule) => {
+                    const freeDays =
+                      rule.id === assignment.free_time_rule_id &&
+                      assignment.free_days_snapshot !== null &&
+                      assignment.free_days_snapshot !== undefined
+                        ? assignment.free_days_snapshot
+                        : rule.free_days;
+                    return (
+                      <option key={rule.id} value={rule.id}>
+                        {rule.name} · {freeDays}{" "}
+                        {t("logistics.fields.free_days")}
+                      </option>
+                    );
+                  })}
                 </NativeSelect>
               </Field>
               <Field className="mt-3">

@@ -105,6 +105,7 @@ export default function LogisticsEquipmentPage() {
       owner_supplier_id: data.get("owner_supplier_id")
         ? Number(data.get("owner_supplier_id"))
         : null,
+      ownership_type: data.get("ownership_type") || "carrier_owned",
       notes: data.get("notes") || null,
       allow_non_standard: allowNonStandard,
       validation_override_reason: allowNonStandard
@@ -174,6 +175,16 @@ export default function LogisticsEquipmentPage() {
                   <option key={item.id} value={item.id}>
                     {item.code} — {item.name}
                   </option>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="equipment-ownership">
+                {t("logistics.equipment.ownership")}
+              </FieldLabel>
+              <NativeSelect id="equipment-ownership" name="ownership_type" defaultValue="carrier_owned">
+                {["carrier_owned", "leased", "shipper_owned", "company_owned"].map((value) => (
+                  <option key={value} value={value}>{t(`logistics.ownership.${value}`)}</option>
                 ))}
               </NativeSelect>
             </Field>
