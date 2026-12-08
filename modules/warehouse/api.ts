@@ -23,6 +23,8 @@ export const warehouseApi = {
 
     // Stocks
     listStocks: (params?: Record<string, any>) => http.get(`${BASE_URL}/stocks`, { params }),
+    movementPdf: async (id: number) =>
+        (await http.get<Blob>(`${BASE_URL}/stocks/movements/${id}/pdf`, { responseType: "blob" })).data,
     listMovements: (params?: Record<string, any>) => http.get(`${BASE_URL}/stocks/movements`, { params }),
     createMovement: (data: Record<string, unknown>) => http.post(`${BASE_URL}/stocks/movements`, data),
 };
