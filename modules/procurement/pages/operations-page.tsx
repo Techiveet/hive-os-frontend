@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CirclePlus, Download, Send } from "lucide-react";
 import { toast } from "sonner";
+import { PdfDocumentButton } from "@/components/documents/pdf-document-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -1280,6 +1281,15 @@ function Receiving({ references }: { references: ProcurementReferences }) {
             label: "Actions",
             render: (row) => (
                 <ActionGroup stack>
+                  {row.stock_posted_at && row.status === "posted" ? (
+                    <PdfDocumentButton
+                      mode="print"
+                      filename={`${row.number}.pdf`}
+                      label="Print GRN"
+                      loadPdf={() => procurementApi.receiptPdf(row.id)}
+                      errorMessage="Could not open the goods received note PDF."
+                    />
+                  ) : null}
                   {canInspect &&
                   !row.stock_posted_at &&
                   row.status !== "cancelled" &&
