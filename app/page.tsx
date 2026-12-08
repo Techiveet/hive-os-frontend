@@ -627,7 +627,10 @@ function LandingUI({
       const res = await fetch(`${getBackendApiRoot()}/settings/brand/public`, {
         headers: {
           Accept: "application/json",
-          ...getTenantHeaders(),
+          ...getTenantHeaders({
+            tenantOverride: hostnameTenantSlug ?? undefined,
+            signatureOverride: hostnameTenantSlug ? "" : undefined,
+          }),
         },
       });
       if (!res.ok) throw new Error("Failed to fetch brand settings");
@@ -643,7 +646,10 @@ function LandingUI({
       const res = await fetch(`${getBackendApiRoot()}/tenant/public/landing`, {
         headers: {
           Accept: "application/json",
-          ...getTenantHeaders(),
+          ...getTenantHeaders({
+            tenantOverride: hostnameTenantSlug ?? undefined,
+            signatureOverride: hostnameTenantSlug ? "" : undefined,
+          }),
         },
       });
 
