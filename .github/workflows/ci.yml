@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -45,7 +45,7 @@ jobs:
 
       - name: Upload Webpack build diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: webpack-build-diagnostics
           if-no-files-found: ignore
@@ -111,7 +111,7 @@ jobs:
           path: hive-os-infra
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -124,7 +124,7 @@ jobs:
       # Caches the browser download only. --with-deps still runs, because the
       # apt packages it installs live outside this path.
       - name: Cache the Playwright browser download
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('hive-os-frontend/package-lock.json') }}
@@ -161,7 +161,7 @@ jobs:
       # it. Tags must match Compose's generated names, {project}-{service}, or
       # Compose will not find them and will build again.
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build the backend image with a layer cache
         uses: docker/build-push-action@v6
@@ -299,6 +299,14 @@ jobs:
           docker compose -f hive-os-infra/docker-compose.yml stop frontend
           sudo chown -R "$(id -u):$(id -g)" hive-os-frontend
           rm -rf hive-os-frontend/.next
+
+      # The dev container runs node:22-alpine (musl) over the bind-mounted
+      # checkout, so its entrypoint replaces host node_modules with musl-only
+      # optional dependencies (next@16.4.5+ tags @next/swc-* with libc).
+      # Reinstall host glibc dependencies before the Ubuntu runner builds Next.js.
+      - name: Restore host frontend dependencies
+        working-directory: hive-os-frontend
+        run: npm ci
 
       # NEXT_PUBLIC_* values are baked in at build time, so the build needs the
       # same configuration the dev container gets from Compose. Without it the
@@ -450,7 +458,7 @@ jobs:
       # never been read.
       - name: Upload browser failure evidence
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: waiter-pos-browser-artifacts
           if-no-files-found: ignore
@@ -470,7 +478,7 @@ jobs:
       # the job log if needed.
       - name: Upload service diagnostics
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: waiter-pos-service-diagnostics
           if-no-files-found: ignore

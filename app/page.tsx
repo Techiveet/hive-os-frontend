@@ -26,8 +26,8 @@ import {
   Wallet,
   Zap,
 } from "lucide-react";
-import React, { useEffect, useRef, useState, useMemo } from "react";
-import { AnimatePresence, motion, useReducedMotion, useScroll, useSpring } from "framer-motion";
+import React, { useDeferredValue, useEffect, useRef, useState, useMemo } from "react";
+import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -35,20 +35,10 @@ import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/store/use-translation";
 import { LandingNavbar } from "@/modules/landing/components/landing-navbar";
 import { LandingHero } from "@/modules/landing/components/landing-hero";
-import { LandingProof } from "@/modules/landing/components/landing-proof";
 import { LandingMetrics } from "@/modules/landing/components/landing-metrics";
-import { LandingSecurity } from "@/modules/landing/components/landing-security";
-import { LandingCompare } from "@/modules/landing/components/landing-compare";
-import { EthiopianPayrollCalculator } from "@/modules/landing/components/ethiopian-payroll-calculator";
-import { ErpWorkbenchPreview } from "@/modules/landing/components/erp-workbench-preview";
-import { SupportWebchatWidget } from "@/components/support-bot/support-webchat-widget";
-import { ErpIndustrySolutions } from "@/modules/landing/components/erp-industry-solutions";
 import { ErpSubdomainChecker } from "@/modules/landing/components/erp-subdomain-checker";
-import { HiveIntro } from "@/modules/landing/components/hive-intro";
 import { HiveBeacon, HiveLockup, HiveMark } from "@/modules/landing/components/hive-mark";
-import { HiveModuleMap } from "@/modules/landing/components/hive-module-map";
 import { AnnualPrice } from "@/modules/subscription/components/annual-price";
-import { fetchPublicSubscriptionCatalog } from "@/modules/subscription/api";
 import type { SignupCatalogModule } from "@/modules/subscription/components/signup-catalog-selector";
 import { Reveal, RevealGroup, RevealItem, SpotlightCard } from "@/modules/landing/components/reveal";
 import {
@@ -58,7 +48,6 @@ import {
   SectionShell,
   WindowChrome,
 } from "@/modules/landing/components/section";
-import { EASE, springSoft } from "@/modules/landing/motion";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import {
@@ -69,14 +58,116 @@ import {
   getWorkspaceScopeKey,
   isTenantHost,
 } from "@/lib/runtime-context";
-import { resolveLandingTemplate } from "@/modules/tenancy/landing-template";
-import { TenantBusinessLanding } from "@/modules/tenancy/components/tenant-business-landing";
-import { RestaurantLandingTemplate } from "@/modules/tenancy/components/restaurant-landing-template";
-import LmsLandingTemplate from "@/modules/tenancy/components/lms-landing-template";
-import B2BLandingTemplate from "@/modules/tenancy/components/b2b-landing-template";
-import { MarketplacePreloader } from "@/modules/b2b-marketplace/components/MarketplacePreloader";
-import { LmsPreloader } from "@/modules/Lms/components/lms-preloader";
 import { formatDocumentTitle } from "@/lib/document-title";
+import { PUBLIC_CATALOG_QUERY_KEY, PUBLIC_CATALOG_STALE_TIME_MS } from "@/modules/subscription/public-catalog-query";
+
+// Code-split below-the-fold interactive widgets and tenant-only templates with
+// explicit local loading fallbacks so nothing can ever suspend up to the root
+// app/loading.tsx boundary ("Preparing HIVE.OS") during initial page hydration.
+const SectionSkeleton = () => (
+  <div className="min-h-[24rem] w-full rounded-3xl border border-border/40 bg-card/20" aria-hidden="true" />
+);
+
+const ErpWorkbenchPreview = dynamic(
+  () => import("@/modules/landing/components/erp-workbench-preview").then((m) => m.ErpWorkbenchPreview),
+  { ssr: false, loading: SectionSkeleton },
+);
+const ErpIndustrySolutions = dynamic(
+  () => import("@/modules/landing/components/erp-industry-solutions").then((m) => m.ErpIndustrySolutions),
+  { ssr: false, loading: SectionSkeleton },
+);
+const HiveModuleMap = dynamic(
+  () => import("@/modules/landing/components/hive-module-map").then((m) => m.HiveModuleMap),
+  { ssr: false, loading: SectionSkeleton },
+);
+const EthiopianPayrollCalculator = dynamic(
+  () =>
+    import("@/modules/landing/components/ethiopian-payroll-calculator").then(
+      (m) => m.EthiopianPayrollCalculator,
+    ),
+  { ssr: false, loading: SectionSkeleton },
+);
+const LandingSecurity = dynamic(
+  () => import("@/modules/landing/components/landing-security").then((m) => m.LandingSecurity),
+  { ssr: false, loading: SectionSkeleton },
+);
+const LandingProof = dynamic(
+  () => import("@/modules/landing/components/landing-proof").then((m) => m.LandingProof),
+  { ssr: false, loading: SectionSkeleton },
+);
+const LandingCompare = dynamic(
+  () => import("@/modules/landing/components/landing-compare").then((m) => m.LandingCompare),
+  { ssr: false, loading: SectionSkeleton },
+);
+const SupportWebchatWidget = dynamic(
+  () =>
+    import("@/components/support-bot/support-webchat-widget").then((m) => m.SupportWebchatWidget),
+  { ssr: false, loading: () => null },
+);
+
+const TenantLoadingFallback = () => (
+  <div className="flex min-h-screen w-full items-center justify-center bg-slate-950 text-white" role="status" aria-live="polite">
+    <div className="flex flex-col items-center gap-3">
+      <div className="h-9 w-9 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      <p className="font-mono text-xs uppercase tracking-widest text-slate-400">Loading workspace...</p>
+    </div>
+  </div>
+);
+
+const TenantLandingRouter = dynamic(
+  () =>
+    import("@/modules/tenancy/components/tenant-landing-router").then(
+      (m) => m.TenantLandingRouter,
+    ),
+  { ssr: false, loading: TenantLoadingFallback },
+);
+
+/**
+ * Mounts heavy below-the-fold interactive chunks only once the visitor scrolls
+ * within 500px of the section, keeping initial JS parse/eval and DOM size lean.
+ * While deferred, an optional anchor `id` stays on the placeholder so navbar /
+ * footer jump links land at the exact spot and immediately hydrate the section.
+ */
+function DeferUntilVisible({
+  id,
+  minHeight = "24rem",
+  children,
+}: {
+  id?: string;
+  minHeight?: string;
+  children: React.ReactNode;
+}) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (visible) return;
+    const node = hostRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "500px 0px" },
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [visible]);
+
+  if (visible) {
+    return <>{children}</>;
+  }
+
+  return <div ref={hostRef} id={id} style={{ minHeight }} aria-hidden="true" />;
+}
 
 interface LandingUIProps {
   initialPortalName: string;
@@ -87,116 +178,79 @@ interface LandingUIProps {
 type PartnerLogo = {
   name: string;
   logo: string;
+  width: number;
+  height: number;
 };
 
+function resolveOptimizedBrandLogoUrl(src: string | null, optimizeWidth: number): string | null {
+  if (!src) return null;
+  const match = src.match(/\/api\/v1\/files\/(\d+)\/public-serve(?:\?([^#]*))?/);
+  if (!match) return src;
+  const [, id, rawQuery] = match;
+  const params = new URLSearchParams(rawQuery ?? "");
+  const tenant = params.get("tenant");
+  const nextParams = new URLSearchParams({ id, w: String(optimizeWidth) });
+  if (tenant) nextParams.set("tenant", tenant);
+  return `/brand-image?${nextParams.toString()}`;
+}
+
 // 🚀 SAFE LOGO COMPONENT
-// This uses a native <img> tag to completely bypass CORS preflight issues for public assets.
-// It instantly switches to your beautiful text fallbacks if the URL is broken.
+// Serves uploaded raster logos resized & WebP-encoded via /api/brand-image,
+// falling back to the raw public-serve URL and finally to the vector lockup.
 function SafeLogo({
   src,
   alt,
   className,
   fallback,
+  width = 89,
+  height = 32,
+  optimizeWidth = 192,
 }: {
   src: string | null;
   alt: string;
   className: string;
   fallback: React.ReactNode;
+  width?: number;
+  height?: number;
+  optimizeWidth?: number;
 }) {
-  const [failed, setFailed] = useState(false);
+  const optimizedSrc = useMemo(
+    () => resolveOptimizedBrandLogoUrl(src, optimizeWidth),
+    [src, optimizeWidth],
+  );
+  const [stage, setStage] = useState<"optimized" | "raw" | "failed">("optimized");
 
   // Reset the failed state if the source URL changes (e.g. switching Dark/Light mode)
   useEffect(() => {
-    setFailed(false);
+    setStage("optimized");
   }, [src]);
 
-  if (!src || failed) {
+  if (!src || stage === "failed") {
     return <>{fallback}</>;
   }
 
+  const activeSrc = stage === "optimized" && optimizedSrc ? optimizedSrc : src;
+
   return (
     <img
-      src={src}
+      src={activeSrc}
       alt={alt}
+      width={width}
+      height={height}
+      decoding="async"
       className={className}
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (stage === "optimized" && optimizedSrc && optimizedSrc !== src) {
+          setStage("raw");
+        } else {
+          setStage("failed");
+        }
+      }}
     />
   );
 }
 
 type FooterLink = { label: string; href?: string; section?: string };
-
-type TenantLandingFamily = "b2b" | "lms" | "hospitality" | "generic";
-
-const HOSPITALITY_TEMPLATE_KEYS = new Set([
-  "savory-lounge-nightclub",
-  "savory-lounge",
-  "restaurant-modern",
-  "hotel-hospitality",
-  "restaurant",
-]);
-const B2B_TEMPLATE_KEYS = new Set(["b2b-marketplace", "b2b"]);
-const LMS_TEMPLATE_KEYS = new Set(["lms-academy", "lms"]);
-const HOSPITALITY_BUSINESS_TYPES = new Set([
-  "restaurant",
-  "hotel",
-  "nightclub",
-  "lounge",
-  "hospitality",
-  "bistro",
-]);
-const B2B_BUSINESS_TYPES = new Set(["b2b", "wholesale", "trade"]);
-const LMS_BUSINESS_TYPES = new Set(["lms", "education"]);
-
-function familyFromTemplateKey(key: string): TenantLandingFamily | null {
-  if (B2B_TEMPLATE_KEYS.has(key)) return "b2b";
-  if (LMS_TEMPLATE_KEYS.has(key)) return "lms";
-  if (HOSPITALITY_TEMPLATE_KEYS.has(key)) return "hospitality";
-  return null;
-}
-
-function familyFromBusinessType(type: string | null | undefined): TenantLandingFamily | null {
-  const value = String(type ?? "");
-  if (!value || value === "general" || value === "signature") return null;
-  if (B2B_BUSINESS_TYPES.has(value)) return "b2b";
-  if (LMS_BUSINESS_TYPES.has(value)) return "lms";
-  if (HOSPITALITY_BUSINESS_TYPES.has(value)) return "hospitality";
-  return null;
-}
-
-/** Slug is only a default for tenants that have not committed a template yet. */
-function familyFromSlug(slug: string | null | undefined): TenantLandingFamily | null {
-  if (!slug) return null;
-  if (slug === "global-b2b") return "b2b";
-  if (slug === "lms-demo" || slug.includes("lms")) return "lms";
-  if (slug === "savory-lounge" || slug === "lanouveil") return "hospitality";
-  return null;
-}
-
-function resolveTenantLandingFamily(input: {
-  templateKey?: string | null;
-  templateBusinessType?: string | null;
-  businessType?: string | null;
-  slug?: string | null;
-}): TenantLandingFamily {
-  const templateKey = input.templateKey ?? "";
-  const fromKey = familyFromTemplateKey(templateKey);
-  if (fromKey) return fromKey;
-
-  // A committed preset we do not have a dedicated React page for (water,
-  // technology, a custom HTML package) must win over the host slug.
-  // lanouveil would otherwise keep rendering the restaurant page.
-  if (templateKey) {
-    return familyFromBusinessType(input.templateBusinessType) ?? "generic";
-  }
-
-  return (
-    familyFromBusinessType(input.templateBusinessType) ??
-    familyFromBusinessType(input.businessType) ??
-    familyFromSlug(input.slug) ??
-    "generic"
-  );
-}
 
 /** Footer link list. Renders a real anchor or a scroll button — never dead text. */
 function FooterColumn({
@@ -216,9 +270,9 @@ function FooterColumn({
 
   return (
     <div>
-      <h4 className="mb-6 font-space font-bold uppercase tracking-wider text-foreground">
+      <h2 className="mb-6 font-space text-base font-bold uppercase tracking-wider text-foreground">
         {title}
-      </h4>
+      </h2>
       <ul className="space-y-3 text-sm font-medium text-muted-foreground">
         {links.map((link) => (
           <li key={link.label}>
@@ -274,62 +328,12 @@ function Row({
   );
 }
 
-// --- JS DRIVEN INFINITE SCROLL PARTNER COMPONENT ---
+// --- GPU-COMPOSITED CSS INFINITE MARQUEE PARTNER COMPONENT ---
 const PartnerSlider = ({ partners }: { partners: PartnerLogo[] }) => {
   const { t } = useTranslation();
-  const scrollerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-
-    let animationFrameId: number;
-    let isHovered = false;
-
-    const handleMouseEnter = () => (isHovered = true);
-    const handleMouseLeave = () => (isHovered = false);
-
-    // Only horizontal intent (trackpad swipe or shift+wheel) moves the strip.
-    // It used to swallow every vertical wheel event, so page scrolling stalled
-    // whenever the cursor crossed the partner band.
-    const handleWheel = (e: WheelEvent) => {
-      const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0;
-      if (horizontal !== 0) {
-        e.preventDefault();
-        scroller.scrollLeft += horizontal;
-      }
-    };
-
-    scroller.addEventListener("mouseenter", handleMouseEnter);
-    scroller.addEventListener("mouseleave", handleMouseLeave);
-    scroller.addEventListener("wheel", handleWheel, { passive: false });
-
-    const scrollStep = () => {
-      if (!isHovered) {
-        scroller.scrollLeft += 0.5;
-      }
-
-      if (scroller.scrollLeft >= scroller.scrollWidth / 2) {
-        scroller.scrollLeft -= scroller.scrollWidth / 2;
-      } else if (scroller.scrollLeft <= 0) {
-        scroller.scrollLeft += scroller.scrollWidth / 2;
-      }
-
-      animationFrameId = requestAnimationFrame(scrollStep);
-    };
-
-    animationFrameId = requestAnimationFrame(scrollStep);
-
-    return () => {
-      cancelAnimationFrame(animationFrameId);
-      scroller.removeEventListener("mouseenter", handleMouseEnter);
-      scroller.removeEventListener("mouseleave", handleMouseLeave);
-      scroller.removeEventListener("wheel", handleWheel);
-    };
-  }, []);
 
   return (
-    <div className="w-full bg-background/50 backdrop-blur-sm border-y border-border py-12 overflow-hidden relative z-10 shadow-inner">
+    <div className="partner-marquee-viewport w-full bg-background/50 backdrop-blur-sm border-y border-border py-12 overflow-hidden relative z-10 shadow-inner">
       <div className="absolute inset-y-0 left-0 w-32 bg-gradient-to-r from-background to-transparent z-20 pointer-events-none"></div>
       <div className="absolute inset-y-0 right-0 w-32 bg-gradient-to-l from-background to-transparent z-20 pointer-events-none"></div>
 
@@ -337,39 +341,39 @@ const PartnerSlider = ({ partners }: { partners: PartnerLogo[] }) => {
         {t('landing.partners.title', 'Ecosystem Integrations & Partners')}
       </div>
 
-      <div
-        ref={scrollerRef}
-        className="flex overflow-x-auto no-scrollbar w-full cursor-grab active:cursor-grabbing"
-      >
-        {[1, 2, 3, 4].map((arrayIndex) => (
+      <div className="flex w-max partner-marquee-track">
+        {[0, 1].map((copyIndex) => (
           <div
-            key={arrayIndex}
+            key={copyIndex}
+            aria-hidden={copyIndex === 1 ? true : undefined}
             className="flex shrink-0 gap-6 items-center pr-6"
           >
-            {partners.map((partner, i) => {
-              return (
-                <div
-                  key={`${arrayIndex}-${i}`}
-                  className="flex items-center gap-4 px-8 py-4 bg-card/40 backdrop-blur-md border border-border/50 rounded-2xl hover:border-primary/50 hover:bg-card/80 transition-all duration-300 group shadow-[0_4px_20px_rgba(0,0,0,0.05)] dark:shadow-[0_4px_20px_rgba(255,255,255,0.02)]"
-                >
-                  <div className="w-12 h-12 p-2 rounded-xl bg-background/80 flex items-center justify-center group-hover:scale-110 transition-transform duration-300 shadow-sm overflow-hidden relative">
-                    <img
-                      src={partner.logo}
-                      alt={`${partner.name} logo`}
-                      className="max-w-full max-h-full object-contain"
-                      suppressHydrationWarning
-                      onError={(e) => {
-                        e.currentTarget.onerror = null;
-                        e.currentTarget.style.display = "none";
-                      }}
-                    />
-                  </div>
-                  <span className="text-lg font-bold font-space tracking-wider text-muted-foreground group-hover:text-foreground transition-colors duration-300 whitespace-nowrap">
-                    {partner.name}
-                  </span>
+            {partners.map((partner, i) => (
+              <div
+                key={`${copyIndex}-${i}`}
+                className="flex items-center gap-4 px-8 py-4 bg-card/40 backdrop-blur-md border border-border/50 rounded-2xl hover:border-primary/50 hover:bg-card/80 transition-colors duration-300 group shadow-[0_4px_20px_rgba(0,0,0,0.05)] dark:shadow-[0_4px_20px_rgba(255,255,255,0.02)]"
+              >
+                <div className="w-12 h-12 p-2 rounded-xl bg-background/80 flex items-center justify-center group-hover:scale-110 transition-transform duration-300 shadow-sm overflow-hidden relative">
+                  <img
+                    src={partner.logo}
+                    alt={copyIndex === 0 ? `${partner.name} logo` : ""}
+                    width={partner.width}
+                    height={partner.height}
+                    loading="lazy"
+                    decoding="async"
+                    className="max-w-full max-h-full w-auto h-auto object-contain"
+                    suppressHydrationWarning
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.style.display = "none";
+                    }}
+                  />
                 </div>
-              );
-            })}
+                <span className="text-lg font-bold font-space tracking-wider text-muted-foreground group-hover:text-foreground transition-colors duration-300 whitespace-nowrap">
+                  {partner.name}
+                </span>
+              </div>
+            ))}
           </div>
         ))}
       </div>
@@ -521,6 +525,32 @@ function fallbackAmount(meta: PlanMeta) {
   return Number(meta.price.replace(/[^\d.]/g, "")) || 0;
 }
 
+const CORE_CATALOG_MODULES = [
+  "financial_management",
+  "invoice_billing",
+  "human_resources",
+  "payroll_management",
+  "inventory_control",
+  "sales_management",
+  "crm",
+  "procurement_management",
+  "project_management",
+  "workflow_automation",
+];
+
+const MEDIA_TOOL_MODULES = new Set([
+  "image_editor",
+  "video_player",
+  "audio_player",
+  "media_library",
+  "document_converter",
+]);
+
+function rankCatalogModuleSlug(slug: string) {
+  const coreIndex = CORE_CATALOG_MODULES.indexOf(slug);
+  return coreIndex >= 0 ? coreIndex : MEDIA_TOOL_MODULES.has(slug) ? 100 : 50;
+}
+
 function buildPlanFeatures(
   planKey: string,
   fallback: PlanMeta,
@@ -529,7 +559,9 @@ function buildPlanFeatures(
   storageLabel: string,
 ) {
   const moduleNames = new Map(catalog.map((module) => [module.slug, module.name]));
-  const includedModules = (planDefaults[planKey] ?? [])
+  // Keep the catalog's entitlements, but present business modules before tools.
+  const includedModules = [...(planDefaults[planKey] ?? [])]
+    .sort((a, b) => rankCatalogModuleSlug(a) - rankCatalogModuleSlug(b))
     .map((slug) => moduleNames.get(slug))
     .filter((name): name is string => Boolean(name));
 
@@ -553,6 +585,7 @@ function LandingUI({
 
   // SCROLL TO TOP STATE
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const [showSupportWidget, setShowSupportWidget] = useState(false);
   // Prefer the hostname subdomain for public landing routing. Stored
   // hive_context can point at another workspace (e.g. techive) and would
   // otherwise keep serving that tenant's enterprise template on lanouveil.*.
@@ -573,8 +606,14 @@ function LandingUI({
   useEffect(() => {
     setMounted(true);
     const handleScroll = () => setShowScrollTop(window.scrollY > 400);
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    // Defer the support webchat widget past initial hydration/paint so its
+    // bundle never blocks FCP/LCP or adds to Total Blocking Time.
+    const widgetTimer = window.setTimeout(() => setShowSupportWidget(true), 1200);
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      window.clearTimeout(widgetTimer);
+    };
   }, []);
 
   const scrollToTop = () => {
@@ -583,7 +622,7 @@ function LandingUI({
 
   // 🚀 FETCH PUBLIC BRAND SETTINGS
   const { data: brandData, dataUpdatedAt: brandDataUpdatedAt } = useQuery({
-    queryKey: ["publicBrandSettings", detectedTenantSlug, isTenantExperience, workspaceScope],
+    queryKey: ["publicBrandSettings", workspaceScope],
     queryFn: async () => {
       const res = await fetch(`${getBackendApiRoot()}/settings/brand/public`, {
         headers: {
@@ -620,22 +659,40 @@ function LandingUI({
   });
 
   // 🚀 Live Public Subscription Catalog for Dynamic Pricing (Same as /auth/signup)
+  // Uses native fetch directly rather than @/modules/subscription/api so the
+  // public landing route does not pull in axios, auth-sync, or pusher-js.
   const { data: catalogData } = useQuery({
-    queryKey: ["public-catalog"],
-    queryFn: fetchPublicSubscriptionCatalog,
-    staleTime: 300000,
+    queryKey: PUBLIC_CATALOG_QUERY_KEY,
+    queryFn: async () => {
+      const res = await fetch(`${getBackendApiRoot()}/public/subscriptions/catalog`, {
+        headers: {
+          Accept: "application/json",
+          ...getTenantHeaders(),
+        },
+      });
+      if (!res.ok) {
+        throw new Error("Failed to fetch public subscription catalog");
+      }
+      return res.json();
+    },
+    staleTime: PUBLIC_CATALOG_STALE_TIME_MS,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
-    enabled: !initialIsTenant,
+    enabled: mounted && !isTenantExperience,
   });
 
   // The server always renders the fallback plans (it has no catalog). If the
   // query resolves before this subtree hydrates, rendering live names/prices on
   // that first pass is a text mismatch and React throws the tree away. Live
-  // plans therefore apply from the first post-mount render onwards.
-  const catalogPayload = (mounted ? catalogData?.data : undefined) ?? {};
+  // plans therefore apply from the first post-mount render onwards, deferred via
+  // useDeferredValue so mounting the 46-module catalogue never blocks main-thread TBT.
+  const deferredCatalogData = useDeferredValue(catalogData);
+  const catalogPayload = (mounted ? deferredCatalogData?.data : undefined) ?? {};
   const catalogModules = useMemo(
-    () => (catalogPayload.catalog ?? []) as SignupCatalogModule[],
+    () =>
+      [...((catalogPayload.catalog ?? []) as SignupCatalogModule[])].sort(
+        (a, b) => rankCatalogModuleSlug(a.slug) - rankCatalogModuleSlug(b.slug),
+      ),
     [catalogPayload.catalog],
   );
   const planPricing = (catalogPayload.plan_pricing ?? {}) as Record<string, CatalogPlan>;
@@ -706,9 +763,6 @@ function LandingUI({
   const customLogoUrl = rawLogoUrl && !rawLogoUrl.startsWith("/branding/") ? rawLogoUrl : null;
 
   const router = useRouter();
-  const reducedMotion = useReducedMotion();
-  const { scrollYProgress } = useScroll();
-  const scrollProgress = useSpring(scrollYProgress, { stiffness: 140, damping: 30, mass: 0.4 });
   const [footerEmail, setFooterEmail] = useState("");
 
   // 🌍 BROWSER METADATA SYNC
@@ -747,14 +801,14 @@ function LandingUI({
     }
   };
 
-  const partners = [
-    { name: t('landing.partners.cbe', 'COMMERCIAL BANK'), logo: "/logos/cbe.png" },
-    { name: t('landing.partners.telebirr', 'TELEBIRR'), logo: "/logos/telebirr.png" },
-    { name: t('landing.partners.chapa', 'CHAPA'), logo: "/logos/chapa.png" },
-    { name: t('landing.partners.safaricom', 'SAFARICOM'), logo: "/logos/safaricom.png" },
-    { name: t('landing.partners.arifpay', 'ARIFPAY'), logo: "/logos/arifpay.png" },
-    { name: t('landing.partners.insa', 'INSA SECURED'), logo: "/logos/insa.png" },
-    { name: t('landing.partners.ethiotelecom', 'ETHIO TELECOM'), logo: "/logos/ethiotelecom.png" },
+  const partners: PartnerLogo[] = [
+    { name: t('landing.partners.cbe', 'COMMERCIAL BANK'), logo: "/logos/cbe.webp", width: 96, height: 96 },
+    { name: t('landing.partners.telebirr', 'TELEBIRR'), logo: "/logos/telebirr.webp", width: 96, height: 54 },
+    { name: t('landing.partners.chapa', 'CHAPA'), logo: "/logos/chapa.webp", width: 96, height: 38 },
+    { name: t('landing.partners.safaricom', 'SAFARICOM'), logo: "/logos/safaricom.webp", width: 96, height: 48 },
+    { name: t('landing.partners.arifpay', 'ARIFPAY'), logo: "/logos/arifpay.webp", width: 96, height: 35 },
+    { name: t('landing.partners.insa', 'INSA SECURED'), logo: "/logos/insa.webp", width: 96, height: 95 },
+    { name: t('landing.partners.ethiotelecom', 'ETHIO TELECOM'), logo: "/logos/ethiotelecom.webp", width: 96, height: 26 },
   ];
 
   // `landing.platform_faq.*`, not `landing.faq.*`: the restaurant tenant
@@ -781,202 +835,32 @@ function LandingUI({
   ];
 
   if (isTenantExperience) {
-    const businessType = tenantLandingPayload?.business_type;
-    const resolvedTemplate = resolveLandingTemplate(tenantLandingPayload?.landing_page_template);
-    const selectedTemplateKey = resolvedTemplate.meta?.template_key ?? "";
-    const selectedTemplateBusinessType = resolvedTemplate.meta?.business_type ?? businessType;
-    // Committed template key, then business type, then the historical slug
-    // default. lanouveil used to force the restaurant page even after a tenant
-    // committed another preset (for example Global B2B Marketplace).
-    const landingFamily = resolveTenantLandingFamily({
-      templateKey: tenantLandingPayload ? selectedTemplateKey : "",
-      templateBusinessType: tenantLandingPayload ? selectedTemplateBusinessType : null,
-      businessType,
-      slug: detectedTenantSlug,
-    });
-    const isHospitalityTemplate = landingFamily === "hospitality";
-    const isLmsTemplate = landingFamily === "lms";
-    const isB2BTemplate = landingFamily === "b2b";
-
-    if (isLoadingTenantLanding) {
-      if (isLmsTemplate) {
-        return <LmsPreloader brandName={brandSettings?.app_title || detectedTenantSlug} />;
-      }
-
-      if (isHospitalityTemplate) {
-        return (
-          <div className="flex h-screen w-screen items-center justify-center bg-[#080510]">
-            <div className="flex flex-col items-center gap-4">
-              <div className="h-12 w-12 animate-spin rounded-full border-4 border-[#FF1A43] border-t-transparent" />
-              <p className="text-white/60 font-black tracking-widest text-xs uppercase">
-                Loading {brandSettings?.app_title || detectedTenantSlug || "Hospitality"}...
-              </p>
-            </div>
-          </div>
-        );
-      }
-      return <MarketplacePreloader brandName={brandSettings?.app_title || detectedTenantSlug} />;
-    }
-
-    const hasCustomCode = (resolvedTemplate.rendering.mode === "custom_code" || resolvedTemplate.rendering.mode === "raw_package") && Boolean(resolvedTemplate.rendering.html?.trim());
-
-    const hasAssignedTemplate = Boolean(
-      (tenantLandingPayload?.has_template && tenantLandingPayload?.landing_page_template) ||
-      isHospitalityTemplate ||
-      isLmsTemplate ||
-      isB2BTemplate ||
-      hasCustomCode ||
-      [
-        "lms-academy", "savory-lounge-nightclub", "b2b-marketplace",
-        "restaurant-modern", "hotel-hospitality", "water-beverage", "technology-company",
-        "lms", "savory-lounge", "b2b", "restaurant", "water-bottling", "software-development"
-      ].includes(selectedTemplateKey) ||
-      ["lanouveil", "global-b2b", "savory-lounge", "aquauno", "aquavivo", "techive", "lms-demo"].includes(detectedTenantSlug)
-    );
-
-    // If tenant is not assigned a template, redirect to login page (/sign-in)
-    if (!hasAssignedTemplate) {
-      if (typeof window !== "undefined") {
-        window.location.replace("/sign-in");
-      }
-      return (
-        <div className="flex h-screen w-screen items-center justify-center bg-slate-950 text-white">
-          <div className="flex flex-col items-center gap-3">
-            <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-            <p className="text-sm text-slate-400 font-medium">Redirecting to login...</p>
-          </div>
-        </div>
-      );
-    }
-
-    /*
-     * LMS, B2B, and hospitality React landings are checked before stored custom
-     * code. Every tenant can carry a custom_code/raw_package blob, so that
-     * branch otherwise always wins and those tenants render as raw HTML inside
-     * a full-screen iframe — losing the shared site chrome those React
-     * templates provide. Each of those components still honours custom code
-     * itself when the committed template actually owns HTML.
-     */
-    if (isLmsTemplate) {
-      return (
-        <LmsLandingTemplate
-          brandSettings={brandSettings}
-          template={resolvedTemplate}
-          tenantName={
-            tenantLandingPayload?.tenant?.name ||
-            brandSettings?.app_title ||
-            detectedTenantSlug ||
-            t('landing.common.tenant_workspace', "Tenant Workspace")
-          }
-        />
-      );
-    }
-
-    if (isB2BTemplate) {
-      return (
-        <B2BLandingTemplate
-          brandSettings={brandSettings}
-          template={resolvedTemplate}
-          tenantName={
-            tenantLandingPayload?.tenant?.name ||
-            brandSettings?.app_title ||
-            detectedTenantSlug ||
-            t('landing.common.tenant_workspace', "Tenant Workspace")
-          }
-        />
-      );
-    }
-
-    if (isHospitalityTemplate) {
-      return (
-        <RestaurantLandingTemplate
-          brandSettings={brandSettings}
-          template={resolvedTemplate}
-          tenantName={
-            tenantLandingPayload?.tenant?.name ||
-            brandSettings?.app_title ||
-            detectedTenantSlug ||
-            t('landing.common.tenant_workspace', "Tenant Workspace")
-          }
-        />
-      );
-    }
-
-    if (hasCustomCode) {
-      return (
-        <TenantBusinessLanding
-          brandSettings={brandSettings}
-          businessLabel={
-            tenantLandingPayload?.business_type_meta?.label ||
-            tenantLandingPayload?.business_type ||
-            t('landing.common.general_business', "General Business")
-          }
-          template={resolvedTemplate}
-          tenantName={
-            tenantLandingPayload?.tenant?.name ||
-            brandSettings?.app_title ||
-            detectedTenantSlug ||
-            t('landing.common.tenant_workspace', "Tenant Workspace")
-          }
-          tenantData={tenantLandingPayload?.tenant_data || tenantLandingPayload?.tenant}
-          collections={tenantLandingPayload?.collections}
-        />
-      );
-    }
 
     return (
-      <TenantBusinessLanding
+      <TenantLandingRouter
+        isLoadingTenantLanding={isLoadingTenantLanding}
+        tenantLandingPayload={tenantLandingPayload}
         brandSettings={brandSettings}
-        businessLabel={
-          tenantLandingPayload?.business_type_meta?.label ||
-          tenantLandingPayload?.business_type ||
-          t('landing.common.general_business', "General Business")
-        }
-        template={resolvedTemplate}
-        tenantName={
-          tenantLandingPayload?.tenant?.name ||
-          brandSettings?.app_title ||
-          detectedTenantSlug ||
-          t('landing.common.tenant_workspace', "Tenant Workspace")
-        }
-        tenantData={tenantLandingPayload?.tenant_data || tenantLandingPayload?.tenant}
-        collections={tenantLandingPayload?.collections}
+        detectedTenantSlug={detectedTenantSlug}
       />
     );
   }
 
   return (
     <div className="hive-landing relative min-h-screen w-full bg-background text-foreground font-sans selection:bg-amber-400/30 overflow-x-hidden">
-      <HiveIntro />
-
-      {/* Reading progress: a cobalt-to-honey filament across the top edge */}
-      <motion.div
-        aria-hidden
-        style={{ scaleX: reducedMotion ? scrollYProgress : scrollProgress }}
-        className="fixed inset-x-0 top-0 z-[120] h-[2px] origin-left bg-gradient-to-r from-primary via-sky-400 to-amber-400"
-      />
-
       {/* 🚀 SCROLL TO TOP BUTTON */}
-      <AnimatePresence>
-        {showScrollTop && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.8, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.8, y: 12 }}
-            transition={springSoft}
-            className="fixed bottom-8 right-8 z-[100]"
+      {showScrollTop && (
+        <div className="fixed bottom-7 right-24 z-40 animate-in fade-in zoom-in-95 duration-200">
+          <Button
+            onClick={scrollToTop}
+            size="icon"
+            aria-label={t("landing.nav.back_to_top", "Back to top")}
+            className="h-12 w-12 rounded-full border border-primary/20 bg-primary/90 text-primary-foreground shadow-2xl shadow-primary/30 transition-all duration-300 hover:-translate-y-1 hover:bg-primary"
           >
-            <Button
-              onClick={scrollToTop}
-              size="icon"
-              aria-label={t("landing.nav.back_to_top", "Back to top")}
-              className="h-12 w-12 rounded-full border border-primary/20 bg-primary/90 text-primary-foreground shadow-2xl shadow-primary/30 transition-all duration-300 hover:-translate-y-1 hover:bg-primary"
-            >
-              <ArrowUp className="h-6 w-6" />
-            </Button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            <ArrowUp className="h-6 w-6" />
+          </Button>
+        </div>
+      )}
 
       {/* --- BACKGROUND --- */}
       <div className="tech-grid fixed inset-0 z-0 pointer-events-none opacity-40" />
@@ -990,12 +874,16 @@ function LandingUI({
           <SafeLogo
             src={customLogoUrl}
             alt={appTitle}
-            className="h-8 w-auto object-contain transition-transform group-hover:scale-105"
+            width={89}
+            height={32}
+            optimizeWidth={128}
+            className="h-8 w-[89px] object-contain transition-transform group-hover:scale-105"
             fallback={<HiveLockup />}
           />
         }
       />
 
+      <main id="main-content">
       {/* --- HERO SECTION --- */}
       <LandingHero
         isTenant={initialIsTenant}
@@ -1022,7 +910,9 @@ function LandingUI({
         />
 
         <Reveal variant="scale" className="mt-8">
-          <ErpWorkbenchPreview />
+          <DeferUntilVisible minHeight="32rem">
+            <ErpWorkbenchPreview />
+          </DeferUntilVisible>
         </Reveal>
       </SectionShell>
 
@@ -1036,7 +926,9 @@ function LandingUI({
         />
 
         <Reveal variant="scale" className="mt-8">
-          <ErpIndustrySolutions />
+          <DeferUntilVisible minHeight="28rem">
+            <ErpIndustrySolutions />
+          </DeferUntilVisible>
         </Reveal>
       </SectionShell>
 
@@ -1052,7 +944,9 @@ function LandingUI({
           )}
         />
 
-        <HiveModuleMap />
+        <DeferUntilVisible minHeight="30rem">
+          <HiveModuleMap />
+        </DeferUntilVisible>
       </SectionShell>
 
       {/* --- FINTECH & PAYMENT GATEWAY INTEGRATION --- */}
@@ -1159,7 +1053,7 @@ function LandingUI({
                     <Icon className="h-5 w-5" />
                   </IconPlate>
                   <div>
-                    <h4 className="mb-1 font-space font-bold">{title}</h4>
+                    <h3 className="mb-1 font-space font-bold">{title}</h3>
                     <p className="text-sm leading-relaxed text-muted-foreground">{desc}</p>
                   </div>
                 </li>
@@ -1253,7 +1147,9 @@ function LandingUI({
                 aria-hidden
                 className="absolute left-1/2 top-1/2 -z-10 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/20 blur-[100px]"
               />
-              <EthiopianPayrollCalculator />
+              <DeferUntilVisible minHeight="32rem">
+                <EthiopianPayrollCalculator />
+              </DeferUntilVisible>
             </div>
           </Reveal>
 
@@ -1295,7 +1191,7 @@ function LandingUI({
                     <Icon className="h-5 w-5" />
                   </IconPlate>
                   <div>
-                    <h4 className="mb-1 font-space font-bold">{title}</h4>
+                    <h3 className="mb-1 font-space font-bold">{title}</h3>
                     <p className="text-sm leading-relaxed text-muted-foreground">{desc}</p>
                   </div>
                 </li>
@@ -1308,7 +1204,7 @@ function LandingUI({
       {/* --- MULTI-TENANCY & DOCKER ARCHITECTURE --- */}
       <SectionShell id="architecture" tone="base" glow="primary">
         <div className="flex flex-col items-center gap-14 lg:flex-row lg:gap-16">
-          <Reveal variant="scale" className="order-2 w-full flex-1 lg:order-1">
+          <div className="order-2 w-full flex-1 lg:order-1">
             <div className="relative mx-auto max-w-md">
               <div
                 aria-hidden
@@ -1338,16 +1234,16 @@ function LandingUI({
                   {["hive_mesh", "tenant_a_db", "tenant_b_db", "gateway"].map((name) => (
                     <p key={name} className="pl-4">
                       <span className="text-primary">✔</span> {name}
-                      <span className="text-muted-foreground/60"> started</span>
+                      <span className="text-muted-foreground"> started</span>
                     </p>
                   ))}
                   <p className="pt-3 text-primary blink-caret">_</p>
                 </div>
               </div>
             </div>
-          </Reveal>
+          </div>
 
-          <Reveal className="order-1 flex-1 lg:order-2">
+          <div className="order-1 flex-1 lg:order-2">
             <Eyebrow align="left">
               {t("landing.architecture.badge", "Techive engineering")}
             </Eyebrow>
@@ -1387,13 +1283,13 @@ function LandingUI({
                     <Icon className="h-5 w-5" />
                   </IconPlate>
                   <div>
-                    <h4 className="mb-1 font-space font-bold">{title}</h4>
+                    <h3 className="mb-1 font-space font-bold">{title}</h3>
                     <p className="text-sm leading-relaxed text-muted-foreground">{desc}</p>
                   </div>
                 </li>
               ))}
             </ul>
-          </Reveal>
+          </div>
         </div>
       </SectionShell>
 
@@ -1439,7 +1335,7 @@ function LandingUI({
                       <Icon className="h-5 w-5" />
                     </IconPlate>
                     <div>
-                      <h4 className="mb-1 font-space font-bold">{title}</h4>
+                      <h3 className="mb-1 font-space font-bold">{title}</h3>
                       <p className="text-sm leading-relaxed text-muted-foreground">{desc}</p>
                     </div>
                   </div>
@@ -1524,13 +1420,21 @@ function LandingUI({
       </SectionShell>
 
       {/* --- SECURITY & DATA RESIDENCY --- */}
-      <LandingSecurity />
+      <DeferUntilVisible id="security" minHeight="28rem">
+        <LandingSecurity />
+      </DeferUntilVisible>
 
       {/* --- CUSTOMER PROOF --- */}
-      <LandingProof />
+      <DeferUntilVisible id="proof" minHeight="32rem">
+        <LandingProof />
+      </DeferUntilVisible>
 
       {/* --- POSITIONING TABLE --- */}
-      {!initialIsTenant && <LandingCompare />}
+      {!initialIsTenant && (
+        <DeferUntilVisible id="compare" minHeight="36rem">
+          <LandingCompare />
+        </DeferUntilVisible>
+      )}
 
       {/* ─── HOW IT WORKS ────────────────────────────────────────────── */}
       {!initialIsTenant && (
@@ -1575,11 +1479,11 @@ function LandingUI({
                   </div>
                   <div className="flex items-center gap-2.5 rounded-xl border border-border/80 bg-muted/40 px-3.5 py-2 text-xs font-mono text-muted-foreground backdrop-blur-md">
                     <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
-                    <span>Telebirr, CBE & Card Checkout</span>
+                    <span>Telebirr, CBE &amp; Card Checkout</span>
                   </div>
                   <div className="flex items-center gap-2.5 rounded-xl border border-border/80 bg-muted/40 px-3.5 py-2 text-xs font-mono text-muted-foreground backdrop-blur-md">
                     <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-                    <span>Isolated DB & Custom Subdomain</span>
+                    <span>Isolated DB &amp; Custom Subdomain</span>
                   </div>
                 </div>
               </div>
@@ -1745,7 +1649,7 @@ function LandingUI({
                           {plan.label}
                         </div>
                       </div>
-                      <p className="mb-5 text-xs text-muted-foreground min-h-[32px] line-clamp-2">{plan.tagline}</p>
+                      <p className="mb-5 min-h-8 text-xs leading-relaxed text-muted-foreground">{plan.tagline}</p>
 
                       <div className="flex items-baseline gap-1">
                         {publicQuoteExperience ? (
@@ -1918,22 +1822,16 @@ function LandingUI({
                   {/* Was a max-h-40 transition, which silently clipped the longer
                       answers (the on-premise and multi-tenancy ones both overflow).
                       height:auto has no ceiling. */}
-                  <AnimatePresence initial={false}>
-                    {isOpen && (
-                      <motion.div
-                        id={`faq-panel-${idx}`}
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: "auto", opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.32, ease: EASE }}
-                        className="overflow-hidden"
-                      >
-                        <p className="px-6 pb-6 text-muted-foreground text-sm leading-relaxed">
-                          {faq.a}
-                        </p>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                  {isOpen && (
+                    <div
+                      id={`faq-panel-${idx}`}
+                      className="overflow-hidden animate-in fade-in duration-200"
+                    >
+                      <p className="px-6 pb-6 text-muted-foreground text-sm leading-relaxed">
+                        {faq.a}
+                      </p>
+                    </div>
+                  )}
                 </div>
               </RevealItem>
             );
@@ -1976,19 +1874,25 @@ function LandingUI({
 
             </div>
             <p className="mt-7 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-              {t(
-                "landing.cta.note",
-                "No credit card required for Larva & Startup plans · Powered by ArifPay",
-              )}
+              {publicQuoteExperience
+                ? t(
+                    "landing.cta.note_quote",
+                    "Tailored module packages & onboarding · Powered by ArifPay",
+                  )
+                : t(
+                    "landing.cta.note",
+                    "No credit card required for Larva & Startup plans · Powered by ArifPay",
+                  )}
             </p>
           </Reveal>
         </section>
       )}
+      </main>
 
       {/* --- FOOTER --- */}
       <footer
         id="contact"
-        className="relative z-10 border-t border-border bg-card pt-20 pb-8 px-6 overflow-hidden"
+        className="relative z-10 border-t border-border bg-card pt-20 pb-28 px-6 overflow-hidden"
       >
         <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-3/4 h-32 bg-primary/5 blur-[100px] pointer-events-none"></div>
 
@@ -1998,7 +1902,10 @@ function LandingUI({
             <SafeLogo
               src={customLogoUrl}
               alt={appTitle}
-              className="h-10 w-auto object-contain mb-4 transition-transform hover:scale-105"
+              width={112}
+              height={40}
+              optimizeWidth={192}
+              className="h-10 w-[112px] object-contain mb-4 transition-transform hover:scale-105"
               fallback={
                 <HiveLockup
                   showTagline
@@ -2012,33 +1919,34 @@ function LandingUI({
               {brandSettings?.footer_text ||
                 t('landing.footer.tagline', 'The robust Enterprise Resource Planning system. Streamlining Finance, HR, Smart Mobility, and Logistics for the modern Ethiopian business.')}
             </p>
-            {/* Was an input with no form and a decorative arrow — typing an
-                email did nothing. It now hands the address to the demo request
-                form, which is the platform's real contact channel. */}
+            <label htmlFor="footer-email" className="block text-sm font-medium text-foreground">
+              {t("landing.footer.contact_email", "Email for a demo")}
+            </label>
             <form
               onSubmit={(event) => {
                 event.preventDefault();
                 const email = footerEmail.trim();
                 router.push(email ? `/request-demo?email=${encodeURIComponent(email)}` : "/request-demo");
               }}
-              className="group mt-6 flex max-w-xs items-center border-b border-border pb-2 focus-within:border-primary"
+              className="landing-contact-form group mt-2 grid w-full max-w-md grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 rounded-lg border border-muted-foreground p-3"
             >
-              <label htmlFor="footer-email" className="mr-2 font-mono text-primary">
+              <span aria-hidden="true" className="col-span-2 mb-2 font-mono text-primary">
                 system@{initialTenantSlug}:~$
-              </label>
+              </span>
               <input
                 id="footer-email"
                 type="email"
+                name="email"
                 autoComplete="email"
                 value={footerEmail}
                 onChange={(event) => setFooterEmail(event.target.value)}
-                placeholder={t('landing.footer.newsletter', 'enter email for updates')}
-                className="w-full border-none bg-transparent font-mono text-sm text-foreground outline-none placeholder:text-muted-foreground/50 focus:ring-0"
+                placeholder="you@company.com"
+                className="min-h-11 min-w-0 w-full rounded-sm border-none bg-transparent font-mono text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
               />
               <button
                 type="submit"
-                aria-label={t("landing.footer.subscribe", "Send")}
-                className="rounded-sm text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                aria-label={t("landing.footer.request_demo", "Request a demo")}
+                className="flex size-11 items-center justify-center rounded-sm text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
               >
                 <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-2" />
               </button>
@@ -2107,7 +2015,7 @@ function LandingUI({
       </footer>
 
       {/* Floating AI Customer Support Webchat Widget */}
-      <SupportWebchatWidget botSlug="hive-ai-assistant" />
+      {showSupportWidget ? <SupportWebchatWidget botSlug="workspace-assistant" /> : null}
     </div>
   );
 }

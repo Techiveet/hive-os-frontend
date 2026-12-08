@@ -1,5 +1,6 @@
 import {
   BadgeDollarSign,
+  Barcode,
   Users,
   Tags,
   FileText,
@@ -29,6 +30,14 @@ export const salesModule: FrontendModuleDefinition = {
       href: "/dashboard/sales",
       icon: BadgeDollarSign,
       permissions: ["view_sales", "manage_sales"],
+    },
+    {
+      ...common,
+      translationKey: "nav.sales_register",
+      fallbackLabel: "Retail Register",
+      href: "/dashboard/sales/register",
+      icon: Barcode,
+      permissions: ["manage_sales"],
     },
     {
       ...common,

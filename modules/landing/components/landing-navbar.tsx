@@ -2,16 +2,16 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, ChevronDown, Menu, X } from "lucide-react";
+import { Dialog as DialogPrimitive } from "radix-ui";
 
 import { Button } from "@/components/ui/button";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/store/use-translation";
+import { usePrefersReducedMotion } from "./use-landing-motion";
 
-import { DURATION, EASE, springSoft } from "../motion";
 import {
   buildLandingNav,
   LANDING_SECTION_IDS,
@@ -32,11 +32,12 @@ const CLOSE_INTENT_MS = 140;
 export function LandingNavbar({ brand, isTenant, onNavigateSection }: Props) {
   // `dictionary` is pulled in purely as a memo dependency below — see buildLandingNav.
   const { t, locale, dictionary } = useTranslation();
-  const reduced = useReducedMotion();
+  const reduced = usePrefersReducedMotion();
 
   const [scrolled, setScrolled] = React.useState(false);
   const [openKey, setOpenKey] = React.useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [interactive, setInteractive] = React.useState(false);
   const [activeSection, setActiveSection] = React.useState<string | null>(null);
 
   const closeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -52,6 +53,7 @@ export function LandingNavbar({ brand, isTenant, onNavigateSection }: Props) {
 
   // ── Condense the bar into a floating pill past the fold ──────────────────
   React.useEffect(() => {
+    setInteractive(true);
     const onScroll = () => setScrolled(window.scrollY > 24);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -85,7 +87,6 @@ export function LandingNavbar({ brand, isTenant, onNavigateSection }: Props) {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       setOpenKey(null);
-      setMobileOpen(false);
     };
     const onPointerDown = (event: PointerEvent) => {
       if (!navRef.current?.contains(event.target as Node)) setOpenKey(null);
@@ -98,15 +99,20 @@ export function LandingNavbar({ brand, isTenant, onNavigateSection }: Props) {
     };
   }, []);
 
-  // Lock the page while the mobile drawer owns the screen.
+  // A hidden drawer must not keep the desktop page inert after a resize, and
+  // a desktop hover panel must not linger when the viewport drops below lg.
   React.useEffect(() => {
-    if (!mobileOpen) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const syncViewportMenus = () => {
+      if (desktop.matches) {
+        setMobileOpen(false);
+      } else {
+        setOpenKey(null);
+      }
     };
-  }, [mobileOpen]);
+    desktop.addEventListener("change", syncViewportMenus);
+    return () => desktop.removeEventListener("change", syncViewportMenus);
+  }, []);
 
   React.useEffect(
     () => () => {
@@ -141,29 +147,31 @@ export function LandingNavbar({ brand, isTenant, onNavigateSection }: Props) {
   };
 
   return (
-    <>
-      <motion.header
+    <DialogPrimitive.Root
+      open={mobileOpen}
+      onOpenChange={(nextOpen) => {
+        if (nextOpen) setOpenKey(null);
+        setMobileOpen(nextOpen);
+      }}
+    >
+      <header
         ref={navRef}
-        initial={false}
-        animate={{
-          paddingTop: scrolled ? 10 : 16,
-          paddingBottom: scrolled ? 10 : 16,
-        }}
-        transition={reduced ? { duration: 0 } : { duration: DURATION.fast, ease: EASE }}
-        className="fixed inset-x-0 top-0 z-50 px-3 sm:px-6"
+        className={cn(
+          "fixed inset-x-0 top-0 z-50 px-3 sm:px-6 transition-[padding] duration-300",
+          scrolled ? "py-2.5" : "py-4",
+        )}
       >
         {/* The mega panel is a sibling of the bar, not a child of a trigger, so
             it centres on the nav container and can never be pushed off-screen by
             a trigger that sits near the viewport edge. */}
-        <motion.div
-          initial={false}
-          animate={{ maxWidth: scrolled ? 1180 : 1920 }}
-          transition={reduced ? { duration: 0 } : { duration: DURATION.fast, ease: EASE }}
+        <div
+          style={{ maxWidth: scrolled ? 1180 : 1920 }}
           onMouseEnter={cancelClose}
           onMouseLeave={scheduleClose}
-          className="relative mx-auto"
+          className="relative mx-auto transition-[max-width] duration-300"
         >
-        <motion.nav
+        <nav
+          aria-label={t("landing.nav.primary", "Main")}
           className={cn(
             "flex items-center justify-between gap-3 rounded-full px-4 py-2 transition-[background-color,border-color,box-shadow] duration-500 md:px-6",
             scrolled
@@ -240,56 +248,53 @@ export function LandingNavbar({ brand, isTenant, onNavigateSection }: Props) {
             )}
             {!isTenant && (
               <Link href="/auth/signup" className="hidden sm:block">
-                <motion.span
-                  whileHover={reduced ? undefined : { scale: 1.04 }}
-                  whileTap={reduced ? undefined : { scale: 0.97 }}
-                  transition={springSoft}
-                  className="relative block overflow-hidden rounded-full"
+                <span
+                  className={cn(
+                    "relative block overflow-hidden rounded-full",
+                    !reduced && "transition-transform duration-200 hover:scale-[1.04] active:scale-[0.97]",
+                  )}
                 >
                   <Button className="group relative h-9 overflow-hidden rounded-full border-none bg-primary px-5 font-space text-sm font-bold uppercase tracking-wider text-primary-foreground shadow-lg shadow-primary/25">
                     {/* Specular sweep on hover */}
                     <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 group-hover:translate-x-full" />
                     <span className="relative">{t("landing.hero.cta_free", "Get Started Free")}</span>
                   </Button>
-                </motion.span>
+                </span>
               </Link>
             )}
 
+            <DialogPrimitive.Trigger asChild>
             <button
               type="button"
-              onClick={() => setMobileOpen(true)}
+              disabled={!interactive}
               aria-label={t("landing.nav.open_menu", "Open menu")}
-              aria-expanded={mobileOpen}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-border/60 text-muted-foreground transition-colors hover:border-primary/60 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 lg:hidden"
+              className="flex size-11 items-center justify-center rounded-full border border-border/60 text-muted-foreground transition-colors hover:border-primary/60 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground lg:hidden"
             >
               <Menu className="h-[18px] w-[18px]" />
             </button>
+            </DialogPrimitive.Trigger>
           </div>
-        </motion.nav>
+        </nav>
 
-        <AnimatePresence>
-          {openItem?.groups && (
-            <MegaMenu
-              key={openItem.key}
-              item={openItem}
-              reduced={Boolean(reduced)}
-              onSection={goToSection}
-              onClose={() => setOpenKey(null)}
-            />
-          )}
-        </AnimatePresence>
-        </motion.div>
-      </motion.header>
+        {openItem?.groups && (
+          <MegaMenu
+            key={openItem.key}
+            item={openItem}
+            onSection={goToSection}
+            onClose={() => setOpenKey(null)}
+          />
+        )}
+        </div>
+      </header>
 
       <MobileNav
         open={mobileOpen}
         items={items}
         isTenant={isTenant}
-        reduced={Boolean(reduced)}
         onClose={() => setMobileOpen(false)}
         onSection={goToSection}
       />
-    </>
+    </DialogPrimitive.Root>
   );
 }
 
@@ -318,10 +323,8 @@ function NavPill({
       )}
     >
       {active && (
-        <motion.span
-          layoutId="landing-nav-pill"
-          transition={springSoft}
-          className="absolute inset-0 -z-10 rounded-full bg-primary/10"
+        <span
+          className="absolute inset-0 -z-10 rounded-full bg-primary/10 transition-opacity duration-300"
         />
       )}
       {children}
@@ -333,12 +336,10 @@ function NavPill({
 
 function MegaMenu({
   item,
-  reduced,
   onSection,
   onClose,
 }: {
   item: LandingNavItem;
-  reduced: boolean;
   onSection: (id: string) => void;
   onClose: () => void;
 }) {
@@ -349,16 +350,12 @@ function MegaMenu({
   const width = `${Math.min(columns * 15.5 + 2, 62)}rem`;
 
   return (
-    <motion.div
-      initial={reduced ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.98 }}
-      animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
-      exit={reduced ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }}
-      transition={{ duration: DURATION.fast, ease: EASE }}
+    <div
       // Centred on the nav container (not the trigger) and capped at the
       // viewport, so a menu hanging off a right-hand trigger cannot overflow.
       style={{ width: `min(94vw, ${width})` }}
       className={cn(
-        "absolute left-1/2 top-[calc(100%+12px)] z-10 -translate-x-1/2 rounded-3xl border border-border/60",
+        "hidden lg:block absolute left-1/2 top-[calc(100%+12px)] z-10 -translate-x-1/2 rounded-3xl border border-border/60 animate-in fade-in zoom-in-95 duration-200",
         // Invisible bridge across the gap between bar and panel, so travelling
         // from the trigger to a link never leaves the hover subtree.
         "before:absolute before:inset-x-0 before:-top-3 before:h-3 before:content-['']",
@@ -412,7 +409,7 @@ function MegaMenu({
           </Link>
         )}
       </div>
-    </motion.div>
+    </div>
   );
 }
 
@@ -476,141 +473,130 @@ function MobileNav({
   open,
   items,
   isTenant,
-  reduced,
   onClose,
   onSection,
 }: {
   open: boolean;
   items: LandingNavItem[];
   isTenant: boolean;
-  reduced: boolean;
   onClose: () => void;
   onSection: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = React.useState<string | null>(null);
+  const titleRef = React.useRef<HTMLHeadingElement>(null);
+
+  React.useEffect(() => {
+    if (!open) setExpanded(null);
+  }, [open]);
 
   return (
-    <AnimatePresence>
-      {open && (
-        <>
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: DURATION.fast }}
-            onClick={onClose}
-            className="fixed inset-0 z-[60] bg-background/80 backdrop-blur-sm lg:hidden"
-          />
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            aria-label={t("landing.nav.menu", "Navigation")}
-            initial={reduced ? { opacity: 0 } : { x: "100%" }}
-            animate={reduced ? { opacity: 1 } : { x: 0 }}
-            exit={reduced ? { opacity: 0 } : { x: "100%" }}
-            transition={reduced ? { duration: 0.15 } : { duration: 0.42, ease: EASE }}
-            className="fixed inset-y-0 right-0 z-[70] flex w-[min(92vw,26rem)] flex-col border-l border-border bg-background lg:hidden"
+    <DialogPrimitive.Portal>
+      <DialogPrimitive.Overlay
+        className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm lg:hidden"
+      />
+      <DialogPrimitive.Content
+        aria-describedby={undefined}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          titleRef.current?.focus();
+        }}
+        className={cn(
+          "landing-mobile-dialog fixed inset-y-0 right-0 z-[70] flex w-[min(92vw,26rem)] flex-col border-l border-border bg-background text-foreground shadow-2xl outline-none lg:hidden",
+          !isTenant && "hive-landing",
+        )}
+      >
+        <div className="flex items-center justify-between border-b border-border px-5 py-4">
+          <DialogPrimitive.Title ref={titleRef} tabIndex={-1} className="font-space text-sm font-bold uppercase tracking-widest text-muted-foreground outline-none">
+            {t("landing.nav.menu", "Navigation")}
+          </DialogPrimitive.Title>
+          <DialogPrimitive.Close asChild>
+          <button
+            type="button"
+            aria-label={t("landing.nav.close_menu", "Close menu")}
+            className="flex size-11 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-primary/60 hover:text-primary"
           >
-            <div className="flex items-center justify-between border-b border-border px-5 py-4">
-              <span className="font-space text-sm font-bold uppercase tracking-widest text-muted-foreground">
-                {t("landing.nav.menu", "Navigation")}
-              </span>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label={t("landing.nav.close_menu", "Close menu")}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-primary/60 hover:text-primary"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+            <X className="h-4 w-4" />
+          </button>
+          </DialogPrimitive.Close>
+        </div>
 
-            <div className="hive-mobile-sidebar-scroll flex-1 px-3 py-4">
-              {items.map((item) => {
-                if (!item.groups) {
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => item.section && onSection(item.section)}
-                      className="flex w-full items-center justify-between rounded-xl px-3 py-3.5 text-left font-space text-sm font-bold uppercase tracking-wide text-foreground transition-colors hover:bg-muted/50"
-                    >
-                      {item.label}
-                    </button>
-                  );
-                }
+        <nav aria-label={t("landing.nav.mobile", "Mobile")} className="hive-mobile-sidebar-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4">
+          {items.map((item) => {
+            if (!item.groups) {
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => item.section && onSection(item.section)}
+                  className="flex w-full items-center justify-between rounded-xl px-3 py-3.5 text-left font-space text-sm font-bold uppercase tracking-wide text-foreground transition-colors hover:bg-muted/50"
+                >
+                  {item.label}
+                </button>
+              );
+            }
 
-                const isOpen = expanded === item.key;
-                return (
-                  <div key={item.key}>
-                    <button
-                      type="button"
-                      onClick={() => setExpanded(isOpen ? null : item.key)}
-                      aria-expanded={isOpen}
-                      className="flex w-full items-center justify-between rounded-xl px-3 py-3.5 text-left font-space text-sm font-bold uppercase tracking-wide text-foreground transition-colors hover:bg-muted/50"
-                    >
-                      {item.label}
-                      <ChevronDown
-                        className={cn(
-                          "h-4 w-4 text-muted-foreground transition-transform duration-300",
-                          isOpen && "rotate-180",
-                        )}
-                      />
-                    </button>
-                    <AnimatePresence initial={false}>
-                      {isOpen && (
-                        <motion.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: "auto", opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{ duration: 0.3, ease: EASE }}
-                          className="overflow-hidden"
-                        >
-                          <div className="space-y-0.5 border-l border-border/70 pb-2 pl-3 ml-3">
-                            {item.groups.flatMap((group) => group.links).map((link) => (
-                              <MegaLink
-                                key={link.label}
-                                link={link}
-                                onSection={onSection}
-                                onClose={onClose}
-                              />
-                            ))}
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+            const isOpen = expanded === item.key;
+            return (
+              <div key={item.key}>
+                <button
+                  type="button"
+                  onClick={() => setExpanded(isOpen ? null : item.key)}
+                  aria-expanded={isOpen}
+                  className="flex w-full items-center justify-between rounded-xl px-3 py-3.5 text-left font-space text-sm font-bold uppercase tracking-wide text-foreground transition-colors hover:bg-muted/50"
+                >
+                  {item.label}
+                  <ChevronDown
+                    className={cn(
+                      "h-4 w-4 text-muted-foreground transition-transform duration-300",
+                      isOpen && "rotate-180",
+                    )}
+                  />
+                </button>
+                {isOpen && (
+                  <div className="overflow-hidden animate-in fade-in duration-200">
+                    <div className="space-y-0.5 border-l border-border/70 pb-2 pl-3 ml-3">
+                      {item.groups.flatMap((group) => group.links).map((link) => (
+                        <MegaLink
+                          key={link.label}
+                          link={link}
+                          onSection={onSection}
+                          onClose={onClose}
+                        />
+                      ))}
+                    </div>
                   </div>
-                );
-              })}
-            </div>
-
-            <div className="space-y-2 border-t border-border p-4">
-              {!isTenant && (
-                <Link href="/auth/signup" onClick={onClose} className="block">
-                  <Button className="h-12 w-full rounded-xl border-none bg-primary font-space font-bold uppercase tracking-wider text-primary-foreground shadow-lg shadow-primary/20">
-                    {t("landing.hero.cta_free", "Get Started Free")}
-                  </Button>
-                </Link>
-              )}
-              {isTenant && (
-                <Link href="/sign-in" onClick={onClose} className="block">
-                  <Button
-                    variant="outline"
-                    className="h-12 w-full rounded-xl font-space font-bold uppercase tracking-wider"
-                  >
-                    {t("landing.nav.signin", "Sign In")}
-                  </Button>
-                </Link>
-              )}
-              <div className="flex items-center justify-center gap-3 pt-2">
-                <LanguageSwitcher />
-                <ThemeToggle />
+                )}
               </div>
-            </div>
-          </motion.div>
-        </>
-      )}
-    </AnimatePresence>
+            );
+          })}
+        </nav>
+
+        <div className="space-y-2 border-t border-border p-4">
+          {!isTenant && (
+              <Button asChild className="h-12 w-full rounded-xl border-none bg-primary font-space font-bold uppercase tracking-wider text-primary-foreground shadow-lg shadow-primary/20">
+            <Link href="/auth/signup" onClick={onClose}>
+                {t("landing.hero.cta_free", "Get Started Free")}
+            </Link>
+              </Button>
+          )}
+          {isTenant && (
+              <Button
+                asChild
+                variant="outline"
+                className="h-12 w-full rounded-xl font-space font-bold uppercase tracking-wider"
+              >
+            <Link href="/sign-in" onClick={onClose}>
+                {t("landing.nav.signin", "Sign In")}
+            </Link>
+              </Button>
+          )}
+          <div className="flex items-center justify-center gap-3 pt-2">
+            <LanguageSwitcher />
+            <ThemeToggle />
+          </div>
+        </div>
+      </DialogPrimitive.Content>
+    </DialogPrimitive.Portal>
   );
 }

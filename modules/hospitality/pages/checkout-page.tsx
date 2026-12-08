@@ -45,7 +45,6 @@ import {
   fetchHospitalityCashierSessions,
   openHospitalityCashierSession,
   closeHospitalityCashierSession,
-  fetchHospitalityBillSplits,
   approveHospitalityCashierSession,
 } from "@/modules/hospitality/api";
 import type { HospitalityCashierSession } from "@/modules/hospitality/api";
@@ -85,9 +84,26 @@ function firstValidationMessage(error: any): string {
   return error?.response?.data?.message || "Failed to record bill split";
 }
 
+function parseMinorUnits(value: string | number): number | null {
+  const match = /^(\d+)(?:\.(\d{0,2})0*)?$/.exec(String(value).trim());
+  if (!match) return null;
+
+  const whole = Number(match[1]);
+  const fraction = Number((match[2] ?? "").padEnd(2, "0"));
+  const units = whole * 100 + fraction;
+  return Number.isSafeInteger(units) ? units : null;
+}
+
+function splitMinorUnits(total: number, count: number): number[] {
+  const share = Math.floor(total / count);
+  const remainder = total % count;
+  return Array.from({ length: count }, (_, index) => share + Number(index < remainder));
+}
+
 export default function CheckoutPage() {
   const queryClient = useQueryClient();
-  const { hasAnyPermission } = usePermissions();
+  const { hasAnyPermission, hasPermission } = usePermissions();
+  const canRecordExternalPayment = hasPermission("record_hospitality_external_payments");
   const canViewBilling = hasAnyPermission([
     "view_hospitality_billing",
     "manage_hospitality_billing",
@@ -123,7 +139,6 @@ export default function CheckoutPage() {
   const [isSplitDialogOpen, setIsSplitDialogOpen] = useState(false);
   const [isInvoiceDialogOpen, setIsInvoiceDialogOpen] = useState(false);
   const [invoiceOrder, setInvoiceOrder] = useState<HospitalityServiceOrder | null>(null);
-  const [paidAmount, setPaidAmount] = useState(0);
   const [splitRequestKey, setSplitRequestKey] = useState<string | null>(null);
   const [openingFloat, setOpeningFloat] = useState("500");
   const [closingCash, setClosingCash] = useState("");
@@ -196,11 +211,25 @@ export default function CheckoutPage() {
     refetchInterval: 30_000,
   });
 
-  const { data: billSplitSummary } = useQuery({
-    queryKey: ["hospitality", "bill-splits", selectedOrder?.id],
-    enabled: isSplitDialogOpen && selectedOrder !== null,
-    queryFn: () => fetchHospitalityBillSplits(selectedOrder!.id),
+  const orderId = selectedOrder?.id;
+  const {
+    data: paymentBalance,
+    isError: isPaymentBalanceError,
+    refetch: refetchPaymentBalance,
+  } = useQuery({
+    queryKey: ["hospitality", "payment-balance", orderId, splitRequestKey],
+    enabled: isSplitDialogOpen && canRecordPayment && orderId !== undefined,
+    queryFn: async () => {
+      const { data } = await api.get<{ outstanding_balance: string }>(
+        `/hospitality/service-orders/${orderId}/payment-balance`,
+      );
+      return data;
+    },
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
+
 
   const { data: sessionHistory = [], isLoading: isLoadingHistory } = useQuery({
     queryKey: ["hospitality", "cashier-sessions", "history"],
@@ -241,6 +270,27 @@ export default function CheckoutPage() {
 
   const [splits, setSplits] = useState<PaymentSplit[]>([emptySplit()]);
 
+  const balanceMinor = paymentBalance ? parseMinorUnits(paymentBalance.outstanding_balance) : null;
+  const splitAmounts = splits.map(({ amount }) => parseMinorUnits(amount));
+  const hasValidSplits = splitAmounts.every((amount) => amount !== null && amount > 0)
+    && splits.every((split) =>
+      split.split_name.trim() !== ""
+      && (split.tip_amount === "" || parseMinorUnits(split.tip_amount) !== null)
+      && (split.payment_method === "cash" || (canRecordExternalPayment && !!split.payment_reference?.trim())),
+    );
+  const remainingMinor = balanceMinor === null
+    ? null
+    : balanceMinor - splitAmounts.reduce<number>((total, amount) => total + (amount ?? 0), 0);
+  const canSubmitSplits = canRecordPayment && hasValidSplits && remainingMinor === 0;
+  const canAutoSplit = balanceMinor !== null && balanceMinor >= splits.length;
+
+  const refreshOrderLists = () => {
+    void queryClient.invalidateQueries({ queryKey: ["hospitality", "service-orders"] });
+    void queryClient.invalidateQueries({ queryKey: ["hospitality-service-orders"] });
+    void queryClient.invalidateQueries({ queryKey: ["waiter-pos-open-orders"] });
+  };
+  const remainingAmount = balanceMinor === null ? null : balanceMinor / 100;
+
   const closeOrderMutation = useMutation({
     mutationFn: closeHospitalityOrder,
     onSuccess: (data) => {
@@ -249,7 +299,7 @@ export default function CheckoutPage() {
         submittedMessage: "Order close submitted for approval",
         queryClient,
       });
-      queryClient.invalidateQueries({ queryKey: ["hospitality", "service-orders"] });
+      refreshOrderLists();
       setSelectedOrder(null);
     },
     onError: (error: any) => {
@@ -313,13 +363,12 @@ export default function CheckoutPage() {
     mutationFn: ({ orderId, payload }: { orderId: number; payload: Record<string, unknown> }) =>
       splitHospitalityBill(orderId, payload),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["hospitality", "service-orders"] });
+      refreshOrderLists();
       queryClient.invalidateQueries({ queryKey: ["hospitality", "cashier-sessions"] });
-      queryClient.invalidateQueries({ queryKey: ["hospitality", "bill-splits", selectedOrder?.id] });
+      void queryClient.invalidateQueries({ queryKey: ["hospitality", "bill-splits", selectedOrder?.id] });
       toast.success("Payments recorded");
       setIsSplitDialogOpen(false);
       setSplits([emptySplit()]);
-      setPaidAmount(0);
       setSplitRequestKey(null);
     },
     onError: (error: any) => {
@@ -332,7 +381,7 @@ export default function CheckoutPage() {
   };
 
   const handleRemoveSplit = (index: number) => {
-    setSplits(splits.filter((_, i) => i !== index));
+    if (splits.length > 1) setSplits(splits.filter((_, i) => i !== index));
   };
 
   const handleUpdateSplit = (index: number, field: keyof PaymentSplit, value: string) => {
@@ -342,11 +391,12 @@ export default function CheckoutPage() {
   };
 
   const handleAutoSplit = () => {
-    if (!selectedOrder) return;
-    const outstanding = Number(selectedOrder.total_amount) - paidAmount;
-    const amountPerPerson = (outstanding / splits.length).toFixed(2);
-    const newSplits = splits.map((s) => ({ ...s, amount: amountPerPerson }));
-    setSplits(newSplits);
+    if (balanceMinor === null || !canAutoSplit) return;
+    const shares = splitMinorUnits(balanceMinor, splits.length);
+    setSplits(splits.map((split, index) => ({
+      ...split,
+      amount: (shares[index] / 100).toFixed(2),
+    })));
   };
 
   const needsCashSession = splits.some((split) => split.payment_method === "cash");
@@ -355,7 +405,7 @@ export default function CheckoutPage() {
   );
 
   const handleSubmitSplit = () => {
-    if (!selectedOrder) return;
+    if (!selectedOrder || !splitRequestKey || !canSubmitSplits || splitBillMutation.isPending) return;
 
     if (needsCashSession && !myOpenSession) {
       toast.error("Open a cashier session before recording cash payments.");
@@ -372,11 +422,11 @@ export default function CheckoutPage() {
       payload: {
         idempotency_key: splitRequestKey,
         splits: splits.map((split) => ({
-          split_name: split.split_name,
-          amount: Number(split.amount),
-          tip_amount: Number(split.tip_amount || 0),
+          split_name: split.split_name.trim(),
+          amount: split.amount,
+          tip_amount: split.tip_amount || "0",
           payment_method: split.payment_method,
-          payment_reference: split.payment_reference.trim() || undefined,
+          payment_reference: split.payment_method === "cash" ? undefined : split.payment_reference.trim(),
           cashier_session_id:
             split.payment_method === "cash" && myOpenSession
               ? myOpenSession.id
@@ -389,23 +439,17 @@ export default function CheckoutPage() {
   const openSplitDialog = (order: HospitalityServiceOrder) => {
     setSelectedOrder(order);
     setSplitRequestKey(crypto.randomUUID());
-    setSplits([emptySplit("Guest 1", String(order.total_amount), "cash")]);
+    setSplits([emptySplit("Guest 1", "", "cash")]);
     setIsSplitDialogOpen(true);
   };
 
   React.useEffect(() => {
-    if (!selectedOrder || !billSplitSummary) return;
-    setPaidAmount(Number(billSplitSummary.total_paid) || 0);
+    if (balanceMinor === null) return;
     setSplits((current) => {
-      if (
-        current.length !== 1 ||
-        Number(current[0]?.amount || 0) !== Number(selectedOrder.total_amount)
-      ) {
-        return current;
-      }
-      return [{ ...current[0], amount: String(billSplitSummary.remaining) }];
+      if (current.length !== 1 || current[0].amount !== "") return current;
+      return [{ ...current[0], amount: (balanceMinor / 100).toFixed(2) }];
     });
-  }, [billSplitSummary, selectedOrder]);
+  }, [balanceMinor, splitRequestKey]);
 
   const columns: ColumnDef<HospitalityServiceOrder>[] = [
     {
@@ -527,11 +571,6 @@ export default function CheckoutPage() {
     },
   ];
 
-  const totalSplitAmount = splits.reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
-  const remainingAmount = selectedOrder
-    ? Number(selectedOrder.total_amount) - paidAmount
-    : 0;
-  const splitBalance = remainingAmount - totalSplitAmount;
   const expectedCash = myOpenSession ? Number(myOpenSession.expected_cash ?? myOpenSession.opening_float) : 0;
   const closingDifference = closingCash === "" ? null : Number(closingCash) - expectedCash;
   const hasClosingDifference = closingDifference !== null && Math.abs(closingDifference) > 0.009;
@@ -785,23 +824,30 @@ export default function CheckoutPage() {
               </div>
             )}
 
+            {isPaymentBalanceError && (
+              <Button variant="outline" size="sm" onClick={() => void refetchPaymentBalance()}>
+                Retry loading balance
+              </Button>
+            )}
             <div className="flex justify-between items-center bg-muted/50 p-3 rounded-xl border border-border/50">
               <div className="space-y-1">
                 <p className="text-sm font-medium">Remaining to Pay</p>
                 <p
                   className={cn(
                     "text-xl font-black",
-                    remainingAmount < 0
+                    remainingMinor !== null && remainingMinor < 0
                       ? "text-red-500"
-                      : remainingAmount === 0
+                      : remainingMinor === 0
                         ? "text-emerald-500"
                         : "",
                   )}
                 >
-                  ETB {remainingAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                  {remainingAmount === null
+                    ? isPaymentBalanceError ? "Unavailable" : "Loading…"
+                    : `ETB ${remainingAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
                 </p>
               </div>
-              <Button variant="secondary" size="sm" onClick={handleAutoSplit}>
+              <Button variant="secondary" size="sm" onClick={handleAutoSplit} disabled={!canAutoSplit}>
                 <SplitSquareHorizontal className="mr-2 h-4 w-4" />
                 Split Equally
               </Button>
@@ -884,6 +930,7 @@ export default function CheckoutPage() {
                       variant="ghost"
                       size="icon"
                       onClick={() => handleRemoveSplit(idx)}
+                      disabled={splits.length === 1}
                       className="mt-5 text-muted-foreground hover:text-red-500"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -906,7 +953,7 @@ export default function CheckoutPage() {
               onClick={handleSubmitSplit}
               disabled={
                 splitBillMutation.isPending ||
-                Math.abs(splitBalance) > 0.009 ||
+                !canSubmitSplits ||
                 (needsCashSession && !myOpenSession) ||
                 missingNonCashRefs
               }

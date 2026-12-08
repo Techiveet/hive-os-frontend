@@ -7,12 +7,9 @@ import localFont from "next/font/local";
 
 import Providers from "@/components/providers";
 import { ThemeProvider } from "@/components/theme/theme-provider";
-import { Toaster } from "@/components/ui/toaster";
-import BrandCursor from "@/components/brand-cursor";
+import { DeferredChrome } from "@/components/deferred-chrome";
 import { PublicBrandSyncProvider } from "@/components/providers/public-brand-sync-provider";
 import { formatDocumentTitle } from "@/lib/document-title";
-import { isCentralHost } from "@/lib/runtime-context";
-import { buildHiveIntroGate } from "@/modules/landing/intro-gate";
 import { fetchPublicBrandSettings, fetchSeoSettings } from "@/lib/seo";
 
 // 🚀 IMPORT OUR NEW GLOBAL SETTINGS PROVIDER
@@ -25,21 +22,15 @@ import { SettingsProvider } from "@/components/providers/settings-provider";
 // build deterministic and offline-safe, and drop the render-blocking fetch.
 // Each file is the variable font covering the full weight range.
 const inter = localFont({
-  src: [
-    { path: "./fonts/inter-latin.woff2", style: "normal" },
-    { path: "./fonts/inter-latin-ext.woff2", style: "normal" },
-  ],
+  src: [{ path: "./fonts/inter-latin.woff2", style: "normal" }],
   weight: "100 900",
-  display: "swap",
+  display: "optional",
   variable: "--font-inter",
   fallback: ["ui-sans-serif", "system-ui", "sans-serif"],
 });
 
 const spaceGrotesk = localFont({
-  src: [
-    { path: "./fonts/space-grotesk-latin.woff2", style: "normal" },
-    { path: "./fonts/space-grotesk-latin-ext.woff2", style: "normal" },
-  ],
+  src: [{ path: "./fonts/space-grotesk-latin.woff2", style: "normal" }],
   weight: "300 700",
   display: "swap",
   variable: "--font-space",
@@ -53,22 +44,19 @@ const spaceGrotesk = localFont({
 const instrumentSerif = localFont({
   src: [
     { path: "./fonts/instrument-serif-latin.woff2", style: "normal", weight: "400" },
-    { path: "./fonts/instrument-serif-latin-ext.woff2", style: "normal", weight: "400" },
     { path: "./fonts/instrument-serif-italic-latin.woff2", style: "italic", weight: "400" },
-    { path: "./fonts/instrument-serif-italic-latin-ext.woff2", style: "italic", weight: "400" },
   ],
   display: "swap",
+  preload: false,
   variable: "--font-serif",
   fallback: ["ui-serif", "Georgia", "serif"],
 });
 
 const jetbrainsMono = localFont({
-  src: [
-    { path: "./fonts/jetbrains-mono-latin.woff2", style: "normal" },
-    { path: "./fonts/jetbrains-mono-latin-ext.woff2", style: "normal" },
-  ],
+  src: [{ path: "./fonts/jetbrains-mono-latin.woff2", style: "normal" }],
   weight: "100 800",
   display: "swap",
+  preload: false,
   variable: "--font-mono",
   fallback: ["ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
 });
@@ -140,10 +128,6 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const seo = await fetchSeoSettings();
-  const requestHeaders = await headers();
-  const requestHost = (requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? "")
-    .split(",")[0]
-    .trim();
   const rawGa = seo.google_analytics_id?.trim();
   const rawGtm = seo.google_tag_manager_id?.trim();
   const rawPixel = seo.facebook_pixel_id?.trim();
@@ -167,6 +151,7 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
+      dir="ltr"
       data-scroll-behavior="smooth"
       suppressHydrationWarning
       className={`${inter.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable} ${instrumentSerif.variable}`}
@@ -175,8 +160,6 @@ export default async function RootLayout({
         suppressHydrationWarning
         className="font-sans bg-background text-foreground antialiased overflow-x-hidden"
       >
-      {/* Must run before the landing intro curtain paints — see intro-gate.ts. */}
-      <script dangerouslySetInnerHTML={{ __html: buildHiveIntroGate(isCentralHost(requestHost)) }} />
       {orgJsonLd && (
         <script
           type="application/ld+json"
@@ -207,9 +190,8 @@ export default async function RootLayout({
             {/* 🚀 WRAP THE APP IN SETTINGS SO AUTH-GUARD CAN READ THE TIMEOUT */}
             <SettingsProvider>
               <PublicBrandSyncProvider />
-              <BrandCursor />
               {children}
-              <Toaster />
+              <DeferredChrome />
             </SettingsProvider>
           </Providers>
         </ThemeProvider>

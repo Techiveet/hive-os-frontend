@@ -270,3 +270,29 @@ export const runInventoryDocumentAction = async (
 
 export * from "./operations";
 export * from "./analytics";
+
+const inventoryPdfResources: ReadonlyMap<string, string> = new Map([
+  ["purchase_request", "purchase-requests"],
+  ["purchase_order", "purchase-orders"],
+  ["goods_receiving_note", "grns"],
+  ["production_order", "production-orders"],
+  ["store_voucher", "store-vouchers"],
+  ["finished_goods_transfer", "finished-goods-transfers"],
+  ["sales_order", "sales-orders"],
+  ["sales_summary", "sales-summaries"],
+  ["dispatch", "dispatches"],
+  ["delivery_note", "delivery-notes"],
+  ["goods_return_note", "goods-returns"],
+  ["waste_voucher", "waste-vouchers"],
+]);
+
+export function canDownloadInventoryDocumentPdf(type: string): boolean {
+  return inventoryPdfResources.has(type);
+}
+
+export async function fetchInventoryDocumentPdf(id: number, type: string): Promise<Blob> {
+  const resource = inventoryPdfResources.get(type);
+  if (!resource) throw new Error("This document type has no PDF format.");
+  const response = await api.get<Blob>(`/inventory/exports/${resource}/${id}/pdf`, { responseType: "blob" });
+  return response.data;
+}

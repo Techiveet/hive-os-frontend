@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { useTranslation } from "@/store/use-translation";
 
 import { DataTable, type DataTableQuery } from "@/components/datatable/data-table";
+import { PdfDocumentButton } from "@/components/documents/pdf-document-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -55,6 +56,8 @@ type StockMovementRow = {
   type: string;
   quantity: number | string;
   batch_number?: string | null;
+  good?: { name: string; sku?: string | null } | null;
+  product?: { name: string; sku?: string | null } | null;
   created_at: string;
   from_location?: { name?: string | null } | null;
   to_location?: { name?: string | null } | null;
@@ -197,6 +200,12 @@ export default function StockMovementsPage() {
         ),
       },
       {
+        id: "item",
+        header: t("inventory.common.product", "Product"),
+        enableSorting: false,
+        cell: ({ row }) => row.original.product?.name ?? row.original.good?.name ?? "—",
+      },
+      {
         id: "movement",
         header: t("inventory.movements.col_movement", "Movement"),
         cell: ({ row }) => {
@@ -232,6 +241,15 @@ export default function StockMovementsPage() {
           const move = row.original;
           return (
             <div className="flex items-center gap-2">
+              {["receive", "receipt", "issue", "move", "transfer", "adjustment"].includes(move.type) ? (
+                <PdfDocumentButton
+                  mode="print"
+                  filename={`warehouse-movement-${move.id}.pdf`}
+                  label={t("inventory.movements.print", "Print movement")}
+                  loadPdf={() => warehouseApi.movementPdf(move.id)}
+                  errorMessage={t("inventory.movements.pdf_error", "Could not open the movement PDF.")}
+                />
+              ) : null}
               <WorkflowTrigger
                 type="Modules\\Warehouse\\Models\\StockMovement"
                 id={Number(move.id)}
@@ -297,7 +315,7 @@ export default function StockMovementsPage() {
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="movement-type">{t("inventory.common.type", "Type")}</Label>
-                <Select value={movementForm.type} onValueChange={(val: "transfer" | "adjustment" | "receipt" | "issue") => setMovementForm((prev) => ({ ...prev, type: val }))}>
+                <Select value={movementForm.type} onValueChange={(val: "transfer" | "adjustment" | "receipt" | "issue") => setMovementForm((prev) => ({ ...prev, type: val, from_location_id: null, to_location_id: 0 }))}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -350,63 +368,64 @@ export default function StockMovementsPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="movement-to-location">{t("inventory.common.to_location", "To Location")}</Label>
-                <Select
-                  value={movementForm.to_location_id ? String(movementForm.to_location_id) : undefined}
-                  onValueChange={(val) => setMovementForm((prev) => ({ ...prev, to_location_id: Number(val) || 0 }))}
-                >
-                  <SelectTrigger id="movement-to-location">
-                    <SelectValue
-                      placeholder={
-                        locationsQuery.isLoading
-                          ? t("inventory.common.loading", "Loading…")
-                          : t("inventory.movements.pick_to_location", "Select destination")
-                      }
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(locationsQuery.data ?? []).map((loc) => (
-                      <SelectItem key={loc.id} value={String(loc.id)}>
-                        {locationLabel(loc)}
-                      </SelectItem>
-                    ))}
-                    {!locationsQuery.isLoading && (locationsQuery.data?.length ?? 0) === 0 ? (
-                      <div className="px-2 py-3 text-xs text-muted-foreground">
-                        {t("inventory.movements.no_locations", "No locations found. Create a warehouse shelf/box first.")}
-                      </div>
-                    ) : null}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="movement-from-location">{t("inventory.common.from_location", "From Location")}</Label>
-                <Select
-                  value={movementForm.from_location_id ? String(movementForm.from_location_id) : "none"}
-                  onValueChange={(val) =>
-                    setMovementForm((prev) => ({
-                      ...prev,
-                      from_location_id: val === "none" ? null : Number(val) || null,
-                    }))
-                  }
-                >
-                  <SelectTrigger id="movement-from-location">
-                    <SelectValue
-                      placeholder={t("inventory.movements.pick_from_location", "Optional source")}
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">
-                      {t("inventory.movements.no_from_location", "None (external / opening)")}
-                    </SelectItem>
-                    {(locationsQuery.data ?? []).map((loc) => (
-                      <SelectItem key={loc.id} value={String(loc.id)}>
-                        {locationLabel(loc)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              {movementForm.type !== "issue" ? (
+                <div className="space-y-2">
+                  <Label htmlFor="movement-to-location">{t("inventory.common.to_location", "To Location")}</Label>
+                  <Select
+                    value={movementForm.to_location_id ? String(movementForm.to_location_id) : undefined}
+                    onValueChange={(val) => setMovementForm((prev) => ({ ...prev, to_location_id: Number(val) || 0 }))}
+                  >
+                    <SelectTrigger id="movement-to-location">
+                      <SelectValue
+                        placeholder={
+                          locationsQuery.isLoading
+                            ? t("inventory.common.loading", "Loading…")
+                            : t("inventory.movements.pick_to_location", "Select destination")
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(locationsQuery.data ?? []).map((loc) => (
+                        <SelectItem key={loc.id} value={String(loc.id)}>
+                          {locationLabel(loc)}
+                        </SelectItem>
+                      ))}
+                      {!locationsQuery.isLoading && (locationsQuery.data?.length ?? 0) === 0 ? (
+                        <div className="px-2 py-3 text-xs text-muted-foreground">
+                          {t("inventory.movements.no_locations", "No locations found. Create a warehouse shelf/box first.")}
+                        </div>
+                      ) : null}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+              {movementForm.type === "transfer" || movementForm.type === "issue" ? (
+                <div className="space-y-2">
+                  <Label htmlFor="movement-from-location">{t("inventory.common.from_location", "From Location")}</Label>
+                  <Select
+                    value={movementForm.from_location_id ? String(movementForm.from_location_id) : undefined}
+                    onValueChange={(val) =>
+                      setMovementForm((prev) => ({
+                        ...prev,
+                        from_location_id: Number(val) || null,
+                      }))
+                    }
+                  >
+                    <SelectTrigger id="movement-from-location">
+                      <SelectValue
+                        placeholder={t("inventory.movements.pick_from_location", "Select source")}
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(locationsQuery.data ?? []).map((loc) => (
+                        <SelectItem key={loc.id} value={String(loc.id)}>
+                          {locationLabel(loc)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
               <div className="space-y-2">
                 <Label htmlFor="movement-unit-cost">{t("inventory.common.unit_cost", "Unit Cost")}</Label>
                 <Input
@@ -466,8 +485,16 @@ export default function StockMovementsPage() {
               className="rounded-full"
               disabled={createMovementMutation.isPending}
               onClick={() => {
-                if (!movementForm.product_id || !movementForm.to_location_id || !movementForm.quantity) {
-                  toast.error(t("inventory.movements.required_fields", "Product, To Location, and Quantity are required."));
+                const needsSource = movementForm.type === "issue" || movementForm.type === "transfer";
+                const needsDestination = movementForm.type !== "issue";
+                if (!movementForm.product_id || Number(movementForm.quantity) <= 0 || !Number.isFinite(Number(movementForm.quantity))
+                  || (needsSource && !movementForm.from_location_id)
+                  || (needsDestination && !movementForm.to_location_id)) {
+                  toast.error(t("inventory.movements.required_fields", "Select a product, the required locations, and a positive quantity."));
+                  return;
+                }
+                if (movementForm.type === "transfer" && movementForm.from_location_id === movementForm.to_location_id) {
+                  toast.error(t("inventory.movements.distinct_locations", "Select different source and destination locations."));
                   return;
                 }
                 createMovementMutation.mutate({
@@ -479,7 +506,8 @@ export default function StockMovementsPage() {
                   reference_type: movementForm.reference_type || null,
                   reference_id: movementForm.reference_id || null,
                   notes: movementForm.notes || null,
-                  from_location_id: movementForm.from_location_id || null,
+                  from_location_id: needsSource ? movementForm.from_location_id : null,
+                  to_location_id: needsDestination ? movementForm.to_location_id : null,
                 });
               }}
             >

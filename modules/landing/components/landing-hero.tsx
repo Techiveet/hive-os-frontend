@@ -3,13 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  motion,
-  useReducedMotion,
-  useScroll,
-  useSpring,
-  useTransform,
-} from "framer-motion";
-import {
   Activity,
   ArrowRight,
   LineChart,
@@ -23,10 +16,10 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/store/use-translation";
 
-import { DURATION, EASE, springSoft, stagger, wordUp } from "../motion";
 import { CountUp } from "./count-up";
 import { HiveMark } from "./hive-mark";
 import { HoneycombField } from "./honeycomb-field";
+import { usePrefersReducedMotion } from "./use-landing-motion";
 
 type Props = {
   isTenant: boolean;
@@ -35,19 +28,7 @@ type Props = {
 
 export function LandingHero({ isTenant, appTitle }: Props) {
   const { t } = useTranslation();
-  const reduced = useReducedMotion();
-  const sectionRef = React.useRef<HTMLElement>(null);
-
-  const { scrollYProgress } = useScroll({
-    target: sectionRef,
-    offset: ["start start", "end start"],
-  });
-
-  // One useScroll for the whole section; every parallax below derives from it.
-  const textY = useTransform(scrollYProgress, [0, 1], [0, -140]);
-  const textOpacity = useTransform(scrollYProgress, [0, 0.6], [1, 0]);
-  const ambienceY = useTransform(scrollYProgress, [0, 1], [0, -60]);
-  const ambienceOpacity = useTransform(scrollYProgress, [0, 0.8], [1, 0]);
+  const reduced = usePrefersReducedMotion();
 
   const headline = isTenant
     ? {
@@ -63,19 +44,13 @@ export function LandingHero({ isTenant, appTitle }: Props) {
 
   return (
     <section
-      ref={sectionRef}
       className="relative z-10 flex min-h-screen flex-col items-center justify-start overflow-hidden px-4 pb-0 pt-28 text-center md:pt-32"
     >
-      {/* ── Ambience: drifting grid, cobalt/honey aurora and the live honeycomb,
-             all fading out as the hero scrolls away so they never compete with
-             the sections below. ────────────────────────────────────────── */}
-      <motion.div
-        style={reduced ? undefined : { y: ambienceY, opacity: ambienceOpacity }}
-        className="pointer-events-none absolute inset-0 -z-10"
-      >
+      {/* ── Ambience: drifting grid, cobalt/honey aurora and the live honeycomb ── */}
+      <div className="pointer-events-none absolute inset-0 -z-10">
         <div
           className={cn(
-            "absolute inset-0 opacity-[0.35]",
+            "absolute inset-x-0 -top-[50px] -bottom-[50px] opacity-[0.35]",
             "[background-image:linear-gradient(to_right,hsl(var(--border)/0.35)_1px,transparent_1px),linear-gradient(to_bottom,hsl(var(--border)/0.35)_1px,transparent_1px)]",
             "[background-size:50px_50px]",
             "[mask-image:radial-gradient(ellipse_at_50%_35%,black_10%,transparent_70%)]",
@@ -105,19 +80,15 @@ export function LandingHero({ isTenant, appTitle }: Props) {
         </div>
 
         <HoneycombField />
-      </motion.div>
+      </div>
 
-      <motion.div
-        style={reduced ? undefined : { y: textY, opacity: textOpacity }}
-        variants={stagger(0.09)}
-        initial="hidden"
-        animate="show"
-        className="relative z-10 flex w-full max-w-5xl flex-col items-center"
-      >
+      {/* Above-the-fold hero copy must paint immediately at opacity 1 on SSR
+          so LCP never waits for JS download, hydration, or stagger delays. */}
+      <div className="relative z-10 flex w-full max-w-5xl flex-col items-center">
         {/* Status pill */}
-        <motion.div variants={wordUp}>
+        <div>
           <div className="liquid-glass mb-7 inline-flex items-center gap-2.5 rounded-full py-1.5 pl-1.5 pr-3.5">
-            <HiveMark className="h-6 w-6" />
+            <HiveMark decorative className="h-6 w-6" />
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-60" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-400" />
@@ -128,14 +99,14 @@ export function LandingHero({ isTenant, appTitle }: Props) {
                 : t("landing.hero.dev_by", "Developed by Techive Technology Solutions")}
             </span>
           </div>
-        </motion.div>
+        </div>
 
         {/* Headline. Two grotesk words plus one Instrument Serif italic — the
             serif carries the whole editorial register, so it is used exactly
             once on the page. */}
         <h1 className="max-w-4xl font-space text-5xl font-black leading-[1.05] tracking-tighter md:text-7xl md:leading-[1.02]">
-          <MaskedLine reduced={reduced}>{headline.lead}</MaskedLine>
-          <MaskedLine reduced={reduced} className="mt-1 md:mt-2">
+          <MaskedLine>{headline.lead}</MaskedLine>
+          <MaskedLine className="mt-1 md:mt-2">
             <span className="hive-gradient-text">{headline.accent}</span>{" "}
             <span className="font-serif font-normal italic tracking-[-1px] text-foreground">
               {headline.tail}
@@ -143,10 +114,7 @@ export function LandingHero({ isTenant, appTitle }: Props) {
           </MaskedLine>
         </h1>
 
-        <motion.p
-          variants={wordUp}
-          className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground md:text-xl"
-        >
+        <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground md:text-xl">
           {isTenant
             ? t(
                 "landing.hero.access_node",
@@ -157,19 +125,16 @@ export function LandingHero({ isTenant, appTitle }: Props) {
                 "landing.hero.hive_desc",
                 "Hive is the comprehensive ERP solution built for scalable businesses in Ethiopia. Connect your Finance, HR, and Supply Chain with local tax and banking integrations.",
               )}
-        </motion.p>
+        </p>
 
         {/* CTAs */}
-        <motion.div
-          variants={wordUp}
-          className="mt-9 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row"
-        >
+        <div className="mt-9 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
           <Link href={isTenant ? "/sign-in" : "/auth/signup"} className="w-full sm:w-auto">
-            <motion.span
-              whileHover={reduced ? undefined : { scale: 1.03 }}
-              whileTap={reduced ? undefined : { scale: 0.98 }}
-              transition={springSoft}
-              className="block"
+            <span
+              className={cn(
+                "block",
+                !reduced && "transition-transform duration-200 hover:scale-[1.03] active:scale-[0.98]",
+              )}
             >
               <Button className="group h-14 w-full rounded-full border-none bg-primary px-8 font-space text-base font-bold uppercase tracking-wider text-primary-foreground shadow-xl shadow-primary/30 ring-1 ring-inset ring-white/20 sm:w-auto">
                 {isTenant
@@ -177,7 +142,7 @@ export function LandingHero({ isTenant, appTitle }: Props) {
                   : t("landing.cta.pill_plan", "Start Free — Pick a Plan")}
                 <ArrowRight className="ml-2 h-5 w-5 transition-transform group-hover:translate-x-1" />
               </Button>
-            </motion.span>
+            </span>
           </Link>
           <Link href="/request-demo" className="w-full sm:w-auto">
             <Button
@@ -187,13 +152,10 @@ export function LandingHero({ isTenant, appTitle }: Props) {
               {t("landing.hero.cta_demo", "Book a Demo")}
             </Button>
           </Link>
-        </motion.div>
+        </div>
 
         {/* Trust line — every claim here is already stated elsewhere on the page. */}
-        <motion.ul
-          variants={wordUp}
-          className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-mono text-[11px] uppercase tracking-widest text-muted-foreground/80"
-        >
+        <ul className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-mono text-[11px] uppercase tracking-widest text-muted-foreground/80">
           {[
             t("landing.hero.trust_card", "No credit card required"),
             t("landing.hero.trust_pay", "ArifPay secured"),
@@ -202,30 +164,26 @@ export function LandingHero({ isTenant, appTitle }: Props) {
             <li key={claim} className="flex items-center gap-5">
               {index > 0 && <span className="h-1 w-1 rounded-full bg-border" />}
               <span className="flex items-center gap-1.5">
-                <ShieldCheck className="h-3 w-3 text-primary" />
+                <ShieldCheck aria-hidden="true" className="h-3 w-3 text-primary" />
                 {claim}
               </span>
             </li>
           ))}
-        </motion.ul>
-      </motion.div>
+        </ul>
+      </div>
 
-      <HeroConsole progress={scrollYProgress} reduced={Boolean(reduced)} />
+      <HeroConsole reduced={Boolean(reduced)} />
 
       {/* Dissolve the console into the next section */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 h-40 bg-gradient-to-t from-background to-transparent" />
 
-      {/* Scroll cue. Sits above the dissolve and fades with the hero copy so it
-          does not linger over the section below. */}
+      {/* Scroll cue */}
       {!reduced && (
-        <motion.div
-          style={{ opacity: textOpacity }}
-          className="pointer-events-none absolute bottom-6 left-1/2 z-40 flex -translate-x-1/2 flex-col items-center gap-2"
-        >
+        <div className="pointer-events-none absolute bottom-6 left-1/2 z-40 flex -translate-x-1/2 flex-col items-center gap-2">
           <span className="flex h-8 w-5 items-start justify-center rounded-full border border-border/70 p-1.5">
             <span className="h-1.5 w-1 rounded-full bg-primary [animation:scroll-cue_2s_ease-in-out_infinite]" />
           </span>
-        </motion.div>
+        </div>
       )}
     </section>
   );
@@ -242,117 +200,42 @@ export function LandingHero({ isTenant, appTitle }: Props) {
 function MaskedLine({
   children,
   className,
-  reduced,
 }: {
   children: React.ReactNode;
   className?: string;
-  reduced: boolean | null;
 }) {
   return (
     <span className={cn("block overflow-hidden pb-[0.2em] pt-[0.04em]", className)}>
-      <motion.span
-        variants={
-          reduced
-            ? { hidden: { opacity: 0 }, show: { opacity: 1, transition: { duration: 0.2 } } }
-            : {
-                hidden: { y: "110%", opacity: 0 },
-                show: {
-                  y: "0%",
-                  opacity: 1,
-                  transition: { duration: 0.95, ease: EASE },
-                },
-              }
-        }
-        className="block"
-      >
-        {children}
-      </motion.span>
+      <span className="block">{children}</span>
     </span>
   );
 }
 
 /* ── The product console ────────────────────────────────────────────────── */
 
-function HeroConsole({
-  progress,
-  reduced,
-}: {
-  progress: ReturnType<typeof useScroll>["scrollYProgress"];
-  reduced: boolean;
-}) {
+function HeroConsole({ reduced }: { reduced: boolean }) {
   const { t } = useTranslation();
-  const ref = React.useRef<HTMLDivElement>(null);
-
-  // The deck "lands": it enters tilted and flattens as you scroll. A spring on
-  // the raw progress keeps the rotation from stepping on low-frequency wheels.
-  const { scrollYProgress: enter } = useScroll({
-    target: ref,
-    offset: ["start end", "start 0.35"],
-  });
-  const smooth = useSpring(enter, { stiffness: 120, damping: 26, mass: 0.6 });
-  const landRotateX = useTransform(smooth, [0, 1], [14, 0]);
-  const scale = useTransform(smooth, [0, 1], [0.93, 1]);
-
-  // Inner panels drift at different rates on the way out — the depth cue.
-  const railY = useTransform(progress, [0, 1], [0, -20]);
-  const listY = useTransform(progress, [0, 1], [0, -42]);
-  const mainY = useTransform(progress, [0, 1], [0, -64]);
-
-  // Pointer parallax. Springs are deliberately soft: the deck should feel like
-  // a heavy object being nudged, not a card snapping to the cursor. Both values
-  // return to 0 on leave so the console rests flat.
-  const pointerX = useSpring(0, { stiffness: 90, damping: 20, mass: 0.7 });
-  const pointerY = useSpring(0, { stiffness: 90, damping: 20, mass: 0.7 });
-  const tiltY = useTransform(pointerX, [-0.5, 0.5], [-7, 7]);
-  const tiltX = useTransform(pointerY, [-0.5, 0.5], [5, -5]);
-  // The landing rotation and the pointer tilt share one axis, so they are
-  // summed rather than fighting over `rotateX`.
-  const rotateX = useTransform([landRotateX, tiltX] as const, ([a, b]) => (a as number) + (b as number));
-
-  const handlePointerMove = React.useCallback(
-    (event: React.PointerEvent<HTMLDivElement>) => {
-      if (reduced) return;
-      const rect = event.currentTarget.getBoundingClientRect();
-      pointerX.set((event.clientX - rect.left) / rect.width - 0.5);
-      pointerY.set((event.clientY - rect.top) / rect.height - 0.5);
-    },
-    [pointerX, pointerY, reduced],
-  );
-
-  const handlePointerLeave = React.useCallback(() => {
-    pointerX.set(0);
-    pointerY.set(0);
-  }, [pointerX, pointerY]);
-
-  const motionStyle = reduced ? undefined : { rotateX, rotateY: tiltY, scale };
 
   return (
-    <motion.div
-      ref={ref}
-      initial={{ opacity: 0, y: 40 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: DURATION.slow, ease: EASE, delay: 0.45 }}
-      className="relative z-20 mt-16 w-full max-w-6xl [perspective:2000px] md:mt-20"
-    >
+    <div className="relative z-20 mt-16 w-full max-w-6xl md:mt-20">
       <div className="pointer-events-none absolute left-1/2 top-1/2 h-[70%] w-[80%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/20 blur-[120px]" />
 
-      <motion.div
-        onPointerMove={handlePointerMove}
-        onPointerLeave={handlePointerLeave}
-        style={{ ...motionStyle, transformOrigin: "center bottom" }}
+      <div
         className="group relative grid h-[440px] grid-cols-[72px_1fr] overflow-hidden rounded-2xl border border-primary/25 bg-background/60 shadow-[0_30px_80px_-20px_hsl(var(--background))] backdrop-blur-xl transition-colors duration-500 hover:border-primary/50 md:h-[620px] md:grid-cols-[80px_250px_1fr]"
       >
-        {/* Scan sweep — slowed and dimmed from the original 3s/0.5 opacity,
-            which read as a rendering glitch rather than telemetry. */}
+        {/* GPU-composited scan sweep: translate3d on an inset-0 container avoids
+            both non-composited `top` animation and CLS layout shifts. */}
         {!reduced && (
-          <div className="pointer-events-none absolute inset-x-0 z-50 h-px bg-primary/40 shadow-[0_0_12px_hsl(var(--primary))] [animation:scan-beam_6s_cubic-bezier(0.4,0,0.2,1)_infinite]" />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-50 will-change-transform [animation:scan-beam_6s_cubic-bezier(0.4,0,0.2,1)_infinite]"
+          >
+            <div className="h-px w-full bg-primary/40 shadow-[0_0_12px_hsl(var(--primary))]" />
+          </div>
         )}
 
         {/* Icon rail */}
-        <motion.div
-          style={reduced ? undefined : { y: railY }}
-          className="z-10 flex flex-col items-center gap-6 border-r border-border bg-muted/20 pt-8"
-        >
+        <div className="z-10 flex flex-col items-center gap-6 border-r border-border bg-muted/20 pt-8">
           {[LineChart, Truck, Users, Wallet].map((Icon, index) => (
             <div
               key={index}
@@ -369,13 +252,10 @@ function HeroConsole({
           <div className="mb-5 mt-auto text-muted-foreground">
             <Activity className="h-5 w-5 animate-pulse" />
           </div>
-        </motion.div>
+        </div>
 
         {/* Module list */}
-        <motion.div
-          style={reduced ? undefined : { y: listY }}
-          className="relative z-10 hidden border-r border-border bg-muted/5 p-8 text-left font-mono text-sm md:block"
-        >
+        <div className="relative z-10 hidden border-r border-border bg-muted/5 p-8 text-left font-mono text-sm md:block">
           <div className="mb-6 text-xs uppercase tracking-widest text-muted-foreground">
             &gt; {t("landing.preview.system_modules", "System Modules")}
           </div>
@@ -416,22 +296,16 @@ function HeroConsole({
             <br />
             <span className="text-lg font-bold">{t("landing.preview.optimal", "OPTIMAL")}</span>
             <div className="mt-3 h-1 w-full overflow-hidden rounded bg-primary/20">
-              <motion.div
-                initial={{ scaleX: 0 }}
-                whileInView={{ scaleX: 0.98 }}
-                viewport={{ once: true }}
-                transition={{ duration: 1.4, ease: EASE, delay: 0.6 }}
-                className="h-full origin-left bg-primary shadow-[0_0_10px_hsl(var(--primary))]"
+              <div
+                style={{ transform: "scaleX(0.98)" }}
+                className="h-full origin-left bg-primary shadow-[0_0_10px_hsl(var(--primary))] [animation:hi-grow-x_1.4s_cubic-bezier(0.16,1,0.3,1)_0.6s_both]"
               />
             </div>
           </div>
-        </motion.div>
+        </div>
 
         {/* Executive summary */}
-        <motion.div
-          style={reduced ? undefined : { y: mainY }}
-          className="relative z-10 overflow-hidden bg-card/10 p-6 text-left md:p-8"
-        >
+        <div className="relative z-10 overflow-hidden bg-card/10 p-6 text-left md:p-8">
           <div className="pointer-events-none absolute -right-10 -top-10 h-64 w-64 rounded-full bg-primary/5 blur-3xl" />
 
           <div className="flex items-end justify-between border-b border-border pb-6">
@@ -482,12 +356,9 @@ function HeroConsole({
               value={<CountUp to={12} suffix="ms" />}
               foot={
                 <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-muted">
-                  <motion.div
-                    initial={{ scaleX: 0 }}
-                    whileInView={{ scaleX: 0.05 }}
-                    viewport={{ once: true }}
-                    transition={{ duration: 1, ease: EASE, delay: 0.8 }}
-                    className="h-full origin-left bg-primary shadow-[0_0_10px_hsl(var(--primary))]"
+                  <div
+                    style={{ transform: "scaleX(0.05)" }}
+                    className="h-full origin-left bg-primary shadow-[0_0_10px_hsl(var(--primary))] [animation:hi-grow-x_1s_cubic-bezier(0.16,1,0.3,1)_0.8s_both]"
                   />
                 </div>
               }
@@ -495,9 +366,9 @@ function HeroConsole({
           </div>
 
           <RevenueChart />
-        </motion.div>
-      </motion.div>
-    </motion.div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -531,14 +402,12 @@ function RevenueChart() {
       <div className="flex h-32 items-stretch gap-1.5">
         {REVENUE_SERIES.map((value, index) => (
           <div key={index} className="group/bar flex flex-1 flex-col justify-end gap-2">
-            <motion.div
-              initial={{ scaleY: 0 }}
-              whileInView={{ scaleY: 1 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.7, ease: EASE, delay: 0.5 + index * 0.045 }}
-              // 82% leaves room for the month label below the tallest bar.
-              style={{ height: `${(value / peak) * 82}%`, originY: 1 }}
-              className="w-full rounded-sm bg-gradient-to-t from-primary/30 to-primary transition-opacity group-hover/bar:opacity-80"
+            <div
+              style={{
+                height: `${(value / peak) * 82}%`,
+                animationDelay: `${0.5 + index * 0.045}s`,
+              }}
+              className="w-full origin-bottom rounded-sm bg-gradient-to-t from-primary/30 to-primary transition-opacity group-hover/bar:opacity-80 [animation:hm-grow_0.7s_cubic-bezier(0.16,1,0.3,1)_both]"
             />
             <span className="text-center font-mono text-[9px] text-muted-foreground">
               {MONTHS[index]}
