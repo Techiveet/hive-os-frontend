@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { useTranslation } from "@/store/use-translation";
 
 import { DataTable, type DataTableQuery } from "@/components/datatable/data-table";
+import { PdfDocumentButton } from "@/components/documents/pdf-document-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,7 +39,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
+  canDownloadInventoryDocumentPdf,
   fetchInventoryDocument,
+  fetchInventoryDocumentPdf,
   fetchInventoryDocuments,
   runInventoryDocumentAction,
 } from "@/modules/inventory/api";
@@ -459,6 +462,14 @@ export default function InventoryDocumentsPage() {
 
               {detail ? (
                 <div className="flex flex-wrap items-center gap-2">
+                  {canDownloadInventoryDocumentPdf(detail.type) ? (
+                    <PdfDocumentButton
+                      filename={`${detail.document_number}.pdf`}
+                      label={t("inventory.docs.download_pdf", "Download PDF")}
+                      loadPdf={() => fetchInventoryDocumentPdf(detail.id, detail.type)}
+                      errorMessage={t("inventory.docs.pdf_error", "Could not download the inventory document PDF.")}
+                    />
+                  ) : null}
                   {detailWaiting ? (
                     <span className="inline-flex items-center rounded-full border border-amber-500/50 bg-amber-500/10 px-4 py-2 text-sm font-medium text-amber-700">
                       <Clock className="mr-1.5 h-4 w-4" />
