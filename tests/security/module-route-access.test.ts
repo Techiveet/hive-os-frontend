@@ -67,6 +67,13 @@ assert.equal(
   "tenant override cannot bypass module subscriptions",
 );
 
+// The kitchen display uses the same permission pair as its orders API.
+const kdsPath = "/dashboard/hospitality/kds";
+assert.equal(canAccessDashboardPath(kdsPath, tenantUser(["hospitality"], ["view_hospitality_kds"])), true);
+assert.equal(canAccessDashboardPath(kdsPath, tenantUser(["hospitality"], ["manage_hospitality_kds"])), true);
+assert.equal(canAccessDashboardPath(kdsPath, tenantUser(["hospitality"], ["view_hospitality"])), false);
+assert.equal(canAccessDashboardPath(kdsPath, tenantUser(["mailbox"], ["view_hospitality_kds"])), false);
+
 // An explicitly selected demo lease must not inherit independent HR modules.
 const exactDemo = tenantUser(
   ["inventory_control", "warehouse_management", "attendance_management", "human_resources"],

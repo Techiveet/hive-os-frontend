@@ -703,6 +703,13 @@ export function canAccessDashboardRoute(
     );
   }
 
+  if (matchesPrefix(path, "/dashboard/hospitality/kds")) {
+    return (
+      hasSubscribedModule(access, "hospitality") &&
+      access.hasAnyPermission(["view_hospitality_kds", "manage_hospitality_kds"])
+    );
+  }
+
   if (matchesPrefix(path, "/dashboard/hospitality")) {
     return (
       access.hasAnyPermission([...HOSPITALITY_ROUTE_PERMISSIONS]) &&
