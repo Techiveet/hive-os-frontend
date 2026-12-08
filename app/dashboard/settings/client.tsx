@@ -1878,7 +1878,7 @@ function GeneralSettings() {
 
       <div className="fixed bottom-6 right-6 left-6 md:left-[320px] flex justify-end p-4 rounded-[2rem] bg-card/80 backdrop-blur-xl border border-border/50 shadow-2xl z-50">
         <Button
-          onClick={() => saveMut.mutate()}
+          onClick={() => saveMut.mutate(undefined)}
           disabled={saveMut.isPending}
           className="rounded-xl px-12 font-bold bg-primary text-primary-foreground h-12 hover:scale-105 transition-all"
         >

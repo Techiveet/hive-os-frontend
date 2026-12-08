@@ -333,7 +333,7 @@ const buildPublicCourses = (landing: LmsPublicLanding | null): LmsCourseCard[] =
     enrollHref: `${REGISTER_HREF}?course_id=${encodeURIComponent(course.id)}`,
     detailHref: `/courses/${encodeURIComponent(course.id)}`,
     instructor: course.instructor_name,
-    badge: course.badge,
+    badge: course.badge ?? undefined,
   }));
 };
 

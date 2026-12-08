@@ -204,6 +204,7 @@ export interface WarehouseHandoff {
 }
 export interface RateLine {
   id: number;
+  sell_pricing?: "fixed" | "margin";
   charge_code_id: number;
   description: string;
   basis: string;
@@ -260,6 +261,10 @@ export interface RateSheet {
 }
 export interface QuotationLine {
   id: number;
+  stage?: string | null;
+  source_currency?: string | null;
+  fx_rate?: string | null;
+  fx_rate_date?: string | null;
   charge_code: string;
   description: string;
   currency: string;
@@ -290,6 +295,7 @@ export interface QuotationLeg {
 }
 export interface QuotationOption {
   id: number;
+  equipment_type_id?: number | null;
   option_code: string;
   label: string;
   provider?: LogisticsOption;
@@ -308,6 +314,9 @@ export interface QuotationOption {
 }
 export interface QuotationRevision {
   id: number;
+  inclusions?: string | null;
+  exclusions?: string | null;
+  free_time_terms?: string | null;
   revision: number;
   status: string;
   origin_node_id: number;
@@ -804,4 +813,93 @@ export interface LogisticsFinancialReport {
   report: string; rows: Array<Record<string, string | number | null>>;
   meta: { current_page: number; per_page: number; total: number; last_page: number };
   filters: Record<string, unknown>;
+}
+
+export interface MarginRule {
+  id: number;
+  name: string;
+  sales_customer_id: number | null;
+  origin_node_id: number | null;
+  destination_node_id: number | null;
+  transport_mode_id: number | null;
+  charge_code_id: number | null;
+  service_type: string | null;
+  markup_percentage: string;
+  valid_from: string | null;
+  valid_until: string | null;
+  is_active: boolean;
+  notes: string | null;
+}
+
+export interface QuotationShare {
+  id: number;
+  status: string;
+  delivery: "link" | "email";
+  recipient_name: string | null;
+  recipient_email: string | null;
+  email_status: string | null;
+  email_error: string | null;
+  expires_at: string | null;
+  sent_at: string | null;
+  first_viewed_at: string | null;
+  last_viewed_at: string | null;
+  view_count: number;
+  responded_at: string | null;
+  response: "accepted" | "rejected" | null;
+  response_name: string | null;
+  response_email: string | null;
+  response_ip: string | null;
+  response_option_id: number | null;
+  response_note: string | null;
+  created_at: string | null;
+}
+
+export interface PublicQuotation {
+  status: string;
+  quotation_status: string;
+  can_respond: boolean;
+  response: { type: "accepted" | "rejected"; at: string; name: string | null } | null;
+  quotation_number: string;
+  revision: number;
+  customer: string | null;
+  valid_until: string | null;
+  currency: string;
+  origin: string | null;
+  destination: string | null;
+  incoterm: { code: string; name: string } | null;
+  service_type: string | null;
+  cargo: Array<{
+    description: string | null;
+    quantity: string | null;
+    package_type: string | null;
+    gross_weight: string | null;
+    volume_cbm: string | null;
+    hs_code: string | null;
+    is_hazardous: boolean;
+    is_temperature_controlled: boolean;
+  }>;
+  parties: Array<{ role: string; legal_name: string }>;
+  options: Array<{
+    id: number;
+    option_code: string;
+    label: string;
+    provider: string | null;
+    mode: string | null;
+    estimated_transit_minutes: number | null;
+    estimated_departure_at: string | null;
+    estimated_arrival_at: string | null;
+    total_sell: string;
+    legs: Array<{ sequence: number; origin: string | null; destination: string | null; mode: string | null }>;
+    lines: Array<{
+      stage: string | null;
+      description: string;
+      quantity: string;
+      sell_unit_rate: string;
+      sell_amount: string;
+    }>;
+  }>;
+  terms: string | null;
+  inclusions: string | null;
+  exclusions: string | null;
+  free_time_terms: string | null;
 }

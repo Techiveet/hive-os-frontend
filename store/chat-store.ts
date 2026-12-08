@@ -99,6 +99,7 @@ interface ChatState {
     conversations: ChatConversation[];
     messages: ChatMessage[];
     isComposeOpen: boolean;
+    isVideoMeetingOpen: boolean;
     pendingVideoCallConversationId: number | null;
     composeData: any | null;
     counts: ChatCounts;
@@ -146,6 +147,7 @@ interface ChatState {
     // New Premium Actions
     setActiveTab: (tab: 'recent' | 'groups' | 'contacts') => void;
     setInfoSidebarOpen: (isOpen: boolean) => void;
+    setVideoMeetingOpen: (isOpen: boolean) => void;
     setSearching: (isSearching: boolean) => void;
     setGlobalSearchResults: (results: { conversations: ChatConversation[]; messages: any[] }) => void;
     setSidebarCollapsed: (val: boolean) => void;
@@ -158,6 +160,7 @@ export const useChatStore = create<ChatState>()(
             conversations: [],
             messages: [],
             isComposeOpen: false,
+            isVideoMeetingOpen: false,
             pendingVideoCallConversationId: null,
             composeData: null,
             counts: {
@@ -290,6 +293,7 @@ export const useChatStore = create<ChatState>()(
             // New Premium Action Implementations
             setActiveTab: (tab) => set({ activeTab: tab }),
             setInfoSidebarOpen: (isOpen) => set({ isInfoSidebarOpen: isOpen }),
+            setVideoMeetingOpen: (isOpen) => set({ isVideoMeetingOpen: isOpen }),
             setSearching: (isSearching) => set({ isSearching }),
             setGlobalSearchResults: (results) => set({ globalSearchResults: results }),
             setSidebarCollapsed: (val) => set({ isSidebarCollapsed: val }),
