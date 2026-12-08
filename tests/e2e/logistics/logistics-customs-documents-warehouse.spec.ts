@@ -13,6 +13,7 @@ test("customs, generated manifest, and transit warehouse handoff work end to end
   await page.getByRole("button", { name: /initiate handshake/i }).click(); await expect(page).toHaveURL(/\/dashboard(?:$|\?)/, { timeout: 90_000 }); consoleErrors.length = 0;
 
   await page.goto(`${frontendUrl}/dashboard/logistics/jobs/create`); await expect(page.getByRole("heading", { level: 1, name: /create forwarding job/i })).toBeVisible();
+  await expect(page.locator("#sales_customer_id")).toBeVisible(); await expect(page.locator("#quote-customer")).toHaveCount(0);
   await page.locator("#sales_customer_id").selectOption(String(logisticsFixture.references.customer_id)); await page.locator("#origin_node_id").selectOption({ label: "CN-SHA-FACTORY — Shanghai Factory" });
   await page.locator("#destination_node_id").selectOption({ label: "ETADD — Addis Ababa" }); await page.locator("#primary_transport_mode_id").selectOption({ label: "Ocean" });
   const createJobResponse = page.waitForResponse((response) => response.url().endsWith("/api/v1/logistics/jobs") && response.request().method() === "POST" && response.status() === 201);

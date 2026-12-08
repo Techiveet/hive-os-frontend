@@ -12,6 +12,7 @@ import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { useTranslation } from "@/store/use-translation";
 import { Button } from "@/components/ui/button";
 import {
+  getAccessToken,
   getBackendApiRoot,
   getBackendStorageUrl,
   getTenantHeaders,
@@ -368,6 +369,8 @@ export function LmsSiteHeader({
 }) {
   const pathname = usePathname();
   const { t } = useTranslation();
+  const [signedIn, setSignedIn] = React.useState(false);
+  React.useEffect(() => setSignedIn(Boolean(getAccessToken())), []);
 
   return (
     <header className="sticky top-0 z-40" style={{ backgroundColor: LMS_TOKENS.navySolid }}>
@@ -419,19 +422,30 @@ export function LmsSiteHeader({
             <LanguageSwitcher />
             <ThemeToggle />
           </div>
-          <Button
-            asChild
-            variant="ghost"
-            className="hidden h-11 rounded-lg px-5 text-[15px] font-medium text-white hover:bg-white/10 hover:text-white sm:inline-flex"
-          >
-            <Link href={LOGIN_HREF}>Log in</Link>
-          </Button>
-          <Button
-            asChild
-            className="h-11 rounded-lg bg-white px-6 text-[15px] font-medium text-[#140342] shadow-none transition hover:bg-[#00FF84] hover:text-[#140342]"
-          >
-            <Link href={REGISTER_HREF}>Sign up</Link>
-          </Button>
+          {signedIn ? (
+            <Button
+              asChild
+              className="h-11 rounded-lg bg-white px-6 text-[15px] font-medium text-[#140342] shadow-none transition hover:bg-[#00FF84] hover:text-[#140342]"
+            >
+              <Link href={LMS_MY_LEARNING_PATH}>My learning</Link>
+            </Button>
+          ) : (
+            <>
+              <Button
+                asChild
+                variant="ghost"
+                className="hidden h-11 rounded-lg px-5 text-[15px] font-medium text-white hover:bg-white/10 hover:text-white sm:inline-flex"
+              >
+                <Link href={LOGIN_HREF}>Log in</Link>
+              </Button>
+              <Button
+                asChild
+                className="h-11 rounded-lg bg-white px-6 text-[15px] font-medium text-[#140342] shadow-none transition hover:bg-[#00FF84] hover:text-[#140342]"
+              >
+                <Link href={REGISTER_HREF}>Sign up</Link>
+              </Button>
+            </>
+          )}
         </div>
       </nav>
     </header>
@@ -446,6 +460,8 @@ export function LmsSiteFooter({
   brandName: string;
 }) {
   const { t } = useTranslation();
+  const [signedIn, setSignedIn] = React.useState(false);
+  React.useEffect(() => setSignedIn(Boolean(getAccessToken())), []);
 
   return (
     <footer style={{ backgroundColor: LMS_TOKENS.navySolid }} className="text-white">
@@ -463,9 +479,15 @@ export function LmsSiteFooter({
                 {t(link.key, link.label)}
               </Link>
             ))}
-            <Link href={LOGIN_HREF} className="transition hover:text-white">
-              {t("lms.site.nav.login", "Log in")}
-            </Link>
+            {signedIn ? (
+              <Link href={LMS_MY_LEARNING_PATH} className="transition hover:text-white">
+                {t("lms.site.nav.my_learning", "My learning")}
+              </Link>
+            ) : (
+              <Link href={LOGIN_HREF} className="transition hover:text-white">
+                {t("lms.site.nav.login", "Log in")}
+              </Link>
+            )}
           </nav>
         </div>
         <div className="flex flex-col items-center justify-between gap-3 py-6 text-sm text-white/50 md:flex-row">

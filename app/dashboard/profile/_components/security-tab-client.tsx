@@ -44,6 +44,7 @@ import {
 
 type TwoFactorData = {
   enabled?: boolean;
+  pending_setup?: boolean;
   confirmed_at?: string | null;
   message?: string;
 };
@@ -54,6 +55,19 @@ type UserProfile = {
   email?: string;
   two_factor_enabled?: boolean;
 };
+
+type AuthAction = "enable" | "disable" | "reconfigure" | "reveal";
+
+async function postJson(path: string, body: Record<string, unknown>, fallback: string) {
+  const res = await fetch(`${getBackendApiRoot()}${path}`, {
+    method: "POST",
+    headers: getAuthHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || fallback);
+  return data;
+}
 
 export function SecurityTabClient() {
   const { t } = useTranslation();
@@ -72,11 +86,12 @@ export function SecurityTabClient() {
   const [hasCopiedCodes, setHasCopiedCodes] = useState(false);
   const [hasCopiedSecret, setHasCopiedSecret] = useState(false);
   const [showQrCode, setShowQrCode] = useState(false);
+  const [revealed, setRevealed] = useState<{ secret: string; qr_code_url: string } | null>(null);
 
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
   const [passwordInput, setPasswordInput] = useState("");
-  const [pendingAction, setPendingAction] = useState<"enable" | "disable" | "reconfigure" | "reveal" | null>(null);
-
+  const [codeInput, setCodeInput] = useState("");
+  const [pendingAction, setPendingAction] = useState<AuthAction | null>(null);
   const [passwordError, setPasswordError] = useState("");
   const requestGeneration = useRef(0);
   const passwordDialogTrigger = useRef<HTMLElement | null>(null);
@@ -84,11 +99,20 @@ export function SecurityTabClient() {
   useEffect(() => {
     const clearSensitiveState = () => {
       requestGeneration.current += 1;
-      setSetupQrUrl(""); setSetupSecretKey(""); setRecoveryCodes([]);
-      setShowQrCode(false); setPasswordInput(""); setPasswordError("");
-      setIsPasswordModalOpen(false); setPendingAction(null); setIsSettingUp2FA(false);
+      setSetupQrUrl("");
+      setSetupSecretKey("");
+      setRecoveryCodes([]);
+      setRevealed(null);
+      setShowQrCode(false);
+      setPasswordInput("");
+      setCodeInput("");
+      setPasswordError("");
+      setIsPasswordModalOpen(false);
+      setPendingAction(null);
+      setIsSettingUp2FA(false);
       queryClient.removeQueries({ queryKey: ["twoFactorDetails"] });
     };
+
     let identity = `${getWorkspaceScopeKey()}:${getAccessToken() ?? ""}`;
     const handleSecurityEvent = (event: Event) => {
       const currentIdentity = `${getWorkspaceScopeKey()}:${getAccessToken() ?? ""}`;
@@ -97,25 +121,35 @@ export function SecurityTabClient() {
         clearSensitiveState();
       }
     };
+
     clearSensitiveState();
     const events = ["hive_session_cleared", "hive_session_changed", "hive_security_cleared"];
     events.forEach((event) => window.addEventListener(event, handleSecurityEvent));
-    return () => { requestGeneration.current += 1; events.forEach((event) => window.removeEventListener(event, handleSecurityEvent)); };
+    return () => {
+      requestGeneration.current += 1;
+      events.forEach((event) => window.removeEventListener(event, handleSecurityEvent));
+    };
   }, [scopeKey, queryClient]);
 
+  // Auto-hide revealed authenticator material after one minute.
   useEffect(() => {
-    if (!setupSecretKey || isSettingUp2FA) return;
-    const timer = setTimeout(() => { setSetupSecretKey(""); setSetupQrUrl(""); setShowQrCode(false); }, 60000);
+    if ((!setupSecretKey && !revealed) || isSettingUp2FA) return;
+    const timer = setTimeout(() => {
+      setSetupSecretKey("");
+      setSetupQrUrl("");
+      setRevealed(null);
+      setShowQrCode(false);
+    }, 60000);
     return () => clearTimeout(timer);
-  }, [setupSecretKey, isSettingUp2FA]);
+  }, [setupSecretKey, revealed, isSettingUp2FA]);
 
-  // 1. Fetch 2FA Status & Barcode Details via React Query
+  // 1. Fetch 2FA status (the backend no longer returns the secret here)
   const {
     data: twoFactorData,
     isLoading: isFetching2FA,
     refetch: refetch2FA,
   } = useQuery<TwoFactorData>({
-    queryKey: ["twoFactorStatus", scopeKey],
+    queryKey: ["twoFactorDetails", scopeKey],
     queryFn: async () => {
       const res = await fetch(`${getBackendApiRoot()}/2fa/qr`, {
         headers: getAuthHeaders(),
@@ -148,65 +182,64 @@ export function SecurityTabClient() {
   });
 
   const is2FAActive = Boolean(twoFactorData?.enabled || userProfile?.two_factor_enabled);
-  const activeQrUrl = setupQrUrl;
-  const activeSecretKey = setupSecretKey;
+  const activeQrUrl = setupQrUrl || revealed?.qr_code_url || "";
+  const activeSecretKey = setupSecretKey || revealed?.secret || "";
+  const needsCode = pendingAction === "disable" || pendingAction === "reconfigure";
+  // Cancelling an unfinished setup needs only the password; an active 2FA needs the code too.
+  const codeRequired = needsCode && is2FAActive;
 
-  // 3. Password Verification & Action Execution Mutation
+  // 3. Password-verified actions (server checks the password; wrong password = error toast)
   const executeAuthActionMut = useMutation({
     gcTime: 0,
     mutationFn: async ({
       action,
       password,
+      code,
       generation,
     }: {
-      action: "enable" | "disable" | "reconfigure" | "reveal";
-      password?: string;
+      action: AuthAction;
+      password: string;
+      code?: string;
       generation: number;
     }) => {
-      const apiRoot = getBackendApiRoot();
-      const headers = getAuthHeaders({ "Content-Type": "application/json" });
-      if (generation !== requestGeneration.current) throw new Error("The security session changed.");
-      if (action === "reveal") {
-        const res = await fetch(`${apiRoot}/2fa/qr`, { method: "POST", headers: headers, body: JSON.stringify({ password }) });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.message || "Could not authorize authenticator access");
-        return { action, ...data };
+      if (generation !== requestGeneration.current) {
+        throw new Error("The security session changed.");
       }
-      if (action === "enable" || action === "reconfigure") {
-        const res = await fetch(`${apiRoot}/2fa/${action === "reconfigure" ? "reconfigure" : "enable"}`, {
-          method: "POST",
-          headers: headers,
-          body: JSON.stringify({ password }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.message || "Failed to generate 2FA");
-        return { action, ...data };
-      } else {
-        const res = await fetch(`${apiRoot}/2fa/disable`, {
-          method: "POST",
-          headers: headers,
-          body: JSON.stringify({ password }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.message || "Failed to disable 2FA");
-        return { action, ...data };
+
+      switch (action) {
+        case "enable":
+          return { action, ...(await postJson("/2fa/enable", { password }, "Failed to generate 2FA")) };
+        case "reconfigure":
+          return {
+            action,
+            ...(await postJson("/2fa/reconfigure", { password, code }, "Failed to reconfigure 2FA")),
+          };
+        case "reveal":
+          return { action, ...(await postJson("/2fa/reveal", { password }, "Failed to reveal secret")) };
+        default:
+          return { action, ...(await postJson("/2fa/disable", { password, code }, "Failed to disable 2FA")) };
       }
     },
     onSuccess: (data, variables) => {
       if (variables.generation !== requestGeneration.current) return;
       setIsPasswordModalOpen(false);
-      setPasswordInput(""); setPasswordError("");
+      setPasswordInput("");
+      setCodeInput("");
+      setPasswordError("");
 
       if (data.action === "reveal") {
-        setSetupQrUrl(data.qr_code_url || ""); setSetupSecretKey(data.secret || "");
+        setRevealed({ secret: data.secret, qr_code_url: data.qr_code_url });
         setShowQrCode(true);
         return;
       }
+
       if (data.action === "enable" || data.action === "reconfigure") {
+        setRevealed(null);
         setSetupQrUrl(data.qr_code_url);
         setSetupSecretKey(data.secret);
         setIsSettingUp2FA(true);
         setShowQrCode(true);
+        queryClient.invalidateQueries({ queryKey: ["twoFactorDetails"] });
         logFrontendAction({
           module: "Profile Settings",
           action: "updated",
@@ -220,7 +253,8 @@ export function SecurityTabClient() {
         setSetupQrUrl("");
         setSetupSecretKey("");
         setRecoveryCodes([]);
-        queryClient.invalidateQueries({ queryKey: ["twoFactorStatus"] });
+        setRevealed(null);
+        queryClient.invalidateQueries({ queryKey: ["twoFactorDetails"] });
         queryClient.invalidateQueries({ queryKey: ["authUserProfile"] });
         logFrontendAction({
           module: "Profile Settings",
@@ -243,7 +277,10 @@ export function SecurityTabClient() {
   const confirm2FAMut = useMutation({
     gcTime: 0,
     mutationFn: async ({ code, generation }: { code: string; generation: number }) => {
-      if (generation !== requestGeneration.current) throw new Error("The security session changed.");
+      if (generation !== requestGeneration.current) {
+        throw new Error("The security session changed.");
+      }
+
       const res = await fetch(`${getBackendApiRoot()}/2fa/confirm`, {
         method: "POST",
         headers: getAuthHeaders({ "Content-Type": "application/json" }),
@@ -262,9 +299,10 @@ export function SecurityTabClient() {
       setVerificationCode("");
       setSetupQrUrl("");
       setSetupSecretKey("");
+      setRevealed(null);
       setShowQrCode(false);
 
-      await queryClient.invalidateQueries({ queryKey: ["twoFactorStatus"] });
+      await queryClient.invalidateQueries({ queryKey: ["twoFactorDetails"] });
       await queryClient.invalidateQueries({ queryKey: ["authUserProfile"] });
       await refetch2FA();
 
@@ -284,11 +322,25 @@ export function SecurityTabClient() {
   });
 
   useEffect(() => {
-    if (executeAuthActionMut.isSuccess || executeAuthActionMut.isError) executeAuthActionMut.reset();
+    if (executeAuthActionMut.isSuccess || executeAuthActionMut.isError) {
+      executeAuthActionMut.reset();
+    }
   }, [executeAuthActionMut.isSuccess, executeAuthActionMut.isError, executeAuthActionMut.reset]);
+
   useEffect(() => {
-    if (confirm2FAMut.isSuccess || confirm2FAMut.isError) confirm2FAMut.reset();
+    if (confirm2FAMut.isSuccess || confirm2FAMut.isError) {
+      confirm2FAMut.reset();
+    }
   }, [confirm2FAMut.isSuccess, confirm2FAMut.isError, confirm2FAMut.reset]);
+
+  const openModal = (action: AuthAction) => {
+    setPendingAction(action);
+    setPasswordInput("");
+    setCodeInput("");
+    setPasswordError("");
+    passwordDialogTrigger.current = document.activeElement as HTMLElement | null;
+    setIsPasswordModalOpen(true);
+  };
 
   const handleToggleClick = () => {
     if (!canEditProfile) {
@@ -297,11 +349,8 @@ export function SecurityTabClient() {
       );
       return;
     }
-
-    setPendingAction(is2FAActive ? "disable" : "enable");
-    setPasswordInput(""); setPasswordError("");
-    passwordDialogTrigger.current = document.activeElement as HTMLElement | null;
-    setIsPasswordModalOpen(true);
+    // Active or mid-setup -> disable/cancel. Otherwise enable.
+    openModal(is2FAActive || isSettingUp2FA ? "disable" : "enable");
   };
 
   const handleReconfigureClick = () => {
@@ -309,26 +358,31 @@ export function SecurityTabClient() {
       toast.error(t("global.lacks_permission", "Your role cannot reconfigure 2FA settings."));
       return;
     }
-    setPendingAction("reconfigure");
-    setPasswordInput(""); setPasswordError("");
-    passwordDialogTrigger.current = document.activeElement as HTMLElement | null;
-    setIsPasswordModalOpen(true);
+    openModal("reconfigure");
   };
 
-  const handleBarcodeToggle = () => {
-    if (showQrCode) {
-      setShowQrCode(false); setSetupQrUrl(""); setSetupSecretKey("");
+  const handleRevealToggle = () => {
+    if (revealed) {
+      // Hide and forget the secret again
+      setRevealed(null);
       return;
     }
-    setPendingAction("reveal"); setPasswordInput(""); setPasswordError("");
-    passwordDialogTrigger.current = document.activeElement as HTMLElement | null;
-    setIsPasswordModalOpen(true);
+    if (!canEditProfile) {
+      toast.error(t("global.lacks_permission", "Your role cannot reveal the 2FA secret."));
+      return;
+    }
+    openModal("reveal");
   };
 
   const handlePasswordSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!pendingAction || !canEditProfile) return;
-    executeAuthActionMut.mutate({ action: pendingAction, password: passwordInput, generation: requestGeneration.current });
+    executeAuthActionMut.mutate({
+      action: pendingAction,
+      password: passwordInput,
+      code: needsCode && codeInput.trim() ? codeInput.trim() : undefined,
+      generation: requestGeneration.current,
+    });
   };
 
   const handleConfirm2FA = (e: React.FormEvent) => {
@@ -389,8 +443,24 @@ export function SecurityTabClient() {
   return (
     <div className="space-y-6">
       {/* PASSWORD AUTHORIZATION MODAL */}
-      <Dialog open={isPasswordModalOpen} onOpenChange={(open) => { setIsPasswordModalOpen(open); if (!open) { setPasswordInput(""); setPasswordError(""); } }}>
-        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); passwordDialogTrigger.current?.focus(); }} className="sm:max-w-md rounded-[2rem] bg-card/95 backdrop-blur-xl border-border/50 shadow-2xl">
+      <Dialog
+        open={isPasswordModalOpen}
+        onOpenChange={(open) => {
+          setIsPasswordModalOpen(open);
+          if (!open) {
+            setPasswordInput("");
+            setCodeInput("");
+            setPasswordError("");
+          }
+        }}
+      >
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            passwordDialogTrigger.current?.focus();
+          }}
+          className="sm:max-w-md rounded-[2rem] bg-card/95 backdrop-blur-xl border-border/50 shadow-2xl"
+        >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-xl font-space">
               <KeyRound className="h-5 w-5 text-primary" />
@@ -401,25 +471,49 @@ export function SecurityTabClient() {
                 "profile.security.enter_password_desc",
                 "Enter your current account encryption key (password) to authorize this action."
               )}
+              {codeRequired &&
+                " " +
+                  t(
+                    "profile.security.enter_code_desc",
+                    "Also enter a current 6-digit code from your authenticator app, or a recovery code."
+                  )}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handlePasswordSubmit} className="space-y-4 pt-2">
             <div className="flex flex-col gap-2">
-              <Label htmlFor="mfa-current-password" className="text-foreground">{t("profile.security.current_password_required", "Current password (required)")}</Label>
+              <Label htmlFor="mfa-current-password" className="text-foreground">
+                {t("profile.security.current_password_required", "Current password (required)")}
+              </Label>
               <Input
                 id="mfa-current-password"
-                autoComplete="current-password"
-                aria-invalid={Boolean(passwordError)}
-                aria-describedby={passwordError ? "mfa-password-error" : undefined}
                 type="password"
                 placeholder={t("profile.security.password_placeholder", "Enter current account password")}
                 value={passwordInput}
                 onChange={(e) => setPasswordInput(e.target.value)}
                 required
+                autoComplete="current-password"
+                aria-invalid={Boolean(passwordError)}
+                aria-describedby={passwordError ? "mfa-password-error" : undefined}
                 disabled={!canEditProfile || executeAuthActionMut.isPending}
                 className="bg-muted/30 h-12 rounded-xl border-foreground/60 placeholder:text-foreground/70 transition-all focus-visible:border-foreground focus-visible:ring-foreground font-mono"
               />
-              {passwordError && <p id="mfa-password-error" role="alert" className="text-sm text-foreground">{passwordError}</p>}
+              {needsCode && (
+                <Input
+                  type="text"
+                  placeholder={t("profile.security.code_placeholder", "6-digit code or recovery code")}
+                  value={codeInput}
+                  onChange={(e) => setCodeInput(e.target.value)}
+                  required={codeRequired}
+                  autoComplete="one-time-code"
+                  disabled={!canEditProfile || executeAuthActionMut.isPending}
+                  className="bg-muted/30 h-12 rounded-xl transition-all focus-visible:ring-primary font-mono"
+                />
+              )}
+              {passwordError && (
+                <p id="mfa-password-error" role="alert" className="text-sm text-foreground">
+                  {passwordError}
+                </p>
+              )}
             </div>
             <DialogFooter className="pt-2 flex sm:justify-between items-center gap-2">
               <Button
@@ -433,7 +527,12 @@ export function SecurityTabClient() {
               <Button
                 type="submit"
                 className="rounded-xl px-8 shadow-lg font-bold"
-                disabled={!canEditProfile || executeAuthActionMut.isPending || !passwordInput}
+                disabled={
+                  !canEditProfile ||
+                  executeAuthActionMut.isPending ||
+                  !passwordInput ||
+                  (codeRequired && !codeInput.trim())
+                }
               >
                 {executeAuthActionMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 {t("profile.security.authorize_action", "Authorize Action")}
@@ -511,7 +610,7 @@ export function SecurityTabClient() {
             </div>
           )}
 
-          {/* ACTIVE 2FA: PERSISTENT QR BARCODE & SECRET KEY SECTION */}
+          {/* ACTIVE 2FA: BARCODE & SECRET (hidden until revealed with password) */}
           {is2FAActive && !isSettingUp2FA && (
             <div id="tour-profile-2fa-setup" className="space-y-6 animate-in fade-in duration-500">
               <div className="p-6 bg-gradient-to-br from-emerald-500/5 via-muted/20 to-background rounded-2xl border border-emerald-500/20 shadow-sm space-y-6">
@@ -533,11 +632,11 @@ export function SecurityTabClient() {
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={handleBarcodeToggle}
+                      onClick={handleRevealToggle}
                       disabled={!canEditProfile || executeAuthActionMut.isPending}
                       className="rounded-xl text-xs font-mono h-9 border-border/60 bg-background/80"
                     >
-                      {showQrCode ? (
+                      {revealed ? (
                         <>
                           <EyeOff className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />{" "}
                           {t("profile.security.hide_barcode", "Hide Barcode")}
@@ -563,22 +662,12 @@ export function SecurityTabClient() {
                   </div>
                 </div>
 
-                {showQrCode && (
+                {revealed && showQrCode && (
                   <div className="grid md:grid-cols-12 gap-6 items-center">
                     {/* QR Code Container */}
                     <div className="md:col-span-4 flex flex-col items-center justify-center p-4 bg-background/80 rounded-2xl border border-border/60 shadow-inner">
                       <div className="bg-white p-3 rounded-xl shadow-md border border-gray-200">
-                        {activeQrUrl ? (
-                          <QRCodeSVG value={activeQrUrl} size={150} level="M" includeMargin={false} />
-                        ) : isFetching2FA ? (
-                          <div className="h-[150px] w-[150px] flex items-center justify-center bg-gray-50 rounded-lg">
-                            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                          </div>
-                        ) : (
-                          <div className="h-[150px] w-[150px] flex items-center justify-center bg-gray-50 rounded-lg text-xs text-muted-foreground text-center p-2">
-                            {t("profile.security.barcode_unavailable", "Barcode unavailable")}
-                          </div>
-                        )}
+                        <QRCodeSVG value={revealed.qr_code_url} size={150} level="M" includeMargin={false} />
                       </div>
                       <span className="text-[11px] font-mono text-muted-foreground mt-2 tracking-wider flex items-center gap-1">
                         <Scan className="h-3 w-3 text-emerald-500" />{" "}
@@ -595,14 +684,13 @@ export function SecurityTabClient() {
                         </Label>
                         <div className="flex items-center gap-2">
                           <div className="font-mono text-xs sm:text-sm bg-background px-3.5 py-2.5 rounded-xl border border-border/70 flex-1 select-all tracking-wider text-foreground font-semibold shadow-inner truncate">
-                            {activeSecretKey || (isFetching2FA ? t("profile.security.fetching_key", "FETCHING...") : "••••••••••••••••••••••••••••••••")}
+                            {revealed.secret}
                           </div>
                           <Button
                             type="button"
                             variant="outline"
                             size="icon"
                             onClick={copySecretToClipboard}
-                            disabled={!activeSecretKey}
                             className="h-10 w-10 rounded-xl shrink-0 bg-background hover:bg-muted"
                             title={t("profile.security.copy_secret_tooltip", "Copy secret key to clipboard")}
                           >
@@ -631,7 +719,14 @@ export function SecurityTabClient() {
           {/* SETUP IN PROGRESS CARD (WHEN INITIATING OR RECONFIGURING) */}
           {isSettingUp2FA && (
             <div className="p-6 bg-gradient-to-br from-primary/5 via-muted/20 to-background rounded-2xl border border-primary/20 shadow-sm space-y-6 animate-in slide-in-from-top-4 duration-300">
-              {is2FAActive && <p className="text-sm text-foreground">{t("profile.security.replacement_pending", "Your current authenticator remains active until you confirm the replacement code.")}</p>}
+              {is2FAActive && (
+                <p className="text-sm text-foreground">
+                  {t(
+                    "profile.security.replacement_pending",
+                    "Your current authenticator remains active until you confirm the replacement code."
+                  )}
+                </p>
+              )}
               <div className="grid md:grid-cols-2 gap-8 items-center">
                 {/* QR Code Presentation */}
                 <div className="flex flex-col items-center justify-center p-6 bg-background/60 rounded-2xl border border-border/60 shadow-inner">
@@ -684,19 +779,16 @@ export function SecurityTabClient() {
                   </div>
 
                   <div className="space-y-2 pt-2">
-                    <Label htmlFor="mfa-confirmation-code" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                       {t("profile.security.enter_code_prompt", "2. Enter 6-Digit Code")}
                     </Label>
                     <Input
-                      id="mfa-confirmation-code"
                       type="text"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
                       maxLength={6}
                       placeholder="000000"
                       value={verificationCode}
                       onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, ""))}
-                      className="font-mono text-center tracking-[0.5em] text-2xl h-14 bg-background rounded-xl border-foreground/60 placeholder:text-foreground/70 focus-visible:ring-foreground shadow-inner"
+                      className="font-mono text-center tracking-[0.5em] text-2xl h-14 bg-background rounded-xl border-border focus-visible:ring-primary shadow-inner"
                       disabled={!canEditProfile || confirm2FAMut.isPending}
                       autoFocus
                       required

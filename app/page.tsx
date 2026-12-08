@@ -586,9 +586,16 @@ function LandingUI({
   // SCROLL TO TOP STATE
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [showSupportWidget, setShowSupportWidget] = useState(false);
+  // Prefer the hostname subdomain for public landing routing. Stored
+  // hive_context can point at another workspace (e.g. techive) and would
+  // otherwise keep serving that tenant's enterprise template on lanouveil.*.
+  const hostnameTenantSlug =
+    mounted && typeof window !== "undefined" && window.location.hostname.endsWith(".localhost")
+      ? window.location.hostname.split(".")[0] || null
+      : null;
   const detectedTenantSlug =
     mounted && typeof window !== "undefined"
-      ? getTenantId() || initialTenantSlug
+      ? hostnameTenantSlug || getTenantId() || initialTenantSlug
       : initialTenantSlug;
   const workspaceScope = getWorkspaceScopeKey();
   const isTenantExperience =
@@ -620,7 +627,10 @@ function LandingUI({
       const res = await fetch(`${getBackendApiRoot()}/settings/brand/public`, {
         headers: {
           Accept: "application/json",
-          ...getTenantHeaders(),
+          ...getTenantHeaders({
+            tenantOverride: hostnameTenantSlug ?? undefined,
+            signatureOverride: hostnameTenantSlug ? "" : undefined,
+          }),
         },
       });
       if (!res.ok) throw new Error("Failed to fetch brand settings");
@@ -636,7 +646,10 @@ function LandingUI({
       const res = await fetch(`${getBackendApiRoot()}/tenant/public/landing`, {
         headers: {
           Accept: "application/json",
-          ...getTenantHeaders(),
+          ...getTenantHeaders({
+            tenantOverride: hostnameTenantSlug ?? undefined,
+            signatureOverride: hostnameTenantSlug ? "" : undefined,
+          }),
         },
       });
 
@@ -828,6 +841,7 @@ function LandingUI({
   ];
 
   if (isTenantExperience) {
+
     return (
       <TenantLandingRouter
         isLoadingTenantLanding={isLoadingTenantLanding}

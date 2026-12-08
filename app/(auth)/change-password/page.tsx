@@ -1,5 +1,6 @@
 "use client";
 
+import { readStoredUser, resolveHomePath } from "@/lib/home-path";
 import { safeLocalStorageSetItem, safeSessionStorageSetItem } from '@/lib/safe-storage';
 import { sanitizeRelativeRedirect } from "@/lib/security/safe-redirect";
 
@@ -60,14 +61,16 @@ const resolveSafeIntendedPath = (value: string | null): string => {
   // Shared same-origin check (also rejects control characters such as
   // "/\t/evil.com" that the old hand-rolled prefix test let through).
   const candidate = sanitizeRelativeRedirect(value);
+  // An LMS learner or teacher's home is /learn, not the ERP dashboard.
+  const home = resolveHomePath(readStoredUser());
 
   if (!candidate) {
-    return "/dashboard";
+    return home;
   }
 
   const pathname = candidate.split(/[?#]/, 1)[0].replace(/\/+$/, "") || "/";
   return pathname === "/change-password" || pathname.startsWith("/sign-in")
-    ? "/dashboard"
+    ? home
     : candidate;
 };
 

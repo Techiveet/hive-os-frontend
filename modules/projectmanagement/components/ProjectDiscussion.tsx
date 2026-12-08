@@ -15,6 +15,7 @@ import { SafeRichText } from "@/components/security/safe-rich-text";
 import { cn } from "@/lib/utils";
 import { getErrorMessage } from "@/lib/errors";
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { getAuthHeaders, getStreamUrl, getBackendStorageUrl, getBackendApiRoot } from "@/lib/runtime-context";
 
 const EmojiPicker = dynamic(() => import("emoji-picker-react"), { ssr: false });
@@ -84,6 +85,7 @@ const getStorageUrl = (url: string | null | undefined) => {
 
 export function ProjectDiscussion({ projectId }: ProjectDiscussionProps) {
   const { t } = useTranslation();
+  const router = useRouter();
   const queryClient = useQueryClient();
 
   const [parentId, setParentId] = React.useState<number | null>(null);
@@ -509,13 +511,36 @@ export function ProjectDiscussion({ projectId }: ProjectDiscussionProps) {
     }
   };
 
+  const openAttachmentInStorage = (file: ProjectAttachment) => {
+    const path =
+      file.path ||
+      (typeof file.media_details?.relative_path === "string"
+        ? file.media_details.relative_path
+        : null);
+
+    if (!path) {
+      toast.error(
+        t(
+          "project_management.attachment_missing_path",
+          "This attachment cannot be opened in storage.",
+        ),
+      );
+      return;
+    }
+
+    const backTo = `/dashboard/project-management/projects/${projectId}`;
+    router.push(
+      `/dashboard/storage?path=${encodeURIComponent(path)}&backTo=${encodeURIComponent(backTo)}`,
+    );
+  };
+
   const renderFilePreview = (file: ProjectAttachment) => {
     if (!file) return null;
-    const mime = file.mime_type || '';
+    const mime = file.mime_type || file.media_details?.mime_type || "";
     const safeUrl = getStorageUrl(file.url);
-    const mediaTitle = file.name || 'Attachment';
+    const mediaTitle = file.name || "Attachment";
 
-    if (mime.startsWith('image/')) {
+    if (typeof mime === "string" && mime.startsWith("image/")) {
       return (
         <div className="w-full aspect-video sm:aspect-square rounded-2xl overflow-hidden border border-border/40 shadow-inner group-hover/file:shadow-md transition-all">
            <ImageViewer src={safeUrl} fetchUrl={file.url?.includes('/api/v1/files/') ? file.url : `${getBackendApiRoot()}/files/${(file as any).id}/download`} alt={mediaTitle} />
@@ -523,7 +548,7 @@ export function ProjectDiscussion({ projectId }: ProjectDiscussionProps) {
       );
     }
     
-    if (mime.startsWith('video/')) {
+    if (typeof mime === "string" && mime.startsWith("video/")) {
       return (
         <div className="flex aspect-video w-full items-center justify-center bg-black rounded-2xl border border-border/50 overflow-hidden shadow-inner relative">
           <VideoPlayer src={safeUrl} nativeSrc={safeUrl} className="w-full h-full" title={mediaTitle} authToken={typeof window !== 'undefined' ? localStorage.getItem('hive_token') : null} />
@@ -531,7 +556,7 @@ export function ProjectDiscussion({ projectId }: ProjectDiscussionProps) {
       );
     }
 
-    if (mime === 'application/pdf') {
+    if (mime === "application/pdf") {
       return (
         <div className="aspect-[3/4] w-full rounded-2xl overflow-hidden border border-border/50 shadow-inner">
           <PdfViewer
@@ -545,17 +570,22 @@ export function ProjectDiscussion({ projectId }: ProjectDiscussionProps) {
     }
 
     return (
-      <div className="flex items-center gap-3 p-3 bg-background/50 border border-border/40 rounded-xl hover:bg-background transition-colors group/file">
+      <button
+        type="button"
+        onClick={() => openAttachmentInStorage(file)}
+        className="flex w-full items-center gap-3 p-3 bg-background/50 border border-border/40 rounded-xl hover:bg-background transition-colors group/file text-left"
+      >
         <div className="h-10 w-10 rounded-lg bg-primary/5 flex items-center justify-center border border-border/30">
           <FileIcon className="h-5 w-5 text-primary/70" />
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-[11px] font-semibold truncate pr-2">{file.name}</p>
-          <a href={file.url || "#"} target="_blank" rel="noopener noreferrer" className="text-[11px] text-primary hover:underline flex items-center gap-0.5 font-bold uppercase tracking-wider">
-            <ExternalLink className="h-2.5 w-2.5" /> Download
-          </a>
+          <p className="text-[11px] font-semibold truncate pr-2">{file.name || mediaTitle}</p>
+          <span className="text-[11px] text-primary flex items-center gap-0.5 font-bold uppercase tracking-wider">
+            <ExternalLink className="h-2.5 w-2.5" />{" "}
+            {t("project_management.open_in_storage", "Open in Storage")}
+          </span>
         </div>
-      </div>
+      </button>
     );
   };
 
@@ -743,7 +773,7 @@ export function ProjectDiscussion({ projectId }: ProjectDiscussionProps) {
       )}
     >
       <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-border/40 bg-muted/20 flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <div className="h-10 w-10 rounded-2xl bg-primary/10 flex items-center justify-center border border-primary/20 shadow-inner">
             <MessageSquare className="h-5 w-5 text-primary" />
           </div>
@@ -753,14 +783,14 @@ export function ProjectDiscussion({ projectId }: ProjectDiscussionProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 max-w-full overflow-x-auto pb-1 -mb-1 whitespace-nowrap">
           {isSelectMode && selectedIds.size > 0 && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
                   size="sm"
                   variant="destructive"
-                  className="h-8 px-3 text-xs font-bold gap-1.5 rounded-lg shadow-lg shadow-destructive/20 animate-in fade-in slide-in-from-right-4"
+                  className="h-8 px-3 text-xs font-bold gap-1.5 rounded-lg shadow-lg shadow-destructive/20 animate-in fade-in slide-in-from-right-4 shrink-0"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   {t("project_management.delete_selected", "Delete {count} selected", { count: selectedIds.size })}
@@ -791,7 +821,7 @@ export function ProjectDiscussion({ projectId }: ProjectDiscussionProps) {
             variant="ghost" 
             size="sm" 
             className={cn(
-              "h-9 px-4 rounded-xl transition-all font-bold text-[11px] uppercase tracking-widest gap-2",
+              "h-9 px-4 rounded-xl transition-all font-bold text-[11px] uppercase tracking-widest gap-2 shrink-0",
               isSelectMode ? "bg-primary text-primary-foreground hover:bg-primary/90" : "hover:bg-primary/10 hover:text-primary"
             )}
             onClick={() => {
@@ -807,7 +837,7 @@ export function ProjectDiscussion({ projectId }: ProjectDiscussionProps) {
             <Button 
               variant="outline" 
               size="sm" 
-              className="h-9 px-4 rounded-xl font-bold text-[11px] uppercase tracking-widest border-primary/20 hover:bg-primary/5 transition-all gap-2"
+              className="h-9 px-4 rounded-xl font-bold text-[11px] uppercase tracking-widest border-primary/20 hover:bg-primary/5 transition-all gap-2 shrink-0"
               onClick={() => {
                 if (selectedIds.size === visibleCommentIds.length) {
                   setSelectedIds(new Set());
@@ -821,7 +851,7 @@ export function ProjectDiscussion({ projectId }: ProjectDiscussionProps) {
             </Button>
           )}
 
-          <Button variant="ghost" size="icon" className="h-9 w-9 rounded-xl hover:bg-primary/10 hover:text-primary transition-all" onClick={() => setIsFullScreen(!isFullScreen)}>
+          <Button variant="ghost" size="icon" className="h-9 w-9 rounded-xl hover:bg-primary/10 hover:text-primary transition-all shrink-0" onClick={() => setIsFullScreen(!isFullScreen)}>
             {isFullScreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </Button>
         </div>

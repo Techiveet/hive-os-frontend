@@ -28,6 +28,10 @@ const RestaurantLandingTemplate = dynamic(
     ),
   { ssr: false, loading: TenantTemplateLoadingShell },
 );
+const B2BLandingTemplate = dynamic(
+  () => import("@/modules/tenancy/components/b2b-landing-template"),
+  { ssr: false, loading: TenantTemplateLoadingShell },
+);
 const LmsLandingTemplate = dynamic(
   () => import("@/modules/tenancy/components/lms-landing-template"),
   { ssr: false, loading: TenantTemplateLoadingShell },
@@ -43,6 +47,78 @@ const LmsPreloader = dynamic(
   () => import("@/modules/Lms/components/lms-preloader").then((m) => m.LmsPreloader),
   { ssr: false, loading: TenantTemplateLoadingShell },
 );
+
+type TenantLandingFamily = "b2b" | "lms" | "hospitality" | "generic";
+
+const HOSPITALITY_TEMPLATE_KEYS = new Set([
+  "savory-lounge-nightclub",
+  "savory-lounge",
+  "restaurant-modern",
+  "hotel-hospitality",
+  "restaurant",
+]);
+const B2B_TEMPLATE_KEYS = new Set(["b2b-marketplace", "b2b"]);
+const LMS_TEMPLATE_KEYS = new Set(["lms-academy", "lms"]);
+const HOSPITALITY_BUSINESS_TYPES = new Set([
+  "restaurant",
+  "hotel",
+  "nightclub",
+  "lounge",
+  "hospitality",
+  "bistro",
+]);
+const B2B_BUSINESS_TYPES = new Set(["b2b", "wholesale", "trade"]);
+const LMS_BUSINESS_TYPES = new Set(["lms", "education"]);
+
+function familyFromTemplateKey(key: string): TenantLandingFamily | null {
+  if (B2B_TEMPLATE_KEYS.has(key)) return "b2b";
+  if (LMS_TEMPLATE_KEYS.has(key)) return "lms";
+  if (HOSPITALITY_TEMPLATE_KEYS.has(key)) return "hospitality";
+  return null;
+}
+
+function familyFromBusinessType(type: string | null | undefined): TenantLandingFamily | null {
+  const value = String(type ?? "");
+  if (!value || value === "general" || value === "signature") return null;
+  if (B2B_BUSINESS_TYPES.has(value)) return "b2b";
+  if (LMS_BUSINESS_TYPES.has(value)) return "lms";
+  if (HOSPITALITY_BUSINESS_TYPES.has(value)) return "hospitality";
+  return null;
+}
+
+/** Slug is only a default for tenants that have not committed a template yet. */
+function familyFromSlug(slug: string | null | undefined): TenantLandingFamily | null {
+  if (!slug) return null;
+  if (slug === "global-b2b") return "b2b";
+  if (slug === "lms-demo" || slug.includes("lms")) return "lms";
+  if (slug === "savory-lounge" || slug === "lanouveil") return "hospitality";
+  return null;
+}
+
+function resolveTenantLandingFamily(input: {
+  templateKey?: string | null;
+  templateBusinessType?: string | null;
+  businessType?: string | null;
+  slug?: string | null;
+}): TenantLandingFamily {
+  const templateKey = input.templateKey ?? "";
+  const fromKey = familyFromTemplateKey(templateKey);
+  if (fromKey) return fromKey;
+
+  // A committed preset we do not have a dedicated React page for (water,
+  // technology, a custom HTML package) must win over the host slug.
+  // lanouveil would otherwise keep rendering the restaurant page.
+  if (templateKey) {
+    return familyFromBusinessType(input.templateBusinessType) ?? "generic";
+  }
+
+  return (
+    familyFromBusinessType(input.templateBusinessType) ??
+    familyFromBusinessType(input.businessType) ??
+    familyFromSlug(input.slug) ??
+    "generic"
+  );
+}
 
 function RedirectToSignIn() {
   useEffect(() => {
@@ -74,61 +150,34 @@ export function TenantLandingRouter({
 }: TenantLandingRouterProps) {
   const { t } = useTranslation();
 
-  if (isLoadingTenantLanding) {
-    const looksLikeLms =
-      tenantLandingPayload?.business_type === "lms" ||
-      detectedTenantSlug === "lms-demo" ||
-      (detectedTenantSlug?.includes("lms") ?? false);
-
-    if (looksLikeLms) {
-      return <LmsPreloader brandName={brandSettings?.app_title || detectedTenantSlug} />;
-    }
-
-    if (detectedTenantSlug === "savory-lounge") {
-      return (
-        <div className="flex h-screen w-screen items-center justify-center bg-[#080510]">
-          <div className="flex flex-col items-center gap-4">
-            <div className="h-12 w-12 animate-spin rounded-full border-4 border-[#FF1A43] border-t-transparent" />
-            <p className="text-white/60 font-black tracking-widest text-xs uppercase">
-              Loading {brandSettings?.app_title || "Savory Lounge"}...
-            </p>
-          </div>
-        </div>
-      );
-    }
-    return <MarketplacePreloader brandName={brandSettings?.app_title || detectedTenantSlug} />;
-  }
-
   const businessType = tenantLandingPayload?.business_type;
   const resolvedTemplate = resolveLandingTemplate(tenantLandingPayload?.landing_page_template);
   const selectedTemplateKey = resolvedTemplate.meta?.template_key ?? "";
-  const selectedTemplateBusinessType = resolvedTemplate.meta?.business_type ?? businessType;
+  const hasCommittedTemplate = Boolean(tenantLandingPayload?.landing_page_template);
+  const landingFamily = resolveTenantLandingFamily({
+    templateKey: hasCommittedTemplate ? selectedTemplateKey : "",
+    templateBusinessType: hasCommittedTemplate ? resolvedTemplate.meta?.business_type : null,
+    businessType,
+    slug: detectedTenantSlug,
+  });
+  const isHospitalityTemplate = landingFamily === "hospitality";
+  const isLmsTemplate = landingFamily === "lms";
+  const isB2BTemplate = landingFamily === "b2b";
   const hasCustomCode =
     (resolvedTemplate.rendering.mode === "custom_code" ||
       resolvedTemplate.rendering.mode === "raw_package") &&
     Boolean(resolvedTemplate.rendering.html?.trim());
-  const isSavoryLounge =
-    selectedTemplateKey === "savory-lounge-nightclub" ||
-    selectedTemplateKey === "savory-lounge" ||
-    detectedTenantSlug === "savory-lounge" ||
-    (["nightclub", "restaurant", "lounge"].includes(businessType) &&
-      selectedTemplateKey === "signature");
-  const isLmsTemplate =
-    selectedTemplateKey === "lms-academy" ||
-    selectedTemplateKey === "lms" ||
-    detectedTenantSlug === "lms-demo" ||
-    (selectedTemplateBusinessType === "lms" &&
-      (!selectedTemplateKey || selectedTemplateKey === "signature"));
-  const isB2BTemplate =
-    selectedTemplateKey === "b2b-marketplace" ||
-    selectedTemplateKey === "b2b" ||
-    detectedTenantSlug === "global-b2b" ||
-    (selectedTemplateBusinessType === "b2b" &&
-      (!selectedTemplateKey || selectedTemplateKey === "signature"));
+
+  if (isLoadingTenantLanding) {
+    const name = brandSettings?.app_title || detectedTenantSlug;
+    if (isLmsTemplate) return <LmsPreloader brandName={name} />;
+    if (isHospitalityTemplate) return <TenantTemplateLoadingShell />;
+    return <MarketplacePreloader brandName={name} />;
+  }
 
   const hasAssignedTemplate = Boolean(
     (tenantLandingPayload?.has_template && tenantLandingPayload?.landing_page_template) ||
-      isSavoryLounge ||
+      isHospitalityTemplate ||
       isLmsTemplate ||
       isB2BTemplate ||
       hasCustomCode ||
@@ -137,6 +186,7 @@ export function TenantLandingRouter({
         "savory-lounge-nightclub",
         "b2b-marketplace",
         "restaurant-modern",
+        "hotel-hospitality",
         "water-beverage",
         "technology-company",
         "lms",
@@ -176,15 +226,10 @@ export function TenantLandingRouter({
     );
   }
 
-  if (hasCustomCode) {
+  if (isB2BTemplate) {
     return (
-      <TenantBusinessLanding
+      <B2BLandingTemplate
         brandSettings={brandSettings}
-        businessLabel={
-          tenantLandingPayload?.business_type_meta?.label ||
-          tenantLandingPayload?.business_type ||
-          t("landing.common.general_business", "General Business")
-        }
         template={resolvedTemplate}
         tenantName={
           tenantLandingPayload?.tenant?.name ||
@@ -192,13 +237,11 @@ export function TenantLandingRouter({
           detectedTenantSlug ||
           t("landing.common.tenant_workspace", "Tenant Workspace")
         }
-        tenantData={tenantLandingPayload?.tenant_data || tenantLandingPayload?.tenant}
-        collections={tenantLandingPayload?.collections}
       />
     );
   }
 
-  if (isSavoryLounge) {
+  if (isHospitalityTemplate) {
     return (
       <RestaurantLandingTemplate
         brandSettings={brandSettings}

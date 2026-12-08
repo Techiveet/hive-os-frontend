@@ -9,6 +9,11 @@ export interface LogisticsOption {
 export interface LogisticsSelectorOption extends LogisticsOption {
   meta?: Record<string, unknown>;
 }
+export interface LogisticsEmployee {
+  id: number;
+  employee_number: string;
+  primary_name: string;
+}
 export interface LogisticsReferences {
   customers: LogisticsOption[];
   employees: LogisticsOption[];
@@ -150,30 +155,56 @@ export interface TrackingWorkspace {
 }
 export interface CustomsCase {
   id: number; case_number: string; forwarding_job_id: number; clearance_type: string; status: string;
-  customs_office: string | null; declaration_reference: string | null; e_sad_reference: string | null;
+  customs_office: string | null; country_code?: string | null; declaration_reference: string | null; e_sad_reference: string | null;
   e_manifest_reference: string | null; t1_reference: string | null; release_reference: string | null;
   released_at: string | null; notes: string | null; job?: { id: number; job_number: string; status: string };
-  items?: Array<Record<string, unknown>>; assessments?: Array<Record<string, unknown>>;
+  broker_supplier_id?: number | null;
+  importer_name_snapshot?: string | null; exporter_name_snapshot?: string | null; declarant_name_snapshot?: string | null;
+  customs_value?: string | null; currency?: string | null;
+  goods_value?: string | null; freight_value?: string | null; insurance_value?: string | null; other_value?: string | null;
+  clearance_deadline_at?: string | null; free_storage_until_at?: string | null; is_overdue?: boolean;
+  broker_fee?: string | null; broker_fee_currency?: string | null;
+  power_of_attorney_reference?: string | null; power_of_attorney_expires_on?: string | null;
+  payment_reference?: string | null; paid_at?: string | null; rejection_reason?: string | null; resubmission_count?: number;
+  assessment_reference?: string | null; inspection_status?: string | null;
+  items?: Array<Record<string, unknown>>;
+  assessments?: Array<{ id: number; assessment_type: string; amount: string; currency: string; amount_kind: string; reference: string | null; assessed_at: string | null; notes: string | null }>;
+  inspections?: Array<{ id: number; inspected_at: string; inspection_type: string; outcome: string; findings: string | null; inspector_name: string | null; fine_amount: string | null; fine_currency: string | null; file_entry_id?: number | null }>;
+  tasks?: Array<{ id: number; title: string; assignee_label: string | null; due_at: string | null; status: "open" | "done" | "cancelled"; notes: string | null; completed_at: string | null }>;
   holds?: Array<{ id: number; hold_type: string; reason: string; resolved_at: string | null }>;
-  checklist?: Array<{ id: number; label_snapshot: string; is_required: boolean; is_complete: boolean; notes?: string | null }>;
+  checklist?: Array<{ id: number; label_snapshot: string; is_required: boolean; is_complete: boolean; notes?: string | null; freight_document_id?: number | null; freight_document?: { id: number; document_number?: string | null; status: string } | null }>;
   events?: Array<{ id: number; event_type: string; occurred_at: string; reference?: string | null; notes?: string | null }>;
 }
-export interface DocumentType { id: number; code: string; name: string; category: string; mode_code: string | null; }
+export interface DocumentType { id: number; code: string; name: string; category: string; mode_code: string | null; is_active?: boolean; is_system?: boolean; }
 export interface FreightDocument {
   id: number; document_record_number: string; document_number: string | null; forwarding_job_id: number | null;
   document_type_id: number; status: string; source: string; original_copy: string; current_version: number;
   issued_on: string | null; expires_on: string | null; type?: DocumentType; job?: { id: number; job_number: string; status: string };
+  transport_leg_id?: number | null; booking_id?: number | null; customs_case_id?: number | null; consolidation_id?: number | null; equipment_id?: number | null;
+  issuer_name_snapshot?: string | null; notes?: string | null; visibility?: "internal" | "customer_visible";
+  structured_data?: { gross_weight?: string | number | null; packages?: number | null; total_value?: string | number | null; currency?: string | null } | null;
+  originals_issued?: number | null; release_type?: "original" | "telex" | "seaway" | "electronic" | null; original_holder_name?: string | null;
+  released_at?: string | null; release_notes?: string | null; is_expired?: boolean;
+  shares?: Array<{ id: number; version: number; recipient_email: string; recipient_name: string | null; subject: string; status: "sent" | "failed" | "pending"; error: string | null; sent_at: string | null }>;
   versions?: Array<{ id: number; version: number; original_filename: string | null; mime_type: string | null; size_bytes: number | null; sha256: string | null; change_reason?: string | null; created_at: string }>;
 }
 export interface WarehouseHandoff {
   id: number; handoff_number: string; forwarding_job_id: number; warehouse_id: number; warehouse_location_id: number | null;
-  direction: string; purpose: string; inventory_treatment: string; status: string; scheduled_at: string | null;
-  completed_at: string | null; warehouse_reference: string | null; job?: { id: number; job_number: string; status: string };
-  lines?: Array<{ id: number; expected_quantity: string; actual_quantity: string | null; uom: string; condition: string | null; stock_movement_id: number | null }>;
-  discrepancies?: Array<{ id: number; discrepancy_type: string; description: string; status: string }>;
+  transport_leg_id?: number | null; direction: string; purpose: string; inventory_treatment: string; status: string; scheduled_at: string | null;
+  completed_at: string | null; warehouse_reference: string | null; notes?: string | null; job?: { id: number; job_number: string; status: string };
+  appointment_at?: string | null; dock_door?: string | null; gate_in_at?: string | null; gate_out_at?: string | null; dwell_minutes?: number | null;
+  vehicle_reference?: string | null; driver_name?: string | null; signed_by_name?: string | null; signed_at?: string | null; receipt_document_id?: number | null;
+  requested_at?: string | null; started_at?: string | null; blocked_reason?: string | null; cancel_reason?: string | null;
+  reversed_at?: string | null; reversal_reason?: string | null;
+  free_storage_days?: number | null; storage_daily_rate?: string | null; storage_rate_currency?: string | null;
+  storage?: { days: number; free_days: number; chargeable_days: number; released: boolean; daily_rate: string | null; currency: string | null; amount: string | null } | null;
+  lines?: Array<{ id: number; expected_quantity: string; actual_quantity: string | null; uom: string; condition: string | null; condition_notes?: string | null; stock_movement_id: number | null; cargo_id?: number | null; good_id?: number | null; batch_number?: string | null; cargo?: { id: number; description: string } | null;
+    actual_weight_kg?: string | null; actual_cbm?: string | null; pallets?: number | null; dimensions?: string | null; photo_file_entry_id?: number | null }>;
+  discrepancies?: Array<{ id: number; discrepancy_type: string; description: string; status: string; severity?: string; resolution?: string | null; resolution_type?: string | null; claim_reference?: string | null; expected_quantity?: string | null; actual_quantity?: string | null }>;
 }
 export interface RateLine {
   id: number;
+  sell_pricing?: "fixed" | "margin";
   charge_code_id: number;
   description: string;
   basis: string;
@@ -182,6 +213,15 @@ export interface RateLine {
   sell_rate: string;
   minimum_buy_amount?: string;
   minimum_sell_amount?: string;
+  maximum_buy_amount?: string;
+  maximum_sell_amount?: string;
+  percentage_base?: string;
+  is_optional?: boolean;
+  calculation_order?: number;
+  valid_from?: string | null;
+  valid_until?: string | null;
+  min_quantity?: string | null;
+  max_quantity?: string | null;
   charge_code?: LogisticsOption;
 }
 export interface RateSheetVersion {
@@ -209,6 +249,9 @@ export interface RateSheet {
   current_version: number;
   is_customer_specific: boolean;
   notes: string | null;
+  /** Highest draft version waiting for approval behind a live version (null when none). */
+  pending_version?: number | null;
+  equipment_type_id?: number | null;
   supplier?: LogisticsOption;
   customer?: LogisticsOption;
   transport_mode?: LogisticsOption;
@@ -218,6 +261,10 @@ export interface RateSheet {
 }
 export interface QuotationLine {
   id: number;
+  stage?: string | null;
+  source_currency?: string | null;
+  fx_rate?: string | null;
+  fx_rate_date?: string | null;
   charge_code: string;
   description: string;
   currency: string;
@@ -228,6 +275,10 @@ export interface QuotationLine {
   buy_unit_rate?: string;
   buy_amount?: string;
   is_overridden: boolean;
+  charge_code_id?: number;
+  override_reason?: string | null;
+  /** Surcharge or discount added on top of the calculated rate. */
+  is_adjustment?: boolean;
 }
 export interface QuotationLeg {
   id: number;
@@ -244,6 +295,7 @@ export interface QuotationLeg {
 }
 export interface QuotationOption {
   id: number;
+  equipment_type_id?: number | null;
   option_code: string;
   label: string;
   provider?: LogisticsOption;
@@ -262,17 +314,29 @@ export interface QuotationOption {
 }
 export interface QuotationRevision {
   id: number;
+  inclusions?: string | null;
+  exclusions?: string | null;
+  free_time_terms?: string | null;
   revision: number;
   status: string;
   origin_node_id: number;
   destination_node_id: number;
   requested_transport_mode_id: number | null;
   incoterm_id: number | null;
+  requested_transport_mode?: LogisticsOption | null;
+  incoterm?: LogisticsOption | null;
+  salesperson?: LogisticsEmployee | null;
+  operations_owner?: LogisticsEmployee | null;
   service_type: string | null;
   cargo_summary: string | null;
   requested_departure_at: string | null;
   valid_until: string;
   currency: string;
+  estimated_transit_minutes?: number | null;
+  salesperson_employee_id?: number | null;
+  operations_owner_employee_id?: number | null;
+  terms?: string | null;
+  notes?: string | null;
   total_sell: string;
   total_buy?: string;
   profit_amount?: string;
@@ -297,6 +361,8 @@ export interface FreightQuotation {
   current_revision: number;
   customer?: LogisticsOption;
   revision: QuotationRevision | null;
+  /** Booking and job created from the accepted revision (null until converted). */
+  conversion?: { booking_id: number; booking_number: string; job_id: number | null; job_number: string | null } | null;
   revision_history?: Array<{
     id: number;
     revision: number;
@@ -332,8 +398,8 @@ export interface Booking {
   id: number;
   booking_number: string;
   status: string;
-  quotation_revision_id: number;
-  quotation_option_id: number;
+  quotation_revision_id: number | null;
+  quotation_option_id: number | null;
   forwarding_job_id: number | null;
   sales_customer_id: number;
   provider_supplier_id: number | null;
@@ -348,6 +414,15 @@ export interface Booking {
   carrier_booking_reference: string | null;
   cargo_summary: string | null;
   notes: string | null;
+  lock_version: number;
+  current_amendment?: number;
+  documentation_cutoff_at?: string | null;
+  cargo_cutoff_at?: string | null;
+  equipment_request?: Array<{ equipment_type_id: number; quantity: number }> | null;
+  status_reason?: string | null;
+  cancellation_fee_amount?: string | null;
+  cancellation_fee_currency?: string | null;
+  legs?: Array<{ id: number; sequence: number; status: string; origin_node?: LogisticsOption; destination_node?: LogisticsOption; transport_mode?: LogisticsOption }>;
   customer?: LogisticsOption;
   provider?: LogisticsOption;
   transport_mode?: LogisticsOption;
@@ -402,6 +477,7 @@ export interface TransportLeg {
 export interface EquipmentAssignment {
   id: number;
   equipment_id: number;
+  equipment?: { id: number; identification_number: string } | null;
   forwarding_job_id: number;
   booking_id: number | null;
   consolidation_id: number | null;
@@ -420,11 +496,40 @@ export interface EquipmentAssignment {
     detention_exposure: string | null;
     total_exposure: string | null;
     currency: string | null;
+    separate_clocks?: boolean;
+    demurrage_overdue_days?: number;
+    detention_overdue_days?: number;
+    detention_free_days_remaining?: number | null;
+    detention_free_end_at?: string | null;
+    detention_is_expired?: boolean;
   };
   damage_flag: boolean;
   damage_severity: string | null;
   damage_notes: string | null;
   damage_file_entry_id: number | null;
+  free_time_rule_id?: number | null;
+  free_time_rule?: { id: number; name: string; free_days: number } | null;
+  free_days_snapshot?: number | null;
+  gate_out_at?: string | null;
+  detention_free_days?: number | null;
+  rate_tiers?: RateTier[] | null;
+  reefer?: {
+    setpoint_c: string | null;
+    min_c: string | null;
+    max_c: string | null;
+    power_required: boolean;
+    has_excursion: boolean;
+  };
+  temperature_readings?: {
+    id: number;
+    recorded_at: string;
+    temperature_c: string;
+    is_power_on: boolean;
+    is_excursion: boolean;
+    notes: string | null;
+  }[];
+  is_overweight?: boolean;
+  overweight_kg?: string | null;
   job?: { id: number; job_number: string; status: string };
   current_node?: LogisticsOption | null;
   legs?: Array<{
@@ -433,6 +538,7 @@ export interface EquipmentAssignment {
     transport_leg_id: number;
     leg: TransportLeg | null;
   }>;
+  allowed_event_types?: string[];
   events?: Array<{
     id: number;
     event_type: string;
@@ -467,11 +573,23 @@ export interface EquipmentFreeTimeRule {
   start_event: string;
   free_days: number;
   currency: string;
+  demurrage_daily_rate?: string | null;
+  detention_daily_rate?: string | null;
+  detention_free_days?: number | null;
+  tiers?: RateTier[];
+  is_active?: boolean;
   effective_date: string;
   expiry_date: string | null;
   supplier?: LogisticsOption | null;
   equipment_type?: LogisticsOption | null;
 }
+export interface RateTier {
+  charge_type: "demurrage" | "detention";
+  from_day: number;
+  to_day: number | null;
+  daily_rate: string;
+}
+
 export interface Equipment {
   id: number;
   identification_number: string;
@@ -480,6 +598,7 @@ export interface Equipment {
   owner_supplier_id: number | null;
   is_iso_standard: boolean;
   iso_validated_at: string | null;
+  ownership_type?: "carrier_owned" | "leased" | "shipper_owned" | "company_owned";
   is_active: boolean;
   notes: string | null;
   type?: LogisticsOption & {
@@ -506,6 +625,16 @@ export interface ConsolidationMember {
   allocation_percentage: string;
   allocation_value: string;
   status: string;
+  origin?: {
+    status: "expected" | "received" | "checked" | "stuffed";
+    received_at: string | null;
+    received_pieces: number | null;
+    received_weight_kg: string | null;
+    received_cbm: string | null;
+    notes: string | null;
+    has_discrepancy: boolean;
+    stuffed_at: string | null;
+  };
   job?: { id: number; job_number: string; status: string };
   customer?: LogisticsOption | null;
 }
@@ -537,6 +666,7 @@ export interface Consolidation {
   destination_node?: LogisticsOption;
   master_job?: { id: number; job_number: string; status: string } | null;
   members?: ConsolidationMember[];
+  utilization?: Record<"weight_kg" | "cbm" | "packages", { used: number; capacity: number | null; percent: number | null }>;
   equipment?: EquipmentAssignment[];
   members_count?: number;
   created_at?: string;
@@ -554,6 +684,8 @@ export interface ForwardingJob {
   destination_node_id: number;
   primary_transport_mode_id: number | null;
   service_category: string | null;
+  shipment_direction?: string | null;
+  load_type?: string | null;
   incoterm_id: number | null;
   external_reference: string | null;
   planned_departure_at: string | null;
@@ -681,4 +813,93 @@ export interface LogisticsFinancialReport {
   report: string; rows: Array<Record<string, string | number | null>>;
   meta: { current_page: number; per_page: number; total: number; last_page: number };
   filters: Record<string, unknown>;
+}
+
+export interface MarginRule {
+  id: number;
+  name: string;
+  sales_customer_id: number | null;
+  origin_node_id: number | null;
+  destination_node_id: number | null;
+  transport_mode_id: number | null;
+  charge_code_id: number | null;
+  service_type: string | null;
+  markup_percentage: string;
+  valid_from: string | null;
+  valid_until: string | null;
+  is_active: boolean;
+  notes: string | null;
+}
+
+export interface QuotationShare {
+  id: number;
+  status: string;
+  delivery: "link" | "email";
+  recipient_name: string | null;
+  recipient_email: string | null;
+  email_status: string | null;
+  email_error: string | null;
+  expires_at: string | null;
+  sent_at: string | null;
+  first_viewed_at: string | null;
+  last_viewed_at: string | null;
+  view_count: number;
+  responded_at: string | null;
+  response: "accepted" | "rejected" | null;
+  response_name: string | null;
+  response_email: string | null;
+  response_ip: string | null;
+  response_option_id: number | null;
+  response_note: string | null;
+  created_at: string | null;
+}
+
+export interface PublicQuotation {
+  status: string;
+  quotation_status: string;
+  can_respond: boolean;
+  response: { type: "accepted" | "rejected"; at: string; name: string | null } | null;
+  quotation_number: string;
+  revision: number;
+  customer: string | null;
+  valid_until: string | null;
+  currency: string;
+  origin: string | null;
+  destination: string | null;
+  incoterm: { code: string; name: string } | null;
+  service_type: string | null;
+  cargo: Array<{
+    description: string | null;
+    quantity: string | null;
+    package_type: string | null;
+    gross_weight: string | null;
+    volume_cbm: string | null;
+    hs_code: string | null;
+    is_hazardous: boolean;
+    is_temperature_controlled: boolean;
+  }>;
+  parties: Array<{ role: string; legal_name: string }>;
+  options: Array<{
+    id: number;
+    option_code: string;
+    label: string;
+    provider: string | null;
+    mode: string | null;
+    estimated_transit_minutes: number | null;
+    estimated_departure_at: string | null;
+    estimated_arrival_at: string | null;
+    total_sell: string;
+    legs: Array<{ sequence: number; origin: string | null; destination: string | null; mode: string | null }>;
+    lines: Array<{
+      stage: string | null;
+      description: string;
+      quantity: string;
+      sell_unit_rate: string;
+      sell_amount: string;
+    }>;
+  }>;
+  terms: string | null;
+  inclusions: string | null;
+  exclusions: string | null;
+  free_time_terms: string | null;
 }

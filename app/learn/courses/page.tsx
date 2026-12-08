@@ -18,23 +18,32 @@ import {
 } from "@/modules/Lms/components/lms-dashboard-shell";
 import { useLmsRole } from "@/modules/Lms/hooks/use-lms-role";
 
-type Tab = "all" | "in_progress" | "finished";
+type LearnerTab = "all" | "in_progress" | "finished";
+type StaffTab = "all" | "draft" | "published" | "archived";
 
-const TABS: { key: Tab; label: string }[] = [
+const LEARNER_TABS: { key: LearnerTab; label: string }[] = [
   { key: "all", label: "All Courses" },
   { key: "in_progress", label: "In progress" },
   { key: "finished", label: "Finished" },
 ];
 
+/** A teacher's own courses, by the state of the course — not a learner's study. */
+const STAFF_TABS: { key: StaffTab; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "draft", label: "Drafts" },
+  { key: "published", label: "Published" },
+  { key: "archived", label: "Archived" },
+];
+
 /** The template's tab strip: purple underline on the active button. */
-function Tabs({ value, onChange }: { value: Tab; onChange: (tab: Tab) => void }) {
+function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { key: T; label: string }[]; value: T; onChange: (tab: T) => void }) {
   return (
     <div
       className="flex items-center gap-8 px-7 pt-5"
       style={{ borderBottom: `1px solid ${LMS_TOKENS.border}` }}
       role="tablist"
     >
-      {TABS.map((tab) => {
+      {tabs.map((tab) => {
         const active = tab.key === value;
         return (
           <button
@@ -67,6 +76,7 @@ function CourseTile({
   lessons,
   minutes,
   percent,
+  progressLabel = "Progress",
   href,
   footer,
 }: {
@@ -75,6 +85,7 @@ function CourseTile({
   lessons?: number;
   minutes?: number;
   percent?: number;
+  progressLabel?: string;
   href: string;
   footer?: React.ReactNode;
 }) {
@@ -110,7 +121,7 @@ function CourseTile({
       {typeof percent === "number" ? (
         <div className="mt-5">
           <div className="flex items-center justify-between text-[14px]">
-            <span style={{ color: LMS_TOKENS.muted }}>Progress</span>
+            <span style={{ color: LMS_TOKENS.muted }}>{progressLabel}</span>
             <span style={{ color: LMS_TOKENS.navy }}>{Math.round(percent)}%</span>
           </div>
           <LmsProgressBar percent={percent} className="mt-2.5" />
@@ -125,9 +136,10 @@ function CourseTile({
 export default function LearnCoursesPage() {
   const { brandSettings, brandName } = useLmsPublicBrand();
   const lms = useLmsCopy();
-  const { role, isStaff } = useLmsRole();
+  const { role, isStaff, canAuthor } = useLmsRole();
 
-  const [tab, setTab] = React.useState<Tab>("all");
+  const [learnerTab, setLearnerTab] = React.useState<LearnerTab>("all");
+  const [staffTab, setStaffTab] = React.useState<StaffTab>("all");
   const [search, setSearch] = React.useState("");
 
   const myLearning = useQuery({
@@ -137,8 +149,8 @@ export default function LearnCoursesPage() {
   });
 
   const catalogue = useQuery({
-    queryKey: ["lms", "courses", "catalogue"],
-    queryFn: () => learningApi.getCourses({ per_page: 200 }),
+    queryKey: ["lms", "courses", "mine"],
+    queryFn: () => learningApi.getCourses({ per_page: 200, mine: true }),
     enabled: isStaff,
   });
 
@@ -146,21 +158,20 @@ export default function LearnCoursesPage() {
 
   const enrolments: LmsEnrollment[] = React.useMemo(() => {
     let rows = myLearning.data ?? [];
-    if (tab === "finished") rows = rows.filter((row) => row.status === "completed");
-    if (tab === "in_progress") rows = rows.filter((row) => row.status !== "completed");
+    if (learnerTab === "finished") rows = rows.filter((row) => row.status === "completed");
+    if (learnerTab === "in_progress") rows = rows.filter((row) => row.status !== "completed");
     if (term) {
       rows = rows.filter((row) => (row.course?.title ?? "").toLowerCase().includes(term));
     }
     return rows;
-  }, [myLearning.data, tab, term]);
+  }, [myLearning.data, learnerTab, term]);
 
   const courses: LmsCourse[] = React.useMemo(() => {
     let rows = catalogue.data?.data ?? [];
-    if (tab === "finished") rows = rows.filter((row) => row.status === "archived");
-    if (tab === "in_progress") rows = rows.filter((row) => row.status === "published");
+    if (staffTab !== "all") rows = rows.filter((row) => row.status === staffTab);
     if (term) rows = rows.filter((row) => row.title.toLowerCase().includes(term));
     return rows;
-  }, [catalogue.data, tab, term]);
+  }, [catalogue.data, staffTab, term]);
 
   const pending = isStaff ? catalogue.isPending : myLearning.isPending;
   const empty = isStaff ? courses.length === 0 : enrolments.length === 0;
@@ -170,10 +181,10 @@ export default function LearnCoursesPage() {
       role={role}
       brandSettings={brandSettings}
       brandName={brandName}
-      title={lms("page.courses.title", "My Courses")}
+      title={lms("page.courses.title", isStaff ? "Courses" : "My Courses")}
       subtitle={
         isStaff
-          ? lms("page.courses.subtitle_staff", "Every course in your catalogue.")
+          ? lms("page.courses.subtitle_staff", "Courses you created.")
           : lms(
               "page.courses.subtitle_learner",
               "The courses you are enrolled in, and how far through you are.",
@@ -181,11 +192,15 @@ export default function LearnCoursesPage() {
       }
       breadcrumbs={[
         { label: lms("common.dashboard", "Dashboard"), href: "/learn" },
-        { label: lms("page.courses.title", "My Courses") },
+        { label: lms("page.courses.title", isStaff ? "Courses" : "My Courses") },
       ]}
     >
       <LmsPanel bodyClassName="px-0 py-0">
-        <Tabs value={tab} onChange={setTab} />
+        {isStaff ? (
+          <Tabs tabs={STAFF_TABS} value={staffTab} onChange={setStaffTab} />
+        ) : (
+          <Tabs tabs={LEARNER_TABS} value={learnerTab} onChange={setLearnerTab} />
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-4 px-7 py-6">
           <div className="relative w-full max-w-sm">
@@ -215,7 +230,7 @@ export default function LearnCoursesPage() {
                   ? `Nothing matches “${search.trim()}”.`
                   : isStaff
                     ? "No courses in the catalogue yet."
-                    : "You are not enrolled in any course yet."}
+                    : "You are not enrolled in any course yet. Open a course in the catalogue and enroll with this account."}
               </p>
               {!isStaff && !term ? (
                 <Link

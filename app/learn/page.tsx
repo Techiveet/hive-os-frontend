@@ -42,6 +42,8 @@ export default function LearnDashboardPage() {
   const myLearning = useQuery({
     queryKey: ["lms", "my-learning"],
     queryFn: learningApi.getMyLearning,
+    // Staff are not learners: they have no "my learning" to load.
+    enabled: !isStaff,
   });
 
   const enrolments: LmsEnrollment[] = myLearning.data ?? [];
@@ -132,6 +134,7 @@ export default function LearnDashboardPage() {
       </div>
 
       <div className="mt-7 grid gap-7 xl:grid-cols-3">
+        {!isStaff ? (
         <LmsPanel
           title="Continue learning"
           className="xl:col-span-2"
@@ -174,8 +177,12 @@ export default function LearnDashboardPage() {
             </ul>
           )}
         </LmsPanel>
+        ) : null}
 
-        <LmsPanel title={isStaff ? "Recent courses" : "Due soon"}>
+        <LmsPanel
+          title={isStaff ? "Recent courses" : "Due soon"}
+          className={isStaff ? "xl:col-span-3" : undefined}
+        >
           {isStaff ? (
             summary.isPending ? (
               <p className="text-[15px]" style={{ color: LMS_TOKENS.muted }}>

@@ -18,6 +18,8 @@
     "test:security:redirect": "tsx tests/security/safe-redirect.test.ts",
     "test:security:plain-text": "tsx tests/security/plain-text-guard.test.ts",
     "test:security": "npm run test:security:redirect && npm run test:security:plain-text",
+    "test:e2e:b2b": "playwright test tests/e2e/b2b-marketplace",
+    "test:e2e:b2b:headed": "playwright test tests/e2e/b2b-marketplace --headed",
     "test:e2e:waiter-pos": "playwright test tests/e2e/waiter-pos",
     "test:e2e:waiter-pos:headed": "playwright test tests/e2e/waiter-pos --headed"
   },

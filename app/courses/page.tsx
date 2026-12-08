@@ -12,6 +12,7 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { getAccessToken } from "@/lib/runtime-context";
 import {
   publicLearningApi,
   type LmsCourseLevel,
@@ -89,6 +90,8 @@ function CheckboxRow({
 
 export default function CoursesPage() {
   const { brandSettings, brandName } = useLmsPublicBrand();
+  const [signedIn, setSignedIn] = React.useState(false);
+  React.useEffect(() => setSignedIn(Boolean(getAccessToken())), []);
 
   const [searchInput, setSearchInput] = React.useState("");
   const [search, setSearch] = React.useState("");
@@ -364,7 +367,7 @@ export default function CoursesPage() {
                   >
                     Clear filters
                   </Button>
-                ) : (
+                ) : signedIn ? null : (
                   <Button
                     asChild
                     className="mt-6 h-11 rounded-lg px-6 font-medium text-white"

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Container, Plus, Search } from "lucide-react";
+import { Container, Plus, Search, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,6 +35,9 @@ import {
 } from "@/components/ui/table";
 import { usePermissions } from "@/hooks/use-permissions";
 import { logisticsApi } from "@/modules/logistics/api";
+import { LogisticsFreeTimeRules } from "@/modules/logistics/LogisticsFreeTimeRules";
+import { LogisticsPagination } from "@/modules/logistics/LogisticsPagination";
+import { RecordPicker } from "@/modules/logistics/RecordPicker";
 import type { Equipment, LogisticsReferences } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
 
@@ -52,14 +55,21 @@ export default function LogisticsEquipmentPage() {
   ]);
   const [search, setSearch] = React.useState("");
   const [status, setStatus] = React.useState("");
+  const [availability, setAvailability] = React.useState("");
+  const [page, setPage] = React.useState(1);
   const [notice, setNotice] = React.useState("");
   const [error, setError] = React.useState("");
   const [allowNonStandard, setAllowNonStandard] = React.useState(false);
   const query = useQuery({
-    queryKey: ["logistics", "equipment", search, status],
+    queryKey: ["logistics", "equipment", search, status, availability, page],
     queryFn: () =>
       logisticsApi
-        .equipment({ search: search || undefined, status: status || undefined })
+        .equipment({
+          search: search || undefined,
+          status: status || undefined,
+          availability: availability || undefined,
+          page,
+        })
         .then((response) => response.data),
   });
   const refs = useQuery({
@@ -84,6 +94,8 @@ export default function LogisticsEquipmentPage() {
       ),
   });
   const equipment = (query.data?.data ?? []) as Equipment[];
+  const meta = query.data?.meta as { current_page?: number; last_page?: number; total?: number } | undefined;
+  const canManageRules = hasAnyPermission(["override_logistics_free_time", "manage_logistics"]);
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -93,6 +105,7 @@ export default function LogisticsEquipmentPage() {
       owner_supplier_id: data.get("owner_supplier_id")
         ? Number(data.get("owner_supplier_id"))
         : null,
+      ownership_type: data.get("ownership_type") || "carrier_owned",
       notes: data.get("notes") || null,
       allow_non_standard: allowNonStandard,
       validation_override_reason: allowNonStandard
@@ -166,17 +179,25 @@ export default function LogisticsEquipmentPage() {
               </NativeSelect>
             </Field>
             <Field>
+              <FieldLabel htmlFor="equipment-ownership">
+                {t("logistics.equipment.ownership")}
+              </FieldLabel>
+              <NativeSelect id="equipment-ownership" name="ownership_type" defaultValue="carrier_owned">
+                {["carrier_owned", "leased", "shipper_owned", "company_owned"].map((value) => (
+                  <option key={value} value={value}>{t(`logistics.ownership.${value}`)}</option>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field>
               <FieldLabel htmlFor="equipment-owner">
                 {t("logistics.fields.owner")}
               </FieldLabel>
-              <NativeSelect id="equipment-owner" name="owner_supplier_id">
-                <option value="">{t("logistics.optional.none")}</option>
-                {refs.data?.suppliers.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </NativeSelect>
+              <RecordPicker
+                id="equipment-owner"
+                name="owner_supplier_id"
+                type="suppliers"
+                emptyLabel={t("logistics.optional.none")}
+              />
             </Field>
             <Field>
               <FieldLabel htmlFor="equipment-notes">
@@ -237,7 +258,7 @@ export default function LogisticsEquipmentPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <FieldGroup className="grid md:grid-cols-[minmax(16rem,1fr)_14rem]">
+          <FieldGroup className="grid md:grid-cols-[minmax(16rem,1fr)_14rem_14rem]">
             <Field>
               <FieldLabel htmlFor="equipment-search">
                 {t("logistics.fields.search")}
@@ -251,7 +272,10 @@ export default function LogisticsEquipmentPage() {
                   id="equipment-search"
                   className="pl-10"
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setPage(1);
+                  }}
                 />
               </div>
             </Field>
@@ -262,7 +286,10 @@ export default function LogisticsEquipmentPage() {
               <NativeSelect
                 id="equipment-status"
                 value={status}
-                onChange={(event) => setStatus(event.target.value)}
+                onChange={(event) => {
+                  setStatus(event.target.value);
+                  setPage(1);
+                }}
               >
                 <option value="">{t("logistics.status.all")}</option>
                 {[
@@ -288,6 +315,23 @@ export default function LogisticsEquipmentPage() {
                     {t(`logistics.status.${value}`)}
                   </option>
                 ))}
+              </NativeSelect>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="equipment-availability">
+                {t("logistics.equipment.availability")}
+              </FieldLabel>
+              <NativeSelect
+                id="equipment-availability"
+                value={availability}
+                onChange={(event) => {
+                  setAvailability(event.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">{t("logistics.status.all")}</option>
+                <option value="free">{t("logistics.equipment.free")}</option>
+                <option value="in_use">{t("logistics.equipment.in_use")}</option>
               </NativeSelect>
             </Field>
           </FieldGroup>
@@ -396,10 +440,16 @@ export default function LogisticsEquipmentPage() {
                                 : "secondary"
                             }
                           >
-                            {t(
-                              `logistics.status.${assignment?.status ?? "available"}`,
-                            )}
+                            {assignment
+                              ? t(`logistics.status.${assignment.status}`)
+                              : t("logistics.equipment.free")}
                           </Badge>
+                          {assignment?.is_overweight ? (
+                            <Badge className="ml-2" variant="destructive">
+                              <TriangleAlert aria-hidden="true" />
+                              {t("logistics.equipment.overweight")}
+                            </Badge>
+                          ) : null}
                         </TableCell>
                       </TableRow>
                     );
@@ -408,8 +458,26 @@ export default function LogisticsEquipmentPage() {
               </Table>
             </div>
           )}
+          <LogisticsPagination
+            meta={meta}
+            page={page}
+            onPage={setPage}
+            busy={query.isFetching}
+            label={t("logistics.equipment.pagination")}
+          />
         </CardContent>
       </Card>
+      {canManageRules ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("logistics.free_time_rules.title")}</CardTitle>
+            <CardDescription>{t("logistics.free_time_rules.description")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <LogisticsFreeTimeRules equipmentTypes={refs.data?.equipment_types ?? []} />
+          </CardContent>
+        </Card>
+      ) : null}
     </main>
   );
 }

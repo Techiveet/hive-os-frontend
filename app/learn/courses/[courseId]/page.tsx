@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Award,
   Bookmark as BookmarkIcon,
   Check,
   ChevronLeft,
@@ -64,7 +65,7 @@ function CoursePlayerContent() {
   const queryClient = useQueryClient();
 
   const { brandSettings, brandName } = useLmsPublicBrand();
-  const { role } = useLmsRole();
+  const { role, isStaff } = useLmsRole();
 
   const course = useQuery({
     queryKey: ["lms", "course", courseId],
@@ -78,8 +79,24 @@ function CoursePlayerContent() {
   });
 
   const enrolment: LmsEnrollment | undefined = (myLearning.data ?? []).find(
-    (row) => row.course_id === courseId,
+    (row) => row.course_id === courseId && row.status !== "cancelled",
   );
+  // Lesson files, video, and article bodies belong to enrolled learners and course staff.
+  const canReadResources = Boolean(enrolment) || isStaff;
+
+  const enroll = useMutation({
+    mutationFn: () => learningApi.enrollInCourse(courseId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["lms", "my-learning"] });
+      await queryClient.invalidateQueries({ queryKey: ["lms", "course", courseId] });
+      toast.success("You are enrolled. Lesson materials are now available.");
+    },
+    onError: (error: unknown) =>
+      toast.error(
+        (error as { response?: { data?: { message?: string } } })?.response?.data?.message ??
+          "Could not enroll in this course.",
+      ),
+  });
 
   const lessons: LmsLesson[] = React.useMemo(
     () => [...(course.data?.lessons ?? [])].sort((a, b) => a.sort_order - b.sort_order),
@@ -128,6 +145,11 @@ function CoursePlayerContent() {
 
   const goTo = (lessonId: string) =>
     router.replace(`/learn/courses/${courseId}?lesson=${lessonId}`, { scroll: false });
+
+  const activeLessonButtonRef = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    activeLessonButtonRef.current?.scrollIntoView({ block: "nearest" });
+  }, [activeLesson?.id]);
 
   const bookmarks = useQuery({
     queryKey: ["lms", "bookmarks"],
@@ -189,7 +211,8 @@ function CoursePlayerContent() {
   };
 
   const title = course.data?.title ?? "Course";
-  const activeSrc = activeLesson?.resource_url ? getStreamUrl(activeLesson.resource_url) : null;
+  const activeSrc =
+    canReadResources && activeLesson?.resource_url ? getStreamUrl(activeLesson.resource_url) : null;
   const activeStatus = activeLesson ? progressByLesson.get(activeLesson.id)?.status : undefined;
 
   return (
@@ -205,7 +228,7 @@ function CoursePlayerContent() {
       }
       breadcrumbs={[
         { label: "Dashboard", href: "/learn" },
-        { label: "My Courses", href: "/learn/courses" },
+        { label: "Courses", href: "/learn/courses" },
         { label: title },
       ]}
     >
@@ -221,9 +244,9 @@ function CoursePlayerContent() {
           </Button>
         </LmsPanel>
       ) : (
-        <div className="grid gap-7 xl:grid-cols-3">
+        <div className="grid w-full min-w-0 gap-7 xl:grid-cols-3">
           {/* ------------------------------ lesson body ----------------------------- */}
-          <div className="flex flex-col gap-7 xl:col-span-2">
+          <div className="flex min-w-0 flex-col gap-7 xl:col-span-2">
             <section className={cn(LMS_CARD, "overflow-hidden")}>
               {activeLesson?.content_type === "video" && activeSrc ? (
                 <VideoPlayer
@@ -259,6 +282,45 @@ function CoursePlayerContent() {
                 </div>
               )}
 
+              {activeLesson ? (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-7"
+                  style={{ borderBottom: `1px solid ${LMS_TOKENS.border}` }}
+                >
+                  <Button
+                    variant="outline"
+                    disabled={!previous}
+                    onClick={() => previous && goTo(previous.id)}
+                  >
+                    <ChevronLeft className="size-4" />
+                    Previous
+                  </Button>
+
+                  {enrolment && activeStatus !== "completed" ? (
+                    <Button
+                      disabled={markProgress.isPending}
+                      onClick={completeAndAdvance}
+                      style={{ backgroundColor: LMS_TOKENS.purple }}
+                    >
+                      {markProgress.isPending ? "Saving…" : "Mark complete"}
+                    </Button>
+                  ) : activeStatus === "completed" ? (
+                    <span
+                      className="inline-flex items-center gap-1.5 text-[15px] font-medium"
+                      style={{ color: LMS_TOKENS.greenDark }}
+                    >
+                      <Check className="size-4" />
+                      Completed
+                    </span>
+                  ) : null}
+
+                  <Button variant="outline" disabled={!next} onClick={() => next && goTo(next.id)}>
+                    Next
+                    <ChevronRight className="size-4" />
+                  </Button>
+                </div>
+              ) : null}
+
               <div className="px-7 py-8 sm:px-10">
                 <h2 className="text-[24px] font-bold leading-snug" style={{ color: LMS_TOKENS.navy }}>
                   {activeLesson?.title ?? "No lesson selected"}
@@ -292,7 +354,7 @@ function CoursePlayerContent() {
                   ) : null}
                 </div>
 
-                {activeLesson?.content ? (
+                {canReadResources && activeLesson?.content ? (
                   <>
                     <h3 className="mt-8 text-[18px] font-medium" style={{ color: LMS_TOKENS.navy }}>
                       Description
@@ -303,7 +365,7 @@ function CoursePlayerContent() {
                   </>
                 ) : null}
 
-                {activeLesson?.resource_url && activeLesson.content_type !== "video" ? (
+                {canReadResources && activeLesson?.resource_url && activeLesson.content_type !== "video" ? (
                   <a
                     href={activeLesson.resource_url}
                     target="_blank"
@@ -316,31 +378,50 @@ function CoursePlayerContent() {
                   </a>
                 ) : null}
 
-                <div className="mt-9 flex flex-wrap items-center justify-between gap-4">
-                  <Button
-                    variant="outline"
-                    disabled={!previous}
-                    onClick={() => previous && goTo(previous.id)}
-                  >
-                    <ChevronLeft className="size-4" />
-                    Previous
-                  </Button>
-
-                  {enrolment && activeLesson && activeStatus !== "completed" ? (
+                {!canReadResources && !isStaff ? (
+                  <div className="mt-8 rounded-2xl border px-5 py-5" style={{ borderColor: LMS_TOKENS.border }}>
+                    <p className="text-[15px]" style={{ color: LMS_TOKENS.muted }}>
+                      Lesson videos and files stay locked until you enroll. You can join this course with the account you already have.
+                    </p>
                     <Button
-                      disabled={markProgress.isPending}
-                      onClick={completeAndAdvance}
+                      type="button"
+                      className="mt-4"
+                      disabled={enroll.isPending}
+                      onClick={() => enroll.mutate()}
                       style={{ backgroundColor: LMS_TOKENS.purple }}
                     >
-                      {markProgress.isPending ? "Saving…" : "Mark complete"}
+                      {enroll.isPending ? "Enrolling…" : "Enroll in this course"}
                     </Button>
-                  ) : null}
+                  </div>
+                ) : null}
 
-                  <Button variant="outline" disabled={!next} onClick={() => next && goTo(next.id)}>
-                    Next
-                    <ChevronRight className="size-4" />
-                  </Button>
-                </div>
+                {canReadResources && activeLesson && (activeLesson.content || activeLesson.resource_url) ? (
+                  <div className="mt-9 flex flex-wrap items-center justify-between gap-4">
+                    <Button
+                      variant="outline"
+                      disabled={!previous}
+                      onClick={() => previous && goTo(previous.id)}
+                    >
+                      <ChevronLeft className="size-4" />
+                      Previous
+                    </Button>
+
+                    {enrolment && activeStatus !== "completed" ? (
+                      <Button
+                        disabled={markProgress.isPending}
+                        onClick={completeAndAdvance}
+                        style={{ backgroundColor: LMS_TOKENS.purple }}
+                      >
+                        {markProgress.isPending ? "Saving…" : "Mark complete"}
+                      </Button>
+                    ) : null}
+
+                    <Button variant="outline" disabled={!next} onClick={() => next && goTo(next.id)}>
+                      Next
+                      <ChevronRight className="size-4" />
+                    </Button>
+                  </div>
+                ) : null}
               </div>
             </section>
 
@@ -352,7 +433,7 @@ function CoursePlayerContent() {
           </div>
 
           {/* ---------------------------- course content ---------------------------- */}
-          <aside className="flex flex-col gap-7">
+          <aside className="flex min-w-0 flex-col gap-7 xl:sticky xl:top-24 xl:max-h-[calc(100dvh-7rem)] xl:self-start xl:overflow-y-auto">
             <LmsPanel title="Course Content" bodyClassName="px-0 py-0">
               <div className="px-7 py-6">
                 <div className="relative">
@@ -385,7 +466,10 @@ function CoursePlayerContent() {
                 ) : null}
               </div>
 
-              <ul style={{ backgroundColor: LMS_TOKENS.light3 }}>
+              <ul
+                className="max-h-[min(22rem,55dvh)] overflow-y-auto overscroll-contain xl:max-h-[calc(100dvh-18rem)]"
+                style={{ backgroundColor: LMS_TOKENS.light3 }}
+              >
                 {visibleLessons.length === 0 ? (
                   <li className="px-7 py-8 text-[15px]" style={{ color: LMS_TOKENS.muted }}>
                     {lessons.length === 0 ? "No lessons yet." : `Nothing matches “${search.trim()}”.`}
@@ -399,6 +483,7 @@ function CoursePlayerContent() {
                     return (
                       <li key={lesson.id}>
                         <button
+                          ref={active ? activeLessonButtonRef : undefined}
                           type="button"
                           onClick={() => goTo(lesson.id)}
                           aria-current={active ? "true" : undefined}
@@ -440,17 +525,89 @@ function CoursePlayerContent() {
               </ul>
             </LmsPanel>
 
-            {!enrolment ? (
+            {/* What is still needed: a course is finished by the lessons AND its required quizzes/assignments. */}
+            {enrolment?.requirements ? (
+              <LmsPanel title="To finish this course">
+                <ul className="space-y-3">
+                  <RequirementRow
+                    done={enrolment.requirements.lessons_done >= enrolment.requirements.lessons_total}
+                    label={`Finish the required lessons (${enrolment.requirements.lessons_done}/${enrolment.requirements.lessons_total})`}
+                  />
+                  {enrolment.requirements.quizzes.map((quiz) => (
+                    <RequirementRow
+                      key={quiz.id}
+                      done={quiz.passed}
+                      label={`Pass the quiz: ${quiz.title}`}
+                      detail={quiz.attempted ? (quiz.percent !== null ? `best result ${quiz.percent}%` : "awaiting marking") : "not attempted yet"}
+                      href="/learn/quizzes"
+                    />
+                  ))}
+                  {enrolment.requirements.assignments.map((assignment) => (
+                    <RequirementRow
+                      key={assignment.id}
+                      done={assignment.met}
+                      label={`Complete the assignment: ${assignment.title}`}
+                      detail={assignment.submitted ? (assignment.percent !== null ? `scored ${assignment.percent}%` : "awaiting marking") : "not submitted yet"}
+                      href="/learn/assignments"
+                    />
+                  ))}
+                </ul>
+                {enrolment.certificate ? (
+                  <Link
+                    href={`/learn/certificates/${enrolment.certificate.id}`}
+                    className="mt-5 inline-flex items-center gap-2 text-[15px] font-semibold hover:underline"
+                    style={{ color: LMS_TOKENS.navy }}
+                  >
+                    <Award className="size-4" aria-hidden="true" /> View your certificate
+                  </Link>
+                ) : null}
+              </LmsPanel>
+            ) : null}
+
+            {!enrolment && !isStaff ? (
               <LmsPanel>
                 <p className="text-[15px]" style={{ color: LMS_TOKENS.muted }}>
-                  You are not enrolled in this course, so your progress will not be recorded.
+                  You are not enrolled in this course yet. Enroll to open the lessons and record progress.
                 </p>
+                <Button
+                  type="button"
+                  className="mt-4"
+                  disabled={enroll.isPending}
+                  onClick={() => enroll.mutate()}
+                  style={{ backgroundColor: LMS_TOKENS.purple }}
+                >
+                  {enroll.isPending ? "Enrolling…" : "Enroll in this course"}
+                </Button>
               </LmsPanel>
             ) : null}
           </aside>
         </div>
       )}
     </LmsDashboardShell>
+  );
+}
+
+function RequirementRow({ done, label, detail, href }: { done: boolean; label: string; detail?: string; href?: string }) {
+  const text = (
+    <>
+      <span className="block text-[15px]" style={{ color: LMS_TOKENS.navy }}>{label}</span>
+      {detail ? <span className="block text-[13px]" style={{ color: LMS_TOKENS.muted }}>{detail}</span> : null}
+    </>
+  );
+
+  return (
+    <li className="flex items-start gap-3">
+      <span
+        className={cn("mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2")}
+        style={done ? { backgroundColor: LMS_TOKENS.green, borderColor: LMS_TOKENS.green } : { borderColor: "#CBD5E1" }}
+        aria-label={done ? "Done" : "Not done yet"}
+      >
+        {done ? <Check className="size-3" aria-hidden="true" style={{ color: LMS_TOKENS.navy }} /> : null}
+      </span>
+      <span className="min-w-0">
+        {href && !done ? <Link href={href} className="hover:underline">{text}</Link> : text}
+      </span>
+    </li>
   );
 }
 

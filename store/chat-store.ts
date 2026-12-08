@@ -129,7 +129,6 @@ interface ChatState {
     setMessages: (messages: ChatMessage[]) => void;
     appendMessage: (message: ChatMessage) => void;
     setComposeOpen: (isOpen: boolean, prefillData?: any) => void;
-    setVideoMeetingOpen: (isOpen: boolean) => void;
     setPendingVideoCallConversationId: (id: number | null) => void;
     setCounts: (counts: ChatCounts) => void;
     toggleCheckConversation: (id: number) => void;
@@ -148,6 +147,7 @@ interface ChatState {
     // New Premium Actions
     setActiveTab: (tab: 'recent' | 'groups' | 'contacts') => void;
     setInfoSidebarOpen: (isOpen: boolean) => void;
+    setVideoMeetingOpen: (isOpen: boolean) => void;
     setSearching: (isSearching: boolean) => void;
     setGlobalSearchResults: (results: { conversations: ChatConversation[]; messages: any[] }) => void;
     setSidebarCollapsed: (val: boolean) => void;
@@ -238,7 +238,6 @@ export const useChatStore = create<ChatState>()(
                 return { messages: [...state.messages, message] };
             }),
             setComposeOpen: (isOpen, prefillData = null) => set({ isComposeOpen: isOpen, composeData: prefillData }),
-            setVideoMeetingOpen: (isOpen) => set({ isVideoMeetingOpen: isOpen }),
             setPendingVideoCallConversationId: (id) => set({ pendingVideoCallConversationId: id }),
             setCounts: (counts) => set({ counts }),
             toggleCheckConversation: (id) => set((state) => ({
@@ -294,6 +293,7 @@ export const useChatStore = create<ChatState>()(
             // New Premium Action Implementations
             setActiveTab: (tab) => set({ activeTab: tab }),
             setInfoSidebarOpen: (isOpen) => set({ isInfoSidebarOpen: isOpen }),
+            setVideoMeetingOpen: (isOpen) => set({ isVideoMeetingOpen: isOpen }),
             setSearching: (isSearching) => set({ isSearching }),
             setGlobalSearchResults: (results) => set({ globalSearchResults: results }),
             setSidebarCollapsed: (val) => set({ isSidebarCollapsed: val }),
