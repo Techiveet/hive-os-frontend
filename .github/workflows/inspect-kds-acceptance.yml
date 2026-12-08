@@ -1,0 +1,38 @@
+name: Inspect kitchen display test diagnostics
+on:
+  push:
+    branches: [codex/inspect-kds-acceptance-dec9]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: waiter-pos-browser-artifacts
+          run-id: 48185208510
+          github-token: ${{ github.token }}
+          path: browser-diagnostics
+      - name: Summarize failed page state
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, zipfile
+          root = pathlib.Path("browser-diagnostics")
+          selected = [p for p in root.rglob("error-context.md") if "retry" not in str(p)]
+          for p in selected:
+            lines = p.read_text(errors="replace").splitlines()
+            print("Failure:", p.parent.name)
+            for line in lines:
+              if re.search(r"heading|Something went wrong|Access Denied|permission|Not Found|Sign in|system error|Application error", line, re.I):
+                print(line[:220])
+          for path in root.rglob("trace.zip"):
+            if "retry" in str(path): continue
+            with zipfile.ZipFile(path) as z:
+              for entry in z.namelist():
+                if not entry.endswith(".trace"): continue
+                for line in z.read(entry).decode(errors="replace").splitlines():
+                  m = re.search(r'"(message|text)":"((?:(?:TypeError|ReferenceError|React has detected|Rendered more|Uncaught|Access denied)[^"\\\\])[^"\\\\]{0,200})"', line, re.I)
+                  if m: print("Browser exception:", m.group(2))
+          PY
