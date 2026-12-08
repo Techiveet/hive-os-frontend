@@ -80,6 +80,8 @@ export const procurementApi = {
       `/procurement/purchase-orders/${id}/actions/${verb}`,
       payload,
     ),
+  receiptPdf: async (id: number) =>
+    (await api.get<Blob>(`/procurement/goods-receipts/${id}/pdf`, { responseType: "blob" })).data,
   receipts: (params: Params = {}) =>
     getPage<GoodsReceipt>("/procurement/goods-receipts", params),
   createReceipt: (payload: Payload) =>
