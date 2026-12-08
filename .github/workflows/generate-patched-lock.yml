@@ -1,0 +1,26 @@
+name: Generate patched dependency lockfile
+on:
+  push:
+    branches: [codex/generate-frontend-lock-dec9]
+permissions:
+  contents: write
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Resolve patched dependencies
+        run: |
+          npm pkg set 'overrides.cross-spawn=^7.1.1' 'overrides.dompurify=^3.5.0'
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ls --package-lock-only cross-spawn dompurify
+      - name: Save manifest and lockfile
+        run: |
+          git add package.json package-lock.json
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Resolve patched frontend dependencies"
+          git push origin HEAD:refs/heads/codex/generate-frontend-lock-dec9
+      - name: Check production dependency gate
+        run: npm audit --audit-level=high
