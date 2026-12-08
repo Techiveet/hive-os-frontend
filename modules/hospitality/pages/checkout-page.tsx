@@ -34,9 +34,34 @@ import type { ColumnDef } from "@tanstack/react-table";
 import api from "@/modules/shared/api/http";
 import { usePermissions } from "@/hooks/use-permissions";
 
+type CheckoutSplit = {
+  split_name: string;
+  amount: string;
+  tip_amount: string;
+  payment_method: string;
+  payment_reference?: string;
+};
+
+function parseMinorUnits(value: string | number): number | null {
+  const match = /^(\d+)(?:\.(\d{0,2})0*)?$/.exec(String(value).trim());
+  if (!match) return null;
+
+  const whole = Number(match[1]);
+  const fraction = Number((match[2] ?? "").padEnd(2, "0"));
+  const units = whole * 100 + fraction;
+  return Number.isSafeInteger(units) ? units : null;
+}
+
+function splitMinorUnits(total: number, count: number): number[] {
+  const share = Math.floor(total / count);
+  const remainder = total % count;
+  return Array.from({ length: count }, (_, index) => share + Number(index < remainder));
+}
+
 export default function CheckoutPage() {
   const queryClient = useQueryClient();
-  const { hasAnyPermission } = usePermissions();
+  const { hasAnyPermission, hasPermission } = usePermissions();
+  const canRecordExternalPayment = hasPermission("record_hospitality_external_payments");
   const canViewBilling = hasAnyPermission([
     "view_hospitality_billing",
     "manage_hospitality_billing",
@@ -118,9 +143,48 @@ export default function CheckoutPage() {
     },
   });
 
-  const [splits, setSplits] = useState<{split_name: string, amount: string, tip_amount: string, payment_method: string}[]>([
-    { split_name: "Guest 1", amount: "", tip_amount: "0", payment_method: "cash" }
+  const [splits, setSplits] = useState<CheckoutSplit[]>([
+    { split_name: "Guest 1", amount: "", tip_amount: "0", payment_method: "cash" },
   ]);
+  const orderId = selectedOrder?.id;
+  const {
+    data: paymentBalance,
+    isError: isPaymentBalanceError,
+    refetch: refetchPaymentBalance,
+  } = useQuery({
+    queryKey: ["hospitality", "payment-balance", orderId, splitRequestKey],
+    enabled: isSplitDialogOpen && canRecordPayment && orderId !== undefined,
+    queryFn: async () => {
+      const { data } = await api.get<{ outstanding_balance: string }>(
+        `/hospitality/service-orders/${orderId}/payment-balance`,
+      );
+      return data;
+    },
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+
+  const balanceMinor = paymentBalance ? parseMinorUnits(paymentBalance.outstanding_balance) : null;
+  const splitAmounts = splits.map(({ amount }) => parseMinorUnits(amount));
+  const hasValidSplits = splitAmounts.every((amount) => amount !== null && amount > 0)
+    && splits.every((split) =>
+      split.split_name.trim() !== ""
+      && (split.tip_amount === "" || parseMinorUnits(split.tip_amount) !== null)
+      && (split.payment_method === "cash" || (canRecordExternalPayment && !!split.payment_reference?.trim())),
+    );
+  const remainingMinor = balanceMinor === null
+    ? null
+    : balanceMinor - splitAmounts.reduce<number>((total, amount) => total + (amount ?? 0), 0);
+  const remainingAmount = remainingMinor === null ? null : remainingMinor / 100;
+  const canSubmitSplits = canRecordPayment && hasValidSplits && remainingMinor === 0;
+  const canAutoSplit = balanceMinor !== null && balanceMinor >= splits.length;
+
+  const refreshOrderLists = () => {
+    void queryClient.invalidateQueries({ queryKey: ["hospitality", "service-orders"] });
+    void queryClient.invalidateQueries({ queryKey: ["hospitality-service-orders"] });
+    void queryClient.invalidateQueries({ queryKey: ["waiter-pos-open-orders"] });
+  };
 
   const closeOrderMutation = useMutation({
     mutationFn: closeHospitalityOrder,
@@ -130,7 +194,7 @@ export default function CheckoutPage() {
         submittedMessage: "Order close submitted for approval",
         queryClient,
       });
-      queryClient.invalidateQueries({ queryKey: ["hospitality", "service-orders"] });
+      refreshOrderLists();
       setSelectedOrder(null);
     },
     onError: (error: any) => {
@@ -142,7 +206,7 @@ export default function CheckoutPage() {
     mutationFn: ({ orderId, payload }: { orderId: number; payload: Record<string, unknown> }) =>
       splitHospitalityBill(orderId, payload),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["hospitality", "service-orders"] });
+      refreshOrderLists();
       toast.success("Bill split recorded");
       setIsSplitDialogOpen(false);
       setSplits([{ split_name: "Guest 1", amount: "", tip_amount: "0", payment_method: "cash" }]);
@@ -154,38 +218,53 @@ export default function CheckoutPage() {
   });
 
   const handleAddSplit = () => {
-    setSplits([...splits, { split_name: `Guest ${splits.length + 1}`, amount: "", tip_amount: "0", payment_method: "card" }]);
+    setSplits([...splits, { split_name: `Guest ${splits.length + 1}`, amount: "", tip_amount: "0", payment_method: "cash" }]);
   };
 
   const handleRemoveSplit = (index: number) => {
     setSplits(splits.filter((_, i) => i !== index));
   };
 
-  const handleUpdateSplit = (index: number, field: string, value: string) => {
+  const handleUpdateSplit = (index: number, field: keyof CheckoutSplit, value: string) => {
     const newSplits = [...splits];
     newSplits[index] = { ...newSplits[index], [field]: value };
     setSplits(newSplits);
   };
 
   const handleAutoSplit = () => {
-    if (!selectedOrder) return;
-    const amountPerPerson = (Number(selectedOrder.total_amount) / splits.length).toFixed(2);
-    const newSplits = splits.map(s => ({ ...s, amount: amountPerPerson }));
-    setSplits(newSplits);
+    if (balanceMinor === null || !canAutoSplit) return;
+    const shares = splitMinorUnits(balanceMinor, splits.length);
+    setSplits(splits.map((split, index) => ({
+      ...split,
+      amount: (shares[index] / 100).toFixed(2),
+    })));
   };
 
   const handleSubmitSplit = () => {
-    if (!selectedOrder) return;
+    if (!selectedOrder || !splitRequestKey || !canSubmitSplits || splitBillMutation.isPending) return;
     splitBillMutation.mutate({
       orderId: selectedOrder.id,
-      payload: { splits, idempotency_key: splitRequestKey }
+      payload: {
+        splits: splits.map(({ payment_reference, ...split }) => ({
+          ...split,
+          split_name: split.split_name.trim(),
+          tip_amount: split.tip_amount || "0",
+          payment_reference: split.payment_method === "cash" ? undefined : payment_reference?.trim(),
+        })),
+        idempotency_key: splitRequestKey,
+      },
     });
   };
 
   const openSplitDialog = (order: HospitalityServiceOrder) => {
     setSelectedOrder(order);
     setSplitRequestKey(crypto.randomUUID());
-    setSplits([{ split_name: "Guest 1", amount: order.total_amount, tip_amount: "0", payment_method: "cash" }]);
+    setSplits([{
+      split_name: "Guest 1",
+      amount: String(order.status) === "partially_paid" ? "" : order.total_amount,
+      tip_amount: "0",
+      payment_method: "cash",
+    }]);
     setIsSplitDialogOpen(true);
   };
 
@@ -268,7 +347,7 @@ export default function CheckoutPage() {
             )}
             {order.status !== "closed" && order.status !== "cancelled" && (
               <>
-                {canRecordPayment && (
+                {canRecordPayment && !["paid", "refunded", "voided"].includes(String(order.status)) && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -298,9 +377,6 @@ export default function CheckoutPage() {
       }
     }
   ];
-
-  const totalSplitAmount = splits.reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
-  const remainingAmount = selectedOrder ? Number(selectedOrder.total_amount) - totalSplitAmount : 0;
 
   const exportUrl = React.useMemo(() => {
     const params = new URLSearchParams();
@@ -343,63 +419,97 @@ export default function CheckoutPage() {
         />
       </div>
 
-      <Dialog open={isSplitDialogOpen} onOpenChange={setIsSplitDialogOpen}>
+      <Dialog
+        open={isSplitDialogOpen}
+        onOpenChange={(open) => {
+          if (!splitBillMutation.isPending) setIsSplitDialogOpen(open);
+        }}
+      >
         <DialogContent className="sm:max-w-[700px] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Split & Process Payment</DialogTitle>
             <DialogDescription>
-              Order {selectedOrder?.order_number}. Total: ETB {Number(selectedOrder?.total_amount).toLocaleString()}
+              Order {selectedOrder?.order_number}. Total: ETB {Number(selectedOrder?.total_amount).toLocaleString()}.
+              For card and mobile money, complete the payment on the external terminal or provider first.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-4">
+          {isPaymentBalanceError && (
+            <div className="flex flex-wrap items-center gap-2" role="alert">
+              <p className="text-sm">The outstanding balance could not be loaded.</p>
+              <Button variant="outline" size="sm" onClick={() => void refetchPaymentBalance()}>
+                Retry balance lookup
+              </Button>
+            </div>
+          )}
+          <fieldset className="space-y-4 py-4" disabled={splitBillMutation.isPending || balanceMinor === null}>
             
             <div className="flex justify-between items-center bg-muted/50 p-3 rounded-xl border border-border/50">
               <div className="space-y-1">
                 <p className="text-sm font-medium">Remaining to Pay</p>
-                <p className={cn("text-xl font-black", remainingAmount < 0 ? "text-red-500" : remainingAmount === 0 ? "text-emerald-500" : "")}>
-                  ETB {remainingAmount.toLocaleString(undefined, {minimumFractionDigits: 2})}
+                <p className={cn("text-xl font-black", (remainingAmount ?? 0) < 0 ? "text-red-500" : remainingAmount === 0 ? "text-emerald-500" : "")}>
+                  {remainingAmount === null
+                    ? "Unavailable"
+                    : `ETB ${remainingAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
                 </p>
               </div>
-              <Button variant="secondary" size="sm" onClick={handleAutoSplit}>
+              <Button variant="secondary" size="sm" onClick={handleAutoSplit} disabled={!canAutoSplit}>
                 <SplitSquareHorizontal className="mr-2 h-4 w-4" />
-                Split Equally
+                {splits.length === 1 ? "Fill Balance" : "Split Equally"}
               </Button>
             </div>
 
             <div className="space-y-3">
               {splits.map((split, idx) => (
                 <div key={idx} className="flex items-center gap-3 bg-card p-3 rounded-xl border border-border">
-                  <div className="grid grid-cols-4 gap-3 flex-1">
+                  <div className="grid flex-1 grid-cols-2 gap-3 sm:grid-cols-4">
                     <div className="col-span-1">
                       <Label className="text-xs mb-1 block">Name</Label>
-                      <Input value={split.split_name} onChange={(e) => handleUpdateSplit(idx, "split_name", e.target.value)} />
+                      <Input maxLength={60} value={split.split_name} onChange={(e) => handleUpdateSplit(idx, "split_name", e.target.value)} />
                     </div>
                     <div className="col-span-1">
                       <Label className="text-xs mb-1 block">Amount</Label>
-                      <Input type="number" min="0" value={split.amount} onChange={(e) => handleUpdateSplit(idx, "amount", e.target.value)} />
+                      <Input type="number" min="0.01" step="0.01" value={split.amount} onChange={(e) => handleUpdateSplit(idx, "amount", e.target.value)} />
                     </div>
                     <div className="col-span-1">
                       <Label className="text-xs mb-1 block">Tip</Label>
-                      <Input type="number" min="0" value={split.tip_amount} onChange={(e) => handleUpdateSplit(idx, "tip_amount", e.target.value)} />
+                      <Input type="number" min="0" step="0.01" value={split.tip_amount} onChange={(e) => handleUpdateSplit(idx, "tip_amount", e.target.value)} />
                     </div>
                     <div className="col-span-1">
                       <Label className="text-xs mb-1 block">Method</Label>
-                      <Select value={split.payment_method} onValueChange={(val) => handleUpdateSplit(idx, "payment_method", val)}>
+                      <Select disabled={splitBillMutation.isPending} value={split.payment_method} onValueChange={(val) => handleUpdateSplit(idx, "payment_method", val)}>
                         <SelectTrigger>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="cash">Cash</SelectItem>
-                          <SelectItem value="card">Card</SelectItem>
-                          <SelectItem value="telebirr">Telebirr</SelectItem>
-                          <SelectItem value="chapa">Chapa</SelectItem>
-                          <SelectItem value="arifpay">Arifpay</SelectItem>
-                          <SelectItem value="cbe">CBE</SelectItem>
+                          {canRecordExternalPayment && (
+                            <>
+                              <SelectItem value="card">Card</SelectItem>
+                              <SelectItem value="telebirr">Telebirr</SelectItem>
+                              <SelectItem value="chapa">Chapa</SelectItem>
+                              <SelectItem value="arifpay">Arifpay</SelectItem>
+                              <SelectItem value="cbe">CBE</SelectItem>
+                              <SelectItem value="other">Other external payment</SelectItem>
+                            </>
+                          )}
                         </SelectContent>
                       </Select>
                     </div>
+                    {split.payment_method !== "cash" && (
+                      <div className="col-span-full">
+                        <Label htmlFor={`payment-reference-${idx}`} className="mb-1 block text-xs">
+                          Acquirer or provider reference
+                        </Label>
+                        <Input
+                          id={`payment-reference-${idx}`}
+                          value={split.payment_reference ?? ""}
+                          maxLength={120}
+                          onChange={(event) => handleUpdateSplit(idx, "payment_reference", event.target.value)}
+                        />
+                      </div>
+                    )}
                   </div>
-                  <Button variant="ghost" size="icon" onClick={() => handleRemoveSplit(idx)} className="mt-5 text-muted-foreground hover:text-red-500">
+                  <Button variant="ghost" size="icon" onClick={() => handleRemoveSplit(idx)} disabled={splits.length === 1} aria-label={`Remove split ${idx + 1}`} className="mt-5 text-muted-foreground hover:text-red-500">
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
@@ -411,10 +521,10 @@ export default function CheckoutPage() {
               Add Split
             </Button>
 
-          </div>
+          </fieldset>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsSplitDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleSubmitSplit} disabled={splitBillMutation.isPending || Math.abs(remainingAmount) > 0.009}>
+            <Button variant="outline" onClick={() => setIsSplitDialogOpen(false)} disabled={splitBillMutation.isPending}>Cancel</Button>
+            <Button onClick={handleSubmitSplit} disabled={splitBillMutation.isPending || !canSubmitSplits}>
               {splitBillMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Record Payments
             </Button>
