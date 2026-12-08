@@ -34,7 +34,7 @@ type PricedCart = {
   total: number;
 };
 
-type Quote = PricedCart & { quote_token: string };
+type Quote = PricedCart & { quote_token: string; cash_payment_limit: number };
 type Attempt = Cart & { quote_token: string; request_id: string; payment_method: PaymentMethod; payment_reference: string | null };
 type Receipt = PricedCart & {
   receipt_number: string;
@@ -145,7 +145,10 @@ export default function RetailRegisterPage() {
   });
   const review = useMutation({
     mutationFn: async (cart: Cart) => (await http.post<{ data: Quote }>(`${endpoint}/quote`, cart)).data.data,
-    onSuccess: setQuote,
+    onSuccess: (nextQuote) => {
+      setQuote(nextQuote);
+      if (nextQuote.total > nextQuote.cash_payment_limit && method === "cash") setMethod("card");
+    },
     onError: (failure) => setError(errorMessage(failure, "The sale could not be priced.")),
   });
   const checkout = useMutation({
@@ -173,6 +176,7 @@ export default function RetailRegisterPage() {
 
   const busy = scan.isPending || review.isPending || checkout.isPending;
   const locked = busy || !!attempt || recovery.isPending;
+  const cashAvailable = !quote || quote.total <= quote.cash_payment_limit;
   const cartValid = lines.length > 0 && lines.every(({ quantity, available }) =>
     Number.isInteger(quantity) && quantity >= 1 && quantity <= Math.min(available, 9999));
   const cart = (): Cart => ({
@@ -197,7 +201,7 @@ export default function RetailRegisterPage() {
   };
 
   const completeSale = () => {
-    if (locked || !quote || (method !== "cash" && !reference.trim())) return;
+    if (locked || !quote || (method === "cash" ? !cashAvailable : !reference.trim())) return;
     const next: Attempt = {
       ...cart(),
       quote_token: quote.quote_token,
@@ -221,7 +225,8 @@ export default function RetailRegisterPage() {
         </div>
         <section id="retail-receipt" className="space-y-5 rounded-xl border bg-card p-6 print:border-0 print:bg-white print:text-black">
           <div>
-            <h1 className="text-2xl font-semibold">Sales receipt</h1>
+            <h1 className="text-2xl font-semibold">Internal sales receipt</h1>
+            <p className="text-sm">Official fiscal invoices are issued through the merchant’s authorized fiscal system.</p>
             <p className="font-mono">{receipt.receipt_number}</p>
             <p className="text-sm">{new Date(receipt.issued_at).toLocaleString()}</p>
           </div>
@@ -348,16 +353,21 @@ export default function RetailRegisterPage() {
                   Payment method
                   <select className="h-10 rounded-md border bg-background px-2" value={method}
                     onChange={(event) => { setMethod(event.target.value as PaymentMethod); setReference(""); }}>
-                    {Object.entries(paymentLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    {Object.entries(paymentLabels).map(([value, label]) => (
+                      <option key={value} value={value} disabled={value === "cash" && !cashAvailable}>{label}</option>
+                    ))}
                   </select>
                 </label>
+                {!cashAvailable && (
+                  <p className="text-sm">This sale exceeds the cash limit of {money.format(quote.cash_payment_limit)}. Use an authorized noncash method.</p>
+                )}
                 {method !== "cash" && (
                   <label className="grid gap-1 text-sm">
                     Reference from the completed external payment
                     <Input value={reference} onChange={(event) => setReference(event.target.value)} maxLength={120} />
                   </label>
                 )}
-                <Button className="w-full" disabled={locked || (method !== "cash" && !reference.trim())} onClick={completeSale}>
+                <Button className="w-full" disabled={locked || (method === "cash" ? !cashAvailable : !reference.trim())} onClick={completeSale}>
                   {checkout.isPending ? "Completing…" : "Record payment and issue receipt"}
                 </Button>
               </>
