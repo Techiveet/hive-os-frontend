@@ -1,5 +1,5 @@
 import { LayoutDashboard, Sofa, CalendarCheck2, ReceiptText, Utensils, Map as MapIcon, Users, MessageSquare, CreditCard, GalleryHorizontalEnd, Tag as TagIcon, BedDouble, Building2, UtensilsCrossed, ChefHat } from "lucide-react";
-import { HOSPITALITY_ROUTE_PERMISSIONS } from "@/lib/route-permissions";
+import { HOSPITALITY_KDS_PERMISSIONS, HOSPITALITY_ROUTE_PERMISSIONS } from "@/lib/route-permissions";
 import type { FrontendModuleDefinition } from "@/modules/types";
 
 const hospitalityNavPermissions = [...HOSPITALITY_ROUTE_PERMISSIONS];
@@ -79,7 +79,7 @@ export const hospitalityModule: FrontendModuleDefinition = {
       fallbackLabel: "Kitchen Display (KDS)",
       href: "/dashboard/hospitality/kds",
       icon: ChefHat,
-      permissions: hospitalityNavPermissions,
+      permissions: [...HOSPITALITY_KDS_PERMISSIONS],
       subscriptionSlug: "hospitality",
       placement: "primary",
     },
