@@ -149,6 +149,11 @@ export const DIRECT_TRANSFER_REVIEW_ROUTE_PERMISSIONS = [
   "manage_payment_settings",
   "manage_general_settings",
 ] as const;
+export const HOSPITALITY_KDS_PERMISSIONS = [
+  "view_hospitality_kds",
+  "manage_hospitality_kds",
+] as const;
+
 export const HOSPITALITY_ROUTE_PERMISSIONS = [
   "view_hospitality",
   "manage_hospitality",
@@ -706,7 +711,7 @@ export function canAccessDashboardRoute(
   if (matchesPrefix(path, "/dashboard/hospitality/kds")) {
     return (
       hasSubscribedModule(access, "hospitality") &&
-      access.hasAnyPermission(["view_hospitality_kds", "manage_hospitality_kds"])
+      access.hasAnyPermission([...HOSPITALITY_KDS_PERMISSIONS])
     );
   }
 
