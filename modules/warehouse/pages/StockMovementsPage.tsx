@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { useTranslation } from "@/store/use-translation";
 
 import { DataTable, type DataTableQuery } from "@/components/datatable/data-table";
+import { PdfDocumentButton } from "@/components/documents/pdf-document-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -240,6 +241,15 @@ export default function StockMovementsPage() {
           const move = row.original;
           return (
             <div className="flex items-center gap-2">
+              {["receive", "receipt", "issue", "move", "transfer", "adjustment"].includes(move.type) ? (
+                <PdfDocumentButton
+                  mode="print"
+                  filename={`warehouse-movement-${move.id}.pdf`}
+                  label={t("inventory.movements.print", "Print movement")}
+                  loadPdf={() => warehouseApi.movementPdf(move.id)}
+                  errorMessage={t("inventory.movements.pdf_error", "Could not open the movement PDF.")}
+                />
+              ) : null}
               <WorkflowTrigger
                 type="Modules\\Warehouse\\Models\\StockMovement"
                 id={Number(move.id)}
