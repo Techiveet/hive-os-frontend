@@ -129,6 +129,19 @@ assert.equal(
 assert.equal(canAccessDashboardPath("/dashboard/identity-cards", tenantUser([], [])), false);
 assert.equal(canAccessDashboardPath("/dashboard/daily-reports", tenantUser([], [])), false);
 
+// ── Previously hidden modules & sub-pages are wired and access-gated ───
+asTenant();
+assert.equal(canAccessDashboardPath("/dashboard/video-conferencing", tenantUser(["mailbox"], ["view_chat"])), false, "video conferencing needs its own module");
+assert.equal(canAccessDashboardPath("/dashboard/video-conferencing", tenantUser(["video_conferencing"], ["view_chat"])), true, "video conferencing opens with module + permission");
+assert.equal(canAccessDashboardPath("/dashboard/alerts", tenantUser(["mailbox"], ["view_alerts"])), false, "alerts needs alerts_center module");
+assert.equal(canAccessDashboardPath("/dashboard/alerts", tenantUser(["alerts_center"], ["view_alerts"])), true, "alerts opens with module + permission");
+assert.equal(canAccessDashboardPath("/dashboard/project-management/team", tenantUser(["project_management"], ["view_project_team"])), true, "PM team route opens with permission");
+assert.equal(canAccessDashboardPath("/dashboard/project-management/reports", tenantUser(["project_management"], ["view_project_reports"])), true, "PM reports route opens with permission");
+
+asCentral();
+assert.equal(canAccessDashboardPath("/dashboard/video-conferencing", { roles: ["Admin"], permissions: [] }), true, "central Admin can access video conferencing");
+assert.equal(canAccessDashboardPath("/dashboard/alerts", { roles: ["Admin"], permissions: [] }), true, "central Admin can access alerts");
+
 // ── Routes no manifest describes keep the historical default ────────────
 asTenant();
 assert.equal(canAccessDashboardPath("/dashboard/subscription-required", noFinance), true);

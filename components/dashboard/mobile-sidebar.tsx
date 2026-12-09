@@ -11,9 +11,7 @@ import {
   ChevronRight,
   Command,
   FileType,
-  KanbanSquare,
   Layers,
-  LayoutDashboard,
   LayoutTemplate,
   Bot,
   ListTodo,
@@ -46,6 +44,7 @@ import {
   Building2,
   Car,
   Handshake,
+  Video,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -244,6 +243,7 @@ export function MobileSidebar() {
   const [isAgricultureOpen, setIsAgricultureOpen] = useState(false);
   const [isProductionOpen, setIsProductionOpen] = useState(false);
   const [isSupportBotOpen, setIsSupportBotOpen] = useState(false);
+  const [isVideoConferencingOpen, setIsVideoConferencingOpen] = useState(false);
   const [isAppsOpen, setIsAppsOpen] = useState(false);
 
   const canAccessConverter =
@@ -510,6 +510,13 @@ export function MobileSidebar() {
   const supportBotModuleItems = moduleNavItems.filter(
     (item) => item.moduleId === "support_bot",
   );
+  const videoConferencingModuleItems = moduleNavItems.filter(
+    (item) => item.moduleId === "video-conferencing",
+  );
+  const isAnyModuleRouteActive = moduleNavItems.some((item) => {
+    const itemPath = item.href.split("?")[0];
+    return pathname === itemPath || pathname.startsWith(`${itemPath}/`);
+  });
 
   useEffect(() => {
     if (pathname.startsWith("/dashboard/inventory")) {
@@ -558,7 +565,10 @@ export function MobileSidebar() {
       setIsModulesOpen(true);
       setIsLandingTemplatesOpen(true);
     }
-    if (pathname.startsWith("/dashboard/human-resources")) {
+    if (
+      pathname.startsWith("/dashboard/human-resources") ||
+      pathname.startsWith("/dashboard/vacancy-management")
+    ) {
       setIsModulesOpen(true);
       setIsHumanResourcesOpen(true);
     }
@@ -641,6 +651,10 @@ export function MobileSidebar() {
     if (pathname.startsWith("/dashboard/production")) {
       setIsModulesOpen(true);
       setIsProductionOpen(true);
+    }
+    if (pathname.startsWith("/dashboard/video-conferencing")) {
+      setIsModulesOpen(true);
+      setIsVideoConferencingOpen(true);
     }
 
     if (isAppPath(pathname)) {
@@ -850,57 +864,30 @@ export function MobileSidebar() {
             id="mobile-project-management-links"
             className="mb-2 flex flex-col gap-1 pl-4 animate-in slide-in-from-top-1 duration-200"
           >
-            <SheetClose asChild>
-              <Link
-                href="/dashboard/project-management"
-                className={nestedItemClass(
-                  pathname === "/dashboard/project-management",
-                )}
-              >
-                <LayoutDashboard className="h-4 w-4 shrink-0" />
-                <span>{t("nav.pm_overview", "Overview")}</span>
-              </Link>
-            </SheetClose>
+            {projectManagementModuleItems.map((item) =>
+              renderNestedItem(item, projectManagementModuleItems),
+            )}
 
-            <SheetClose asChild>
-              <Link
-                href="/dashboard/project-management/projects"
-                className={nestedItemClass(
-                  pathname.startsWith("/dashboard/project-management/projects"),
-                )}
-              >
-                <KanbanSquare className="h-4 w-4 shrink-0" />
-                <span>{t("nav.pm_projects", "Projects")}</span>
-              </Link>
-            </SheetClose>
-
-            <SheetClose asChild>
-              <Link
-                href="/dashboard/project-management/my-tasks"
-                className={nestedItemClass(
-                  pathname.startsWith("/dashboard/project-management/my-tasks"),
-                )}
-              >
-                <CheckCircle className="h-4 w-4 shrink-0" />
-                <span>{t("nav.pm_my_tasks", "My Tasks")}</span>
-              </Link>
-            </SheetClose>
-
-            <div className="pb-1 pr-2 pt-2">
-              <Button
-                size="sm"
-                className="h-8 w-full gap-1.5 rounded-lg text-[11px] font-bold shadow-sm shadow-primary/20"
-                onClick={() => {
-                  closeSheet();
-                  router.push(
-                    "/dashboard/project-management/projects?create=true",
-                  );
-                }}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                {t("nav.pm_create_project", "Create Project")}
-              </Button>
-            </div>
+            {projectManagementModuleItems.some(
+              (item) =>
+                item.href === "/dashboard/project-management/projects",
+            ) && (
+              <div className="pb-1 pr-2 pt-2">
+                <Button
+                  size="sm"
+                  className="h-8 w-full gap-1.5 rounded-lg text-[11px] font-bold shadow-sm shadow-primary/20"
+                  onClick={() => {
+                    closeSheet();
+                    router.push(
+                      "/dashboard/project-management/projects?create=true",
+                    );
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {t("nav.pm_create_project", "Create Project")}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1020,7 +1007,10 @@ export function MobileSidebar() {
                       onClick={() => setIsModulesOpen((value) => !value)}
                       aria-expanded={isModulesOpen}
                       aria-controls="mobile-module-sections"
-                      className={dropdownTriggerClass(isModulesOpen)}
+                      className={dropdownTriggerClass(
+                        isModulesOpen,
+                        isAnyModuleRouteActive,
+                      )}
                     >
                       <div className="flex items-center gap-3">
                         <Boxes
@@ -1294,6 +1284,15 @@ export function MobileSidebar() {
                           icon: Bot,
                           openState: isSupportBotOpen,
                           onToggle: () => setIsSupportBotOpen((value) => !value),
+                        })}
+
+                        {renderModuleSection({
+                          items: videoConferencingModuleItems,
+                          label: t("nav.video_conferencing", "Video Conferencing"),
+                          icon: Video,
+                          openState: isVideoConferencingOpen,
+                          onToggle: () =>
+                            setIsVideoConferencingOpen((value) => !value),
                         })}
                       </div>
                     )}

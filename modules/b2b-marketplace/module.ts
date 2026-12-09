@@ -6,7 +6,7 @@ export const b2bMarketplaceModule: FrontendModuleDefinition = {
   name: "B2B Marketplace",
   description: "Wholesale B2B operations and sourcing",
   backendModule: "B2BMarketplace",
-  routePrefixes: ["/b2b-marketplace"],
+  routePrefixes: ["/dashboard/b2b-marketplace"],
   navItems: [
     {
       moduleId: "b2b-marketplace",

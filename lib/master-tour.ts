@@ -358,7 +358,8 @@ export type TourCategory =
   | "b2b-marketplace"
   | "landing-templates"
   | "support_bot"
-  | "support-bot";
+  | "support-bot"
+  | "video-conferencing";
 
 interface ModuleTourMeta {
   subnavId: string;
@@ -727,6 +728,15 @@ const MODULE_TOUR_REGISTRY: Record<string, ModuleTourMeta> = {
     descKey: "tour.supportbot_hub_desc",
     fallbackDesc:
       "Autonomous customer service bot, knowledge-base indexing, and intelligent support escalations.",
+  },
+  "video-conferencing": {
+    subnavId: "#tour-subnav-video-conferencing",
+    prefixes: ["/dashboard/video-conferencing"],
+    titleKey: "nav.video_conferencing",
+    fallbackTitle: "Video Conferencing",
+    descKey: "tour.video_conferencing_desc",
+    fallbackDesc:
+      "Schedule and host encrypted video meetings, manage invitations, and run team calls.",
   },
 };
 

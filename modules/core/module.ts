@@ -1,6 +1,7 @@
-import { BookOpen, Code2, FileText, HardDrive, LayoutDashboard, Settings, Trash2 } from "lucide-react";
+import { BellRing, BookOpen, Code2, FileText, HardDrive, LayoutDashboard, Settings, Trash2 } from "lucide-react";
 import type { FrontendModuleDefinition } from "@/modules/types";
 import {
+  ALERTS_ROUTE_PERMISSIONS,
   API_DOCS_ROUTE_PERMISSIONS,
   SETTINGS_ROUTE_PERMISSIONS,
   STORAGE_ROUTE_PERMISSIONS,
@@ -12,7 +13,7 @@ export const coreModule: FrontendModuleDefinition = {
   name: "Core",
   description: "Shared operational capabilities such as dashboard, settings, audit logs, storage, and docs.",
   backendModule: "Modules\\Core",
-  routePrefixes: ["/dashboard", "/dashboard/trash", "/dashboard/audit-logs", "/dashboard/settings", "/dashboard/storage", "/dashboard/api-docs", "/dashboard/user-manual"],
+  routePrefixes: ["/dashboard", "/dashboard/alerts", "/dashboard/trash", "/dashboard/audit-logs", "/dashboard/settings", "/dashboard/storage", "/dashboard/api-docs", "/dashboard/user-manual"],
   navItems: [
     {
       moduleId: "core",
@@ -33,6 +34,17 @@ export const coreModule: FrontendModuleDefinition = {
       permissions: ["view_logs"],
       subscriptionSlug: "audit_logs",
       tourId: "tour-nav-audit",
+      placement: "primary",
+    },
+    {
+      moduleId: "core",
+      translationKey: "nav.alerts",
+      fallbackLabel: "Alerts Center",
+      href: "/dashboard/alerts",
+      icon: BellRing,
+      permissions: [...ALERTS_ROUTE_PERMISSIONS],
+      subscriptionSlug: "alerts_center",
+      tourId: "tour-nav-alerts",
       placement: "primary",
     },
     {

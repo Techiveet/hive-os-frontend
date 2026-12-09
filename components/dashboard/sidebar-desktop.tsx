@@ -24,8 +24,6 @@ import {
   ListTodo,
   CheckCircle,
   Plus,
-  KanbanSquare,
-  LayoutDashboard,
   Utensils,
   GraduationCap,
   UsersRound,
@@ -46,6 +44,7 @@ import {
   Building2,
   Car,
   Handshake,
+  Video,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
@@ -255,6 +254,7 @@ function SidebarInner({
   const [isAgricultureOpen, setIsAgricultureOpen] = useState(false);
   const [isProductionOpen, setIsProductionOpen] = useState(false);
   const [isSupportBotOpen, setIsSupportBotOpen] = useState(false);
+  const [isVideoConferencingOpen, setIsVideoConferencingOpen] = useState(false);
   // ðŸš€ Apps dropdown state
   const [isAppsOpen, setIsAppsOpen] = useState(false);
   const canAccessConverter =
@@ -315,6 +315,7 @@ function SidebarInner({
       setIsAgricultureOpen(true);
       setIsProductionOpen(true);
       setIsSupportBotOpen(true);
+      setIsVideoConferencingOpen(true);
     };
 
     window.addEventListener(TOUR_EXPAND_NAV_EVENT, expandAll);
@@ -512,6 +513,25 @@ function SidebarInner({
   const supportBotModuleItems = moduleNavItems.filter(
     (item) => item.moduleId === "support_bot",
   );
+  const videoConferencingModuleItems = moduleNavItems.filter(
+    (item) => item.moduleId === "video-conferencing",
+  );
+  const isAnyModuleRouteActive = moduleNavItems.some((item) => {
+    const itemPath = item.href.split("?")[0];
+    return pathname === itemPath || pathname.startsWith(`${itemPath}/`);
+  });
+  const searchNavItems = useMemo(() => {
+    const results = new Map<string, NavItem>();
+    [
+      ...filteredNav,
+      ...accessibleSecondary.filter((item) =>
+        DASHBOARD_MODULE_IDS.has(item.moduleId),
+      ),
+    ].forEach((item) => {
+      results.set(item.href, item);
+    });
+    return Array.from(results.values());
+  }, [accessibleSecondary, filteredNav]);
 
   useEffect(() => {
     if (pathname.startsWith("/dashboard/inventory")) {
@@ -554,7 +574,10 @@ function SidebarInner({
       setIsModulesOpen(true);
       setIsLandingTemplatesOpen(true);
     }
-    if (pathname.startsWith("/dashboard/human-resources")) {
+    if (
+      pathname.startsWith("/dashboard/human-resources") ||
+      pathname.startsWith("/dashboard/vacancy-management")
+    ) {
       setIsModulesOpen(true);
       setIsHumanResourcesOpen(true);
     }
@@ -625,7 +648,6 @@ function SidebarInner({
     if (pathname.startsWith("/dashboard/strategy")) {
       setIsModulesOpen(true);
       setIsStrategyOpen(true);
-      setIsDailyReportsOpen(true);
     }
     if (pathname.startsWith("/dashboard/vantage")) {
       setIsModulesOpen(true);
@@ -638,6 +660,10 @@ function SidebarInner({
     if (pathname.startsWith("/dashboard/production")) {
       setIsModulesOpen(true);
       setIsProductionOpen(true);
+    }
+    if (pathname.startsWith("/dashboard/video-conferencing")) {
+      setIsModulesOpen(true);
+      setIsVideoConferencingOpen(true);
     }
     if (
       pathname.startsWith("/dashboard/tools/converter") ||
@@ -857,10 +883,10 @@ function SidebarInner({
         className="mt-3 flex-1 space-y-1 overflow-y-auto min-h-0 py-1 pr-1 custom-scrollbar"
       >
         {searchQuery ? (
-          filteredNav.map((item) => {
+          searchNavItems.map((item) => {
             const active = isSubItemActive(
               item,
-              filteredNav,
+              searchNavItems,
               pathname,
             );
             const Icon = item.icon;
@@ -934,29 +960,7 @@ function SidebarInner({
                   aria-controls="desktop-module-sections"
                   className={cn(
                     "group flex min-h-11 items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-semibold transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                    (pathname.startsWith("/dashboard/inventory") ||
-                     pathname.startsWith("/dashboard/hospitality") ||
-                     pathname.startsWith("/dashboard/warehouse") ||
-                     pathname.startsWith("/dashboard/project-management") ||
-                     pathname.startsWith("/dashboard/workflow") ||
-                     pathname.startsWith("/dashboard/learning-management") ||
-                     pathname.startsWith("/dashboard/b2b-marketplace") ||
-                     pathname.startsWith("/dashboard/human-resources") ||
-                     pathname.startsWith("/dashboard/attendance") ||
-                     pathname.startsWith("/dashboard/payroll") ||
-                     pathname.startsWith("/dashboard/finance") ||
-                     pathname.startsWith("/dashboard/performance") ||
-                     pathname.startsWith("/dashboard/procurement") ||
-                     pathname.startsWith("/dashboard/supply-chain") ||
-                     pathname.startsWith("/dashboard/sales") ||
-                     pathname.startsWith("/dashboard/crm") ||
-                     pathname.startsWith("/dashboard/fleet") ||
-                     pathname.startsWith("/dashboard/service") ||
-                     pathname.startsWith("/dashboard/internal-audit") ||
-                     pathname.startsWith("/dashboard/strategy") ||
-                     pathname.startsWith("/dashboard/vantage") ||
-                     pathname.startsWith("/dashboard/agriculture") ||
-                     pathname.startsWith("/dashboard/production"))
+                    isAnyModuleRouteActive
                       ? "hive-sidebar-nav-active font-extrabold"
                       : "hive-sidebar-section-idle"
                   )}
@@ -1476,65 +1480,57 @@ function SidebarInner({
                             id="desktop-project-management-links"
                             className="flex flex-col gap-1 pl-4 mb-2"
                           >
-                            <Link
-                              href="/dashboard/project-management"
-                              className={cn(
-                                "group flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[13px] transition-all duration-200",
-                                pathname === "/dashboard/project-management"
-                                  ? "hive-sidebar-nested-active"
-                                  : "hive-sidebar-nested-idle",
-                              )}
-                            >
-                              <LayoutDashboard className="h-4 w-4 shrink-0" />
-                              <span>{t("nav.pm_overview", "Overview")}</span>
-                            </Link>
+                            {projectManagementModuleItems.map((item) => {
+                              const active = isSubItemActive(
+                                item,
+                                projectManagementModuleItems,
+                                pathname,
+                              );
+                              const Icon = item.icon;
+                              const label = t(
+                                item.translationKey,
+                                item.fallbackLabel,
+                              );
 
-                            <Link
-                              href="/dashboard/project-management/projects"
-                              className={cn(
-                                "group flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[13px] transition-all duration-200",
-                                pathname.startsWith(
-                                  "/dashboard/project-management/projects",
-                                )
-                                  ? "hive-sidebar-nested-active"
-                                  : "hive-sidebar-nested-idle",
-                              )}
-                            >
-                              <KanbanSquare className="h-4 w-4 shrink-0" />
-                              <span>{t("nav.pm_projects", "Projects")}</span>
-                            </Link>
+                              return (
+                                <Link
+                                  key={item.href}
+                                  id={item.tourId}
+                                  href={item.href}
+                                  aria-current={active ? "page" : undefined}
+                                  className={cn(
+                                    "group flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[13px] transition-all duration-200",
+                                    active
+                                      ? "hive-sidebar-nested-active"
+                                      : "hive-sidebar-nested-idle",
+                                  )}
+                                >
+                                  <Icon className="h-4 w-4 shrink-0" />
+                                  <span className="truncate">{label}</span>
+                                </Link>
+                              );
+                            })}
 
-                            <Link
-                              href="/dashboard/project-management/my-tasks"
-                              className={cn(
-                                "group flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[13px] transition-all duration-200",
-                                pathname.startsWith(
-                                  "/dashboard/project-management/my-tasks",
-                                )
-                                  ? "hive-sidebar-nested-active"
-                                  : "hive-sidebar-nested-idle",
-                              )}
-                            >
-                              <CheckCircle className="h-4 w-4 shrink-0" />
-                              <span>{t("nav.pm_my_tasks", "My Tasks")}</span>
-                            </Link>
-
-                            <div className="pt-2 pb-1 pr-2">
-                              <Button
-                                size="sm"
-                                className="w-full h-8 text-[11px] font-bold rounded-xl gap-1.5 shadow-md shadow-primary/20"
-                                onClick={() => {
-                                  // This will trigger the global modal if implemented,
-                                  // but for now we just navigate to projects and let them click create
-                                  router.push(
-                                    "/dashboard/project-management/projects?create=true",
-                                  );
-                                }}
-                              >
-                                <Plus className="h-3.5 w-3.5" />
-                                {t("nav.pm_create_project", "Create Project")}
-                              </Button>
-                            </div>
+                            {projectManagementModuleItems.some(
+                              (item) =>
+                                item.href ===
+                                "/dashboard/project-management/projects",
+                            ) && (
+                              <div className="pt-2 pb-1 pr-2">
+                                <Button
+                                  size="sm"
+                                  className="w-full h-8 text-[11px] font-bold rounded-xl gap-1.5 shadow-md shadow-primary/20"
+                                  onClick={() => {
+                                    router.push(
+                                      "/dashboard/project-management/projects?create=true",
+                                    );
+                                  }}
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                  {t("nav.pm_create_project", "Create Project")}
+                                </Button>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1755,6 +1751,15 @@ function SidebarInner({
                       icon: Bot,
                       openState: isSupportBotOpen,
                       onToggle: () => setIsSupportBotOpen((value) => !value),
+                    })}
+
+                    {renderModuleSection({
+                      items: videoConferencingModuleItems,
+                      label: t("nav.video_conferencing", "Video Conferencing"),
+                      icon: Video,
+                      openState: isVideoConferencingOpen,
+                      onToggle: () =>
+                        setIsVideoConferencingOpen((value) => !value),
                     })}
                   </div>
                 )}
@@ -1994,7 +1999,7 @@ function SidebarInner({
           )}
 
         {isMounted &&
-          filteredNav.length === 0 &&
+          searchNavItems.length === 0 &&
           filteredSecondary.length === 0 &&
           searchQuery && (
             <div className="text-center py-4 text-xs font-semibold text-muted-foreground">

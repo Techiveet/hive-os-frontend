@@ -18,8 +18,8 @@ export const videoConferencingModule: FrontendModuleDefinition = {
       icon: Video,
       subscriptionSlug: "video_conferencing",
       permissions: [...VIDEO_CONFERENCING_ROUTE_PERMISSIONS],
+      tourId: "tour-nav-video-conferencing",
       placement: "primary",
-      audience: "tenant",
     },
   ],
 };
