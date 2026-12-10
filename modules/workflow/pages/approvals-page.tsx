@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -138,6 +140,14 @@ export default function ApprovalsPage() {
                   <Badge variant="outline" className={`rounded-full px-2 py-0 text-[11px] ${qaGate.meta.className}`}>
                     {qaGate.meta.label}
                   </Badge>
+                ) : null}
+                {row.original.approvable_type === "Modules\\DocumentManagement\\Models\\Correspondence" && row.original.approvable_id ? (
+                  <Link
+                    className="text-sm underline underline-offset-2"
+                    href={{ pathname: "/dashboard/document-management", query: { record: row.original.approvable_id } }}
+                  >
+                    View letter
+                  </Link>
                 ) : null}
               </div>
             </div>

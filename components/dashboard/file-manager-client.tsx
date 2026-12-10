@@ -3095,6 +3095,26 @@ export function FileManagerClient({
                               >
                                 {media?.title || media?.name || "Unknown File"}
                               </h4>
+                              {isPickerMode && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="mt-2 w-fit"
+                                  aria-label={`Select ${media?.download_name || media?.name || media?.title || "file"}`}
+                                  disabled={!matchesAcceptedFileTypes(
+                                    media?.download_name || media?.name || "",
+                                    media?.mime_type || "",
+                                    acceptedFileTypes,
+                                  )}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    handlePickerFileSelect(file);
+                                  }}
+                                >
+                                  Select
+                                </Button>
+                              )}
                               {viewMode === "grid" && (
                                 <div className="flex justify-between items-center px-1 mt-1">
                                   <span className="text-[11px] text-muted-foreground font-mono uppercase truncate max-w-[70%]">

@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
 import Link from "next/link";
 import type { LetterField } from "@/modules/humanresources/letter-fields";
+import { LetterPdfAttachment } from "@/modules/document-management/letter-pdf-attachment";
 import {
   HrFormsPanel,
   type LetterDesign,
@@ -662,25 +663,31 @@ export function DocumentRegister({
                     ? "Receive a letter"
                     : "New document"}
             </h2>
-            {!key && !useDesigner && draft.direction === "incoming" && (
-              <label className={field}>
-                Attach the received PDF (optional)
-                <Input
-                  type="file"
-                  accept="application/pdf"
-                  onChange={(event) => {
-                    const attachment = event.target.files?.[0] ?? null;
-                    setFile(attachment);
-                    if (attachment)
-                      setDraft((current) => ({
-                        ...current,
-                        subject:
-                          current.subject ||
-                          attachment.name.replace(/\.pdf$/i, "").slice(0, 255),
-                      }));
-                  }}
-                />
-              </label>
+            {!key && (
+              <LetterPdfAttachment
+                label={
+                  !useDesigner && draft.direction === "incoming"
+                    ? "Received PDF (optional)"
+                    : "Original PDF (optional)"
+                }
+                value={file}
+                disabled={busy}
+                onChange={(attachment) => {
+                  setFile(attachment);
+                  if (
+                    attachment &&
+                    !useDesigner &&
+                    draft.direction === "incoming"
+                  ) {
+                    setDraft((current) => ({
+                      ...current,
+                      subject:
+                        current.subject ||
+                        attachment.name.replace(/\.pdf$/i, "").slice(0, 255),
+                    }));
+                  }
+                }}
+              />
             )}
             {!useDesigner && (
               <label className={field}>
@@ -817,16 +824,6 @@ export function DocumentRegister({
                   }
                 />
               </fieldset>
-            )}
-            {!key && (useDesigner || draft.direction !== "incoming") && (
-              <label className={field}>
-                Original PDF (optional, up to 4 MB)
-                <Input
-                  type="file"
-                  accept="application/pdf"
-                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                />
-              </label>
             )}
             {!useDesigner && <Button disabled={busy}>Save draft</Button>}
           </form>
