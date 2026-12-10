@@ -16,7 +16,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useTenantModuleAccess } from "@/hooks/use-tenant-module-access";
 import axios from "axios";
 import api from "@/lib/api";
-import { isTenantSession } from "@/lib/runtime-context";
+import { getTenantId, isTenantSession } from "@/lib/runtime-context";
 
 const MAX_PDF_BYTES = 4 * 1024 * 1024;
 
@@ -167,6 +167,7 @@ export function LetterPdfAttachment({
               {loading && <p role="status">Reading the selected PDF…</p>}
               {error && <p role="alert">{error}</p>}
               <FileManagerClient
+                tenantName={getTenantId() ?? undefined}
                 isPickerMode
                 onFileSelect={(file) => void chooseFromManager(file)}
                 acceptedFileTypes=".pdf,application/pdf"

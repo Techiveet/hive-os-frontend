@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
 import Link from "next/link";
+import { PdfDocumentButton } from "@/components/documents/pdf-document-button";
 import type { LetterField } from "@/modules/humanresources/letter-fields";
 import { LetterPdfAttachment } from "@/modules/document-management/letter-pdf-attachment";
 import {
@@ -925,6 +926,20 @@ export function DocumentRegister({
               >
                 Download PDF
               </Button>
+              <PdfDocumentButton
+                mode="print"
+                label="Print letter (A4)"
+                filename={record.reference + ".pdf"}
+                loadPdf={async () =>
+                  (
+                    await api.get<Blob>(
+                      base + "/records/" + record.id + "/pdf",
+                      { responseType: "blob" },
+                    )
+                  ).data
+                }
+                errorMessage="Could not open the letter PDF for printing."
+              />
               {record.attachment_name && (
                 <Button
                   variant="outline"

@@ -227,38 +227,6 @@ function plainTextToLetterHtml(value: string): string {
     .join("");
 }
 
-async function waitForDocumentImages(element: HTMLElement): Promise<void> {
-  const images = Array.from(element.querySelectorAll("img"));
-  await Promise.all(
-    images.map((image) => {
-      if (image.complete && image.naturalWidth > 0) return Promise.resolve();
-
-      return new Promise<void>((resolve, reject) => {
-        const timeoutId = window.setTimeout(
-          () => reject(new Error(`Timed out loading image: ${image.alt || "document image"}`)),
-          15_000
-        );
-        image.addEventListener(
-          "load",
-          () => {
-            window.clearTimeout(timeoutId);
-            resolve();
-          },
-          { once: true }
-        );
-        image.addEventListener(
-          "error",
-          () => {
-            window.clearTimeout(timeoutId);
-            reject(new Error(`Unable to load image: ${image.alt || "document image"}`));
-          },
-          { once: true }
-        );
-      });
-    })
-  );
-}
-
 // ==========================================
 // 1. EMPLOYEE 360 PROFILE DIALOG
 // ==========================================
@@ -728,6 +696,15 @@ export type LetterDesign = {
 
 type LetterTemplate = Pick<HrLetterTemplate, "id" | "title" | "body_html" | "fields"> & { version?: number };
 
+const standardLetterFields = {
+  system_employee_name: "Employee name",
+  system_employee_id: "Employee ID",
+  system_position: "Position",
+  system_salary: "Gross salary",
+  system_institution: "Institution",
+  system_letter_date: "Letter date",
+};
+
 export function HrFormsPanel({
   registry = false,
   initial,
@@ -864,8 +841,6 @@ export function HrFormsPanel({
   // Fetch Public Branding Settings for Logo & Company Details
   const {
     data: brandData,
-    isPending: isBrandPending,
-    isError: isBrandError,
   } = useQuery<{ data: PublicBrandSettings }>({
     queryKey: ["publicBrandSettings", "hr-forms", scope],
     queryFn: async () => {
@@ -927,14 +902,6 @@ export function HrFormsPanel({
     },
   });
 
-  // Do not keep Print locked on background refetches or a missing letterhead image.
-  // The preview already falls back to the typed organization header.
-  const brandAssetsReady =
-    (!isBrandPending || isBrandError) &&
-    (!brand || brandAssetsQuery.isSuccess || brandAssetsQuery.isError);
-  const printBlockedReason = !brandAssetsReady
-    ? "Organization letterhead is still loading…"
-    : null;
   const headerImageSrc =
     brandAssetsQuery.data?.header || getBackendStorageUrl(configuredHeaderUrl) || null;
   const footerImageSrc =
@@ -982,11 +949,11 @@ export function HrFormsPanel({
   );
 
   // Template Body Editor Content
-  const getInitialContent = (tplId: string, employee: string, employeeNumber: string, position: string, salary: string) => {
+  const getInitialContent = (tplId: string) => {
     if (tplId === "institutional") return initial?.body_html ?? "<p></p>";
-    const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-    const [emp, empId, pos, sal] = [employee, employeeNumber, position, salary].map(escape);
-    const institution = escape(registry ? (brand?.app_title || "the institution") : "Hive Enterprise Solutions");
+    const [emp, empId, pos, sal, institution] = [
+      "system_employee_name", "system_employee_id", "system_position", "system_salary", "system_institution",
+    ].map(letterFieldToken);
     if (tplId.startsWith("custom:")) {
       const customTemplate = customLetterTemplates.find(
         (template) => `custom:${template.id}` === tplId
@@ -1009,7 +976,7 @@ export function HrFormsPanel({
       case "clearance_form":
         return `<p><strong>OFFICIAL EMPLOYEE CLEARANCE CERTIFICATE</strong></p><p>This clearance form confirms that employee <strong>${emp}</strong> (ID: <strong>${empId}</strong>) has successfully returned all company assets, cleared outstanding financial advances, and completed departmental handovers.</p><ul><li>IT Assets & Laptop: Cleared</li><li>Finance & Per Diem Advances: Cleared</li><li>HR Identity Card: Surrendered</li></ul>`;
       case "transfer_letter":
-        return `<p><strong>NOTICE OF INTERNAL TRANSFER & ASSIGNMENT</strong></p><p>Dear <strong>${emp}</strong>,</p><p>You are hereby officially notified that effective from <strong>${registry ? formattedLetterDate : new Date().toLocaleDateString()}</strong>, your assignment is transferred to the position of <strong>${pos}</strong> within ${institution}.</p><p>All terms and conditions of your primary contract remain in full force.</p>`;
+        return `<p><strong>NOTICE OF INTERNAL TRANSFER & ASSIGNMENT</strong></p><p>Dear <strong>${emp}</strong>,</p><p>You are hereby officially notified that effective from <strong>${letterFieldToken("system_letter_date")}</strong>, your assignment is transferred to the position of <strong>${pos}</strong> within ${institution}.</p><p>All terms and conditions of your primary contract remain in full force.</p>`;
       case "warning_letter":
         return `<p><strong>ADMINISTRATIVE DISCIPLINARY WARNING NOTICE</strong></p><p>Dear <strong>${emp}</strong> (ID: <strong>${empId}</strong>),</p><p>This formal notice is issued in accordance with Ethiopian Labour Proclamation No. 1156/2019 regarding attendance and performance standards.</p><p>Please treat this document as a formal written warning (የጽሁፍ ማስጠንቀቂያ) to adhere strictly to operational protocols.</p>`;
       case "guarantor_form":
@@ -1019,19 +986,20 @@ export function HrFormsPanel({
     }
   };
 
-  const [editorContent, setEditorContent] = useState(() =>
-    getInitialContent(selectedTemplate, employeeName, employeeId, positionTitle, salaryAmount)
-  );
-  const renderedContent = mergeLetterFields(editorContent, letterFields, fieldValues);
+  const [editorContent, setEditorContent] = useState(() => getInitialContent(selectedTemplate));
+  const renderedContent = mergeLetterFields(editorContent, [
+    ...Object.entries(standardLetterFields).map(([key, label]): LetterField => ({ key, label, type: "text", required: false })),
+    ...letterFields,
+  ], {
+    system_employee_name: employeeName,
+    system_employee_id: employeeId,
+    system_position: positionTitle,
+    system_salary: salaryAmount,
+    system_institution: registry ? (brand?.app_title || "the institution") : "Hive Enterprise Solutions",
+    system_letter_date: formattedLetterDate,
+    ...fieldValues,
+  });
   const currentTemplate = customLetterTemplates.find((template) => `custom:${template.id}` === selectedTemplate);
-
-  useEffect(() => {
-    if (selectedTemplate.startsWith("custom:") || selectedTemplate === "institutional") return;
-
-    setEditorContent(
-      getInitialContent(selectedTemplate, employeeName, employeeId, positionTitle, salaryAmount)
-    );
-  }, [selectedTemplate, employeeName, employeeId, positionTitle, salaryAmount]);
 
   const templates = [
     ...(registry ? [
@@ -1058,7 +1026,7 @@ export function HrFormsPanel({
     setSelectedTemplate(tplId);
     setLetterFields(customLetterTemplates.find((template) => `custom:${template.id}` === tplId)?.fields ?? []);
     setFieldValues({});
-    setEditorContent(getInitialContent(tplId, employeeName, employeeId, positionTitle, salaryAmount));
+    setEditorContent(getInitialContent(tplId));
   };
 
   const createLetterTemplateMutation = useMutation({
@@ -1406,51 +1374,12 @@ export function HrFormsPanel({
     }
   };
 
-  const prepareLetterForOutput = async () => {
-    const element = document.getElementById("hr-printable-letter");
-    if (!element) throw new Error("The letter preview is not available.");
-    if (!brandAssetsReady) {
-      throw new Error("Organization branding is still loading. Try Print again in a moment.");
-    }
-
-    element.classList.add("letter-exporting");
-    await new Promise<void>((resolve) =>
-      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()))
-    );
-    await waitForDocumentImages(element);
-
-    return element;
-  };
-
-  const handlePrint = async () => {
+  const handleDownloadPdf = async (mode: "download" | "save" | "print" = "download") => {
     if (fieldFormRef.current && !fieldFormRef.current.reportValidity()) return;
+    const preview = mode === "print" ? window.open("", "_blank") : null;
+    if (preview) preview.opener = null;
     setIsDocumentBusy(true);
     try {
-      const element = await prepareLetterForOutput();
-      window.addEventListener(
-        "afterprint",
-        () => {
-          element.classList.remove("letter-exporting");
-          setIsDocumentBusy(false);
-        },
-        { once: true }
-      );
-      window.print();
-      window.setTimeout(() => {
-        element.classList.remove("letter-exporting");
-        setIsDocumentBusy(false);
-      }, 1_500);
-    } catch (error) {
-      setIsDocumentBusy(false);
-      toast.error(error instanceof Error ? error.message : "Unable to prepare the letter for printing.");
-    }
-  };
-
-  const handleDownloadPdf = async (saveDraft = false) => {
-    if (fieldFormRef.current && !fieldFormRef.current.reportValidity()) return;
-    setIsDocumentBusy(true);
-    try {
-      toast.info("Generating official A4 PDF letter…");
       const pdfSealImage =
         includeSeal && sealImage ? await normalizeSealDataUrl(sealImage) : null;
       const design: LetterDesign = {
@@ -1469,7 +1398,7 @@ export function HrFormsPanel({
           seal_position_y: pdfSealImage ? sealPosition?.y ?? null : null,
           seal_rotation_deg: pdfSealImage ? sealRotationDeg : null,
       };
-      if (saveDraft && onFile) {
+      if (mode === "save" && onFile) {
         await onFile(design);
         return;
       }
@@ -1501,6 +1430,11 @@ export function HrFormsPanel({
         filenameMatch?.[1] ||
         `Official_Letter_${selectedTemplate}_${referenceCode.replaceAll("/", "-")}.pdf`;
       const objectUrl = URL.createObjectURL(blob);
+      if (preview && !preview.closed) {
+        preview.location.replace(objectUrl);
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+        return;
+      }
       setGeneratedPdf({ url: objectUrl, filename });
       window.requestAnimationFrame(() => {
         document.getElementById("hr-generated-pdf-download")?.click();
@@ -1508,6 +1442,7 @@ export function HrFormsPanel({
 
       toast.success("A4 PDF is ready with the organization letterhead.");
     } catch (error) {
+      preview?.close();
       toast.error(error instanceof Error ? error.message : "Unable to generate the PDF.");
     } finally {
       setIsDocumentBusy(false);
@@ -1529,7 +1464,7 @@ export function HrFormsPanel({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {onFile && (
-              <Button type="button" disabled={isDocumentBusy} onClick={() => void handleDownloadPdf(true)}>
+              <Button type="button" disabled={isDocumentBusy} onClick={() => void handleDownloadPdf("save")}>
                 Save designed draft
               </Button>
             )}
@@ -1562,7 +1497,7 @@ export function HrFormsPanel({
               variant="outline"
               disabled={isDocumentBusy}
               onClick={() => {
-                setEditorContent(getInitialContent(selectedTemplate, employeeName, employeeId, positionTitle, salaryAmount));
+                setEditorContent(getInitialContent(selectedTemplate));
                 toast.info("Template content reset.");
               }}
             >
@@ -1579,20 +1514,13 @@ export function HrFormsPanel({
             </Button>
             <Button
               type="button"
-              onClick={handlePrint}
-              disabled={isDocumentBusy || !brandAssetsReady}
-              title={printBlockedReason ?? undefined}
-              aria-describedby={printBlockedReason ? "hr-print-blocked-reason" : undefined}
+              onClick={() => void handleDownloadPdf("print")}
+              disabled={isDocumentBusy}
               className="bg-amber-400 font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-60"
             >
               <Printer aria-hidden="true" className="mr-2 h-4 w-4" />
-              {printBlockedReason ? "Preparing print…" : "Print Letter (A4)"}
+              Print Letter (A4)
             </Button>
-            {printBlockedReason ? (
-              <p id="hr-print-blocked-reason" className="basis-full text-xs font-medium text-amber-700 dark:text-amber-300">
-                {printBlockedReason}
-              </p>
-            ) : null}
             {generatedPdf ? (
               <Button asChild type="button" variant="outline">
                 <a
@@ -1608,26 +1536,6 @@ export function HrFormsPanel({
           </div>
         </div>
 
-        {(canDesignFields || letterFields.length > 0) && (
-          <div className="mt-5">
-            <LetterFieldsPanel
-              fields={letterFields}
-              values={fieldValues}
-              canDesign={canDesignFields}
-              inputForm={fieldFormRef}
-              onAdd={(field) => {
-                setLetterFields((fields) => [...fields, field]);
-                letterEditorRef.current?.insertText(letterFieldToken(field.key));
-              }}
-              onInsert={(field) => letterEditorRef.current?.insertText(letterFieldToken(field.key))}
-              onRemove={(field) => {
-                setLetterFields((fields) => fields.filter((item) => item.key !== field.key));
-                setEditorContent((html) => html.replaceAll(letterFieldToken(field.key), ""));
-              }}
-              onValue={(key, value) => setFieldValues((current) => ({ ...current, [key]: value }))}
-            />
-          </div>
-        )}
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)]">
           {/* TEMPLATE & PARAMETER SIDEBAR */}
           <div className="min-w-0 space-y-4">
@@ -1668,7 +1576,7 @@ export function HrFormsPanel({
             </div>
 
             <div className="space-y-3 rounded-xl border p-4 bg-slate-50 dark:bg-slate-900">
-              <Label className="text-xs font-bold uppercase">Pre-fill Parameters</Label>
+              <h3 className="text-xs font-bold uppercase">Pre-fill Parameters</h3>
               <div>
                 <Label htmlFor="tpl-emp">Employee Name</Label>
                 <Input
@@ -1778,6 +1686,27 @@ export function HrFormsPanel({
                   Printed as <span className="font-mono font-semibold">{referenceCode}</span>
                 </p>
               </div>
+
+              {(canDesignFields || letterFields.length > 0) && (
+                <div className="border-t pt-3">
+                  <LetterFieldsPanel
+                    fields={letterFields}
+                    values={fieldValues}
+                    canDesign={canDesignFields}
+                    inputForm={fieldFormRef}
+                    onAdd={(field) => {
+                      setLetterFields((fields) => [...fields, field]);
+                      letterEditorRef.current?.insertText(letterFieldToken(field.key));
+                    }}
+                    onInsert={(field) => letterEditorRef.current?.insertText(letterFieldToken(field.key))}
+                    onRemove={(field) => {
+                      setLetterFields((fields) => fields.filter((item) => item.key !== field.key));
+                      setEditorContent((html) => html.replaceAll(letterFieldToken(field.key), ""));
+                    }}
+                    onValue={(key, value) => setFieldValues((current) => ({ ...current, [key]: value }))}
+                  />
+                </div>
+              )}
 
               <section
                 aria-labelledby="authorization-prefill-heading"
@@ -2137,51 +2066,6 @@ export function HrFormsPanel({
 
           {/* PRINT-ONLY & A4 SPECIFIC STYLES */}
           <style dangerouslySetInnerHTML={{ __html: `
-            @page {
-              size: A4 portrait;
-              margin: 0;
-            }
-            #hr-printable-letter .letter-rendered-body {
-              display: none;
-            }
-            #hr-printable-letter.letter-exporting {
-              border: 0 !important;
-              border-radius: 0 !important;
-              box-shadow: none !important;
-            }
-            #hr-printable-letter.letter-exporting .letter-editor-chrome {
-              display: none !important;
-            }
-            #hr-printable-letter.letter-exporting .letter-rendered-body {
-              display: block !important;
-              flex: none !important;
-            }
-            #hr-printable-letter.letter-exporting .letter-screen-only,
-            #hr-printable-letter.letter-exporting .letter-export-hidden {
-              display: none !important;
-            }
-            #hr-printable-letter .letter-signature-image,
-            #hr-printable-letter .letter-seal-image {
-              display: block;
-              visibility: visible;
-              opacity: 1;
-            }
-            #hr-printable-letter.letter-exporting .letter-seal-positioner {
-              display: block !important;
-              width: var(--seal-print-size) !important;
-              height: var(--seal-print-size) !important;
-              background: transparent !important;
-              box-shadow: none !important;
-              cursor: default !important;
-              outline: 0 !important;
-            }
-            #hr-printable-letter.letter-exporting .letter-seal-rotated,
-            #hr-printable-letter.letter-exporting .letter-seal-image {
-              display: block !important;
-              width: 100% !important;
-              height: 100% !important;
-              object-fit: contain !important;
-            }
             #hr-printable-letter .letter-rendered-body p {
               margin: 0 0 1rem;
             }
@@ -2201,87 +2085,6 @@ export function HrFormsPanel({
             #hr-printable-letter .letter-rendered-body ol {
               list-style: decimal;
             }
-            @media print {
-              html, body {
-                width: 210mm !important;
-                height: 297mm !important;
-                margin: 0 !important;
-                padding: 0 !important;
-                background: white !important;
-              }
-              body * {
-                visibility: hidden !important;
-              }
-              #hr-printable-letter, #hr-printable-letter * {
-                visibility: visible !important;
-              }
-              #hr-printable-letter {
-                position: fixed !important;
-                left: 0 !important;
-                top: 0 !important;
-                width: 210mm !important;
-                height: 297mm !important;
-                min-height: 0 !important;
-                margin: 0 !important;
-                padding: 0 !important;
-                border: none !important;
-                border-radius: 0 !important;
-                box-shadow: none !important;
-                background: white !important;
-                color: black !important;
-                box-sizing: border-box !important;
-                overflow: hidden !important;
-                -webkit-print-color-adjust: exact !important;
-                print-color-adjust: exact !important;
-              }
-              #hr-printable-letter .letter-editor-chrome,
-              #hr-printable-letter .letter-screen-only,
-              #hr-printable-letter .letter-export-hidden {
-                display: none !important;
-              }
-              #hr-printable-letter .letter-rendered-body {
-                display: block !important;
-                flex: none !important;
-              }
-              #hr-printable-letter > header,
-              #hr-printable-letter .letter-metadata {
-                display: block !important;
-                visibility: visible !important;
-                opacity: 1 !important;
-                position: relative !important;
-                z-index: 2 !important;
-              }
-              #hr-printable-letter .letter-metadata,
-              #hr-printable-letter .letter-metadata * {
-                color: #020617 !important;
-              }
-              #hr-printable-letter .letter-metadata dd {
-                border-bottom-color: #0e7490 !important;
-              }
-              #hr-printable-letter .letter-signature-image,
-              #hr-printable-letter .letter-seal-image {
-                display: block !important;
-                visibility: visible !important;
-                opacity: 1 !important;
-                break-inside: avoid !important;
-              }
-              #hr-printable-letter .letter-seal-positioner {
-                display: block !important;
-                width: var(--seal-print-size) !important;
-                height: var(--seal-print-size) !important;
-                background: transparent !important;
-                box-shadow: none !important;
-                cursor: default !important;
-                outline: 0 !important;
-              }
-              #hr-printable-letter .letter-seal-rotated,
-              #hr-printable-letter .letter-seal-image {
-                display: block !important;
-                width: 100% !important;
-                height: 100% !important;
-                object-fit: contain !important;
-              }
-            }
           ` }} />
 
           {/* EDITABLE RICH TEXT A4 DOCUMENT CANVAS */}
@@ -2289,7 +2092,7 @@ export function HrFormsPanel({
             ref={letterCanvasRef}
             id="hr-printable-letter"
             aria-label={`${templates.find((template) => template.id === selectedTemplate)?.name || "HR letter"} preview`}
-            className="relative mx-auto flex h-[297mm] w-full min-w-0 max-w-[210mm] flex-col overflow-hidden rounded-2xl border border-slate-300 bg-white text-slate-950 shadow-2xl"
+            className="relative mx-auto flex min-h-[297mm] w-full min-w-0 max-w-[210mm] flex-col rounded-2xl border border-slate-300 bg-white text-slate-950 shadow-2xl"
           >
             {registry && <p className="px-5 pt-3 text-xs font-medium text-slate-700">Draft preview</p>}
             {includeSeal && sealImage && sealPosition ? (
@@ -2415,10 +2218,12 @@ export function HrFormsPanel({
                   onOpenMediaPicker={() => setFilePickerPurpose("editor-media")}
                 />
               </div>
-              <div
-                className="letter-rendered-body mt-5 font-serif text-[12.5px] leading-7 text-slate-950"
-                dangerouslySetInnerHTML={{ __html: sanitizeRichText(renderedContent) }}
-              />
+              <details className="mt-5">
+                <summary className="cursor-pointer font-medium">Preview filled letter</summary>
+                <div className="letter-rendered-body mt-3 font-serif text-[12.5px] leading-7 text-slate-950"
+                  dangerouslySetInnerHTML={{ __html: sanitizeRichText(renderedContent) }}
+                />
+              </details>
 
               <section
                 ref={authorizationRef}

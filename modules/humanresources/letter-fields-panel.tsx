@@ -44,12 +44,11 @@ export function LetterFieldsPanel({
   if (!canDesign && !fields.length) return null;
 
   return (
-    <section className="rounded-lg border bg-card p-4">
-      <h3 className="font-semibold">Fill-in fields</h3>
+    <div className="space-y-3">
       {fields.length > 0 && (
         <form
           ref={inputForm}
-          className="mt-3 grid gap-3 md:grid-cols-2"
+          className="grid gap-3"
           onSubmit={(event) => event.preventDefault()}
         >
           {fields.map((field) => {
@@ -157,7 +156,7 @@ export function LetterFieldsPanel({
         <details className="mt-4">
           <summary className="cursor-pointer font-medium">Add a field</summary>
           <form
-            className="mt-3 grid gap-3 sm:grid-cols-2"
+            className="mt-3 grid gap-3"
             onSubmit={(event) => {
               event.preventDefault();
               const options = [
@@ -188,10 +187,11 @@ export function LetterFieldsPanel({
                   .replace(/[^a-z0-9]+/g, "_")
                   .replace(/^[^a-z]+|_+$/g, "")
                   .slice(0, 38) || "field";
-              let key = slug;
+              const base = slug.startsWith("system_") ? "custom_" + slug : slug;
+              let key = base;
               let suffix = 2;
               while (fields.some((field) => field.key === key)) {
-                key = slug + "_" + suffix++;
+                key = base + "_" + suffix++;
               }
               onAdd({
                 key,
@@ -261,6 +261,6 @@ export function LetterFieldsPanel({
           </form>
         </details>
       )}
-    </section>
+    </div>
   );
 }
