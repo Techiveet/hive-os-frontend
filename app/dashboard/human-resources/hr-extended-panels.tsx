@@ -1,6 +1,7 @@
 "use client";
 
 import { sanitizeRichText } from "@/lib/security/sanitize-rich-text";
+import api from "@/lib/api";
 import { SignaturePad } from "@/components/ui/signature-pad";
 import { fetchApprovalRoles } from "@/modules/workflow/api";
 import { RichTextEditor, type RichTextEditorRef } from "@/components/ui/rich-text-editor";
@@ -705,23 +706,53 @@ export { EmployeeRelationsPanel } from "./hr-relations-panel";
 // ==========================================
 // 4. HR FORMS & DOCUMENT GENERATOR PANEL
 // ==========================================
-export function HrFormsPanel() {
+export type LetterDesign = {
+  template_name: string;
+  body_html: string;
+  letter_date: string;
+  reference_code: string;
+  signer_name: string;
+  signer_title: string;
+  signature_image: string | null;
+  include_seal: boolean;
+  seal_image: string | null;
+  seal_size_mm: number | null;
+  seal_position_x: number | null;
+  seal_position_y: number | null;
+  seal_rotation_deg: number | null;
+};
+
+type LetterTemplate = Pick<HrLetterTemplate, "id" | "title" | "body_html">;
+
+export function HrFormsPanel({
+  registry = false,
+  initial,
+  onFile,
+}: {
+  registry?: boolean;
+  initial?: LetterDesign | null;
+  onFile?: (design: LetterDesign) => Promise<void>;
+} = {}) {
   const scope = getWorkspaceScopeKey();
   const queryClient = useQueryClient();
-  const [selectedTemplate, setSelectedTemplate] = useState("employment_confirmation");
-  const [employeeName, setEmployeeName] = useState("Abebe Bikila");
-  const [employeeId, setEmployeeId] = useState("EMP-0001");
-  const [positionTitle, setPositionTitle] = useState("Senior Software Engineer");
-  const [salaryAmount, setSalaryAmount] = useState("25,000");
+  const [selectedTemplate, setSelectedTemplate] = useState(registry ? "institutional" : "employment_confirmation");
+  const [employeeName, setEmployeeName] = useState(registry ? "" : "Abebe Bikila");
+  const [employeeId, setEmployeeId] = useState(registry ? "" : "EMP-0001");
+  const [positionTitle, setPositionTitle] = useState(registry ? "" : "Senior Software Engineer");
+  const [salaryAmount, setSalaryAmount] = useState(registry ? "" : "25,000");
 
-  const [signerName, setSignerName] = useState("Tewodros Kassahun");
-  const [signerTitle, setSignerTitle] = useState("Human Resources Director");
-  const [signerImage, setSignerImage] = useState<string | null>(null);
-  const [sealImage, setSealImage] = useState<string | null>(null);
-  const [sealSizeMm, setSealSizeMm] = useState(DEFAULT_SEAL_SIZE_MM);
-  const [sealPosition, setSealPosition] = useState<SealPosition | null>(null);
-  const [sealRotationDeg, setSealRotationDeg] = useState(0);
-  const [includeSeal, setIncludeSeal] = useState(true);
+  const [signerName, setSignerName] = useState(initial?.signer_name ?? (registry ? "" : "Tewodros Kassahun"));
+  const [signerTitle, setSignerTitle] = useState(initial?.signer_title ?? (registry ? "" : "Human Resources Director"));
+  const [signerImage, setSignerImage] = useState<string | null>(initial?.signature_image ?? null);
+  const [sealImage, setSealImage] = useState<string | null>(initial?.seal_image ?? null);
+  const [sealSizeMm, setSealSizeMm] = useState(initial?.seal_size_mm ?? DEFAULT_SEAL_SIZE_MM);
+  const [sealPosition, setSealPosition] = useState<SealPosition | null>(
+    initial?.seal_position_x != null && initial.seal_position_y != null
+      ? { x: initial.seal_position_x, y: initial.seal_position_y }
+      : null
+  );
+  const [sealRotationDeg, setSealRotationDeg] = useState(initial?.seal_rotation_deg ?? 0);
+  const [includeSeal, setIncludeSeal] = useState(initial?.include_seal ?? !registry);
   const [isSignaturePadOpen, setIsSignaturePadOpen] = useState(false);
   const [filePickerPurpose, setFilePickerPurpose] = useState<LetterFilePickerPurpose | null>(null);
   const [isFilePickerSelecting, setIsFilePickerSelecting] = useState(false);
@@ -753,15 +784,18 @@ export function HrFormsPanel() {
   } | null>(null);
 
   // Auto-incremented Reference Number Counter
-  const [refNum, setRefNum] = useState(894);
-  const [referencePrefix, setReferencePrefix] = useState("HE/HR");
-  const [letterDate, setLetterDate] = useState(getLocalDateInputValue);
+  const [refNum, setRefNum] = useState(initial ? Number(initial.reference_code.split("/").at(-1)) || 1 : registry ? 1 : 894);
+  const [referencePrefix, setReferencePrefix] = useState(initial?.reference_code.split("/").slice(0, -2).join("/") || (registry ? "REG" : "HE/HR"));
+  const [letterDate, setLetterDate] = useState(initial?.letter_date ?? getLocalDateInputValue());
   const sealMaxX = Math.max(0, 100 - (sealSizeMm / 210) * 100);
   const sealMaxY = Math.max(0, 100 - (sealSizeMm / 297) * 100);
 
-  const letterTemplatesQuery = useQuery<HrLetterTemplate[]>({
-    queryKey: ["hr-letter-templates", scope],
-    queryFn: fetchHrLetterTemplates,
+  const templateKey = [registry ? "registry-designer-templates" : "hr-letter-templates", scope];
+  const letterTemplatesQuery = useQuery<LetterTemplate[]>({
+    queryKey: templateKey,
+    queryFn: registry
+      ? async () => (await api.get<LetterTemplate[]>("/document-management/templates")).data
+      : fetchHrLetterTemplates,
   });
   const customLetterTemplates = Array.isArray(letterTemplatesQuery.data)
     ? letterTemplatesQuery.data
@@ -938,7 +972,11 @@ export function HrFormsPanel() {
   );
 
   // Template Body Editor Content
-  const getInitialContent = (tplId: string, emp: string, empId: string, pos: string, sal: string) => {
+  const getInitialContent = (tplId: string, employee: string, employeeNumber: string, position: string, salary: string) => {
+    if (tplId === "institutional") return initial?.body_html ?? "<p></p>";
+    const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    const [emp, empId, pos, sal] = [employee, employeeNumber, position, salary].map(escape);
+    const institution = escape(registry ? (brand?.app_title || "the institution") : "Hive Enterprise Solutions");
     if (tplId.startsWith("custom:")) {
       const customTemplate = customLetterTemplates.find(
         (template) => `custom:${template.id}` === tplId
@@ -948,14 +986,20 @@ export function HrFormsPanel() {
     }
 
     switch (tplId) {
+      case "office_memo":
+        return "<p><strong>Purpose</strong></p><p>State the reason for this memorandum.</p><p><strong>Action required</strong></p><p>Specify what the receiving office should do and by when.</p>";
+      case "official_response":
+        return "<p>Dear Sir or Madam,</p><p>We are writing in response to your correspondence.</p><p><strong>Response</strong></p><p>Record the institution’s response and any next steps.</p>";
+      case "receipt_acknowledgement":
+        return "<p>Dear Sir or Madam,</p><p>We acknowledge receipt of your correspondence.</p><p>Record the incoming reference, receipt date, and responsible office.</p>";
       case "employment_confirmation":
-        return `<p>To Whom It May Concern,</p><p>This is to certify that <strong>${emp}</strong> (Employee ID: <strong>${empId}</strong>) is a permanent full-time employee of <strong>Hive Enterprise Solutions</strong> working in the capacity of <strong>${pos}</strong>.</p><p>The employee currently earns a gross monthly salary of <strong>ETB ${sal}</strong> (Ethiopian Birr), subject to applicable Ethiopian statutory income tax (Proc. 979/2016) and pension deductions (7%).</p><p>This letter is issued upon the request of the employee for official bank / financial reference purposes.</p>`;
+        return `<p>To Whom It May Concern,</p><p>This is to certify that <strong>${emp}</strong> (Employee ID: <strong>${empId}</strong>) is a permanent full-time employee of <strong>${institution}</strong> working in the capacity of <strong>${pos}</strong>.</p><p>The employee currently earns a gross monthly salary of <strong>ETB ${sal}</strong> (Ethiopian Birr), subject to applicable Ethiopian statutory income tax (Proc. 979/2016) and pension deductions (7%).</p><p>This letter is issued upon the request of the employee for official bank / financial reference purposes.</p>`;
       case "experience_certificate":
-        return `<p>To Whom It May Concern,</p><p>This letter certifies that <strong>${emp}</strong> (ID: <strong>${empId}</strong>) was employed with <strong>Hive Enterprise Solutions</strong> as <strong>${pos}</strong>.</p><p>During their tenure, they demonstrated outstanding technical competence, professionalism, and dedication to duty. Their services were satisfactory in all respects.</p>`;
+        return `<p>To Whom It May Concern,</p><p>This letter certifies that <strong>${emp}</strong> (ID: <strong>${empId}</strong>) was employed with <strong>${institution}</strong> as <strong>${pos}</strong>.</p><p>During their tenure, they demonstrated outstanding technical competence, professionalism, and dedication to duty. Their services were satisfactory in all respects.</p>`;
       case "clearance_form":
         return `<p><strong>OFFICIAL EMPLOYEE CLEARANCE CERTIFICATE</strong></p><p>This clearance form confirms that employee <strong>${emp}</strong> (ID: <strong>${empId}</strong>) has successfully returned all company assets, cleared outstanding financial advances, and completed departmental handovers.</p><ul><li>IT Assets & Laptop: Cleared</li><li>Finance & Per Diem Advances: Cleared</li><li>HR Identity Card: Surrendered</li></ul>`;
       case "transfer_letter":
-        return `<p><strong>NOTICE OF INTERNAL TRANSFER & ASSIGNMENT</strong></p><p>Dear <strong>${emp}</strong>,</p><p>You are hereby officially notified that effective from <strong>${new Date().toLocaleDateString()}</strong>, your assignment is transferred to the position of <strong>${pos}</strong> within Hive Enterprise Solutions.</p><p>All terms and conditions of your primary contract remain in full force.</p>`;
+        return `<p><strong>NOTICE OF INTERNAL TRANSFER & ASSIGNMENT</strong></p><p>Dear <strong>${emp}</strong>,</p><p>You are hereby officially notified that effective from <strong>${registry ? formattedLetterDate : new Date().toLocaleDateString()}</strong>, your assignment is transferred to the position of <strong>${pos}</strong> within ${institution}.</p><p>All terms and conditions of your primary contract remain in full force.</p>`;
       case "warning_letter":
         return `<p><strong>ADMINISTRATIVE DISCIPLINARY WARNING NOTICE</strong></p><p>Dear <strong>${emp}</strong> (ID: <strong>${empId}</strong>),</p><p>This formal notice is issued in accordance with Ethiopian Labour Proclamation No. 1156/2019 regarding attendance and performance standards.</p><p>Please treat this document as a formal written warning (የጽሁፍ ማስጠንቀቂያ) to adhere strictly to operational protocols.</p>`;
       case "guarantor_form":
@@ -970,7 +1014,7 @@ export function HrFormsPanel() {
   );
 
   useEffect(() => {
-    if (selectedTemplate.startsWith("custom:")) return;
+    if (selectedTemplate.startsWith("custom:") || selectedTemplate === "institutional") return;
 
     setEditorContent(
       getInitialContent(selectedTemplate, employeeName, employeeId, positionTitle, salaryAmount)
@@ -978,6 +1022,12 @@ export function HrFormsPanel() {
   }, [selectedTemplate, employeeName, employeeId, positionTitle, salaryAmount]);
 
   const templates = [
+    ...(registry ? [
+      { id: "institutional", name: initial?.template_name || "Institutional letter", icon: FileText },
+      { id: "office_memo", name: "Internal memorandum", icon: FileText },
+      { id: "official_response", name: "Official response", icon: FileCheck },
+      { id: "receipt_acknowledgement", name: "Acknowledgement of receipt", icon: FileCheck },
+    ] : []),
     { id: "employment_confirmation", name: "Employment Confirmation Letter", icon: FileCheck },
     { id: "experience_certificate", name: "Work Experience Certificate", icon: Award },
     { id: "clearance_form", name: "Employee Clearance Letter", icon: UserMinus },
@@ -998,10 +1048,13 @@ export function HrFormsPanel() {
   };
 
   const createLetterTemplateMutation = useMutation({
-    mutationFn: createHrLetterTemplate,
+    mutationFn: registry
+      ? async (payload: { title: string; body_html: string }) =>
+          (await api.post<LetterTemplate>("/document-management/templates", payload)).data
+      : createHrLetterTemplate,
     onSuccess: (template) => {
-      queryClient.setQueryData<HrLetterTemplate[]>(
-        ["hr-letter-templates", scope],
+      queryClient.setQueryData<LetterTemplate[]>(
+        templateKey,
         (current) =>
           [...(current ?? []), template].sort((left, right) =>
             left.title.localeCompare(right.title)
@@ -1366,21 +1419,13 @@ export function HrFormsPanel() {
     }
   };
 
-  const handleDownloadPdf = async () => {
+  const handleDownloadPdf = async (saveDraft = false) => {
     setIsDocumentBusy(true);
     try {
       toast.info("Generating official A4 PDF letter…");
       const pdfSealImage =
         includeSeal && sealImage ? await normalizeSealDataUrl(sealImage) : null;
-      const response = await fetch(`${getBackendApiRoot()}/hr/forms/pdf`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/pdf",
-          ...getAuthHeaders(),
-          ...getTenantHeaders(),
-        },
-        body: JSON.stringify({
+      const design: LetterDesign = {
           template_name:
             templates.find((template) => template.id === selectedTemplate)?.name || "HR Letter",
           body_html: editorContent,
@@ -1395,7 +1440,21 @@ export function HrFormsPanel() {
           seal_position_x: pdfSealImage ? sealPosition?.x ?? null : null,
           seal_position_y: pdfSealImage ? sealPosition?.y ?? null : null,
           seal_rotation_deg: pdfSealImage ? sealRotationDeg : null,
-        }),
+      };
+      if (saveDraft && onFile) {
+        await onFile(design);
+        return;
+      }
+      const endpoint = registry ? "document-management/letters/pdf" : "hr/forms/pdf";
+      const response = await fetch(`${getBackendApiRoot()}/${endpoint}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/pdf",
+          ...getAuthHeaders(),
+          ...getTenantHeaders(),
+        },
+        body: JSON.stringify(design),
       });
 
       if (!response.ok) {
@@ -1434,13 +1493,18 @@ export function HrFormsPanel() {
           <div>
             <h2 className="text-xl font-black flex items-center gap-2">
               <FileText aria-hidden="true" className="h-5 w-5 text-amber-500" />
-              HR Form Templates & Official Letter Generator
+              {registry ? "Letter designer" : "HR Form Templates & Official Letter Generator"}
             </h2>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
               Interactive Rich Text Editor for HR documents with digital signature & official company stamp.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {onFile && (
+              <Button type="button" disabled={isDocumentBusy} onClick={() => void handleDownloadPdf(true)}>
+                Save designed draft
+              </Button>
+            )}
             <Button
               type="button"
               onClick={() => setIsNewLetterOpen(true)}
@@ -1462,7 +1526,7 @@ export function HrFormsPanel() {
             </Button>
             <Button
               type="button"
-              onClick={handleDownloadPdf}
+              onClick={() => void handleDownloadPdf()}
               disabled={isDocumentBusy}
               className="bg-emerald-700 font-bold text-white hover:bg-emerald-800"
             >
@@ -1975,7 +2039,9 @@ export function HrFormsPanel() {
                   </div>
                 ) : (
                   <p className="text-xs text-slate-600 dark:text-slate-300">
-                    No uploaded seal selected. The generated organization stamp will be used.
+                    {registry
+                      ? "Select your institution’s seal to include it in the letter."
+                      : "No uploaded seal selected. The generated organization stamp will be used."}
                   </p>
                 )}
                 <Button
@@ -2161,6 +2227,7 @@ export function HrFormsPanel() {
             aria-label={`${templates.find((template) => template.id === selectedTemplate)?.name || "HR letter"} preview`}
             className="relative mx-auto flex h-[297mm] w-full min-w-0 max-w-[210mm] flex-col overflow-hidden rounded-2xl border border-slate-300 bg-white text-slate-950 shadow-2xl"
           >
+            {registry && <p className="px-5 pt-3 text-xs font-medium text-slate-700">Draft preview</p>}
             {includeSeal && sealImage && sealPosition ? (
               <div
                 className="letter-seal-positioner absolute z-20 cursor-move touch-none select-none"
@@ -2245,7 +2312,7 @@ export function HrFormsPanel() {
                         {brand?.app_title || "HIVE.OS"}
                       </p>
                       <p className="text-xs font-bold text-cyan-800">
-                        Human Resources Management Department
+                        {registry ? "Institutional Correspondence" : "Human Resources Management Department"}
                       </p>
                     </div>
                   </div>
@@ -2278,7 +2345,8 @@ export function HrFormsPanel() {
                   ref={letterEditorRef}
                   value={editorContent}
                   onChange={setEditorContent}
-                  placeholder="Edit your HR letter body content..."
+                  ariaLabel="Letter text"
+                  placeholder="Edit your letter body content..."
                   appearance="document"
                   onOpenMediaPicker={() => setFilePickerPurpose("editor-media")}
                 />
@@ -2311,11 +2379,11 @@ export function HrFormsPanel() {
                   <p className="font-sans text-sm font-bold">{signerName}</p>
                   <p className="text-xs font-semibold text-slate-700">{signerTitle}</p>
                   <p className="letter-export-hidden font-mono text-[11px] text-slate-600">
-                    Workflow approved · {letterDate}
+                    {registry ? "Prepared" : "Workflow approved"} · {letterDate}
                   </p>
                 </div>
 
-                {includeSeal ? (
+                {includeSeal && (!registry || sealImage) ? (
                   sealImage ? (
                     sealPosition ? (
                       <div aria-hidden="true" className="h-24 w-24 shrink-0" />

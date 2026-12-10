@@ -3,6 +3,11 @@
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
+import Link from "next/link";
+import {
+  HrFormsPanel,
+  type LetterDesign,
+} from "../human-resources/hr-extended-panels";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +34,10 @@ type Draft = {
   related_reference: string;
   body_html: string;
   template_id: string;
+  office: string;
+  priority: string;
+  due_date: string;
+  source_module: string;
 };
 type Summary = Omit<Draft, "template_id" | "body_html"> & {
   id: number;
@@ -40,6 +49,11 @@ type Summary = Omit<Draft, "template_id" | "body_html"> & {
 };
 type Detail = Summary & {
   body_html: string;
+  letter_design: LetterDesign | null;
+  workflow_run_id: string | null;
+  dispatched_at: string | null;
+  acknowledged_at: string | null;
+  registered_pdf_sha256: string | null;
   history: {
     version: number;
     action: string;
@@ -73,6 +87,10 @@ function blank(): Draft {
     related_reference: "",
     body_html: "",
     template_id: "",
+    office: "",
+    priority: "normal",
+    due_date: "",
+    source_module: "",
   };
 }
 function message(error: unknown) {
@@ -100,7 +118,30 @@ const actions: Record<Status, string[]> = {
   archived: [],
 };
 
-export function DocumentRegister() {
+const sources = {
+  inventory: { label: "Inventory", href: "/dashboard/inventory/documents" },
+  procurement: { label: "Procurement receipts", href: "/dashboard/procurement/receiving" },
+  "human-resources": {
+    label: "Human Resources",
+    href: "/dashboard/human-resources/forms",
+  },
+  warehouse: { label: "Warehouse movements", href: "/dashboard/warehouse/movements" },
+  finance: { label: "Finance", href: "/dashboard/finance" },
+  "project-management": {
+    label: "Project Management",
+    href: "/dashboard/project-management",
+  },
+};
+
+export function DocumentRegister({
+  initialRecord,
+  initialSource,
+  initialReference,
+}: {
+  initialRecord: number | null;
+  initialSource: string;
+  initialReference: string;
+}) {
   const { hasPermission } = usePermissions();
   const scope = getTenantId() ?? "central";
   const [importHr, setImportHr] = useState(false);
@@ -120,8 +161,8 @@ export function DocumentRegister() {
   const cache = useQueryClient();
   const [mode, setMode] = useState<
     "register" | "record" | "editor" | "templates"
-  >("register");
-  const [key, setKey] = useState<number | null>(null);
+  >(initialRecord ? "record" : "register");
+  const [key, setKey] = useState<number | null>(initialRecord);
   const [version, setVersion] = useState(0);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -130,8 +171,21 @@ export function DocumentRegister() {
   const [direction, setDirection] = useState("");
   const [from, setFrom] = useState("");
   const [until, setUntil] = useState("");
-  const filters = { q: query, status, direction, from, until };
+  const [priorityFilter, setPriorityFilter] = useState("");
+  const [overdue, setOverdue] = useState(false);
+  const filters = {
+    q: query,
+    status,
+    direction,
+    from,
+    until,
+    priority: priorityFilter,
+    overdue: overdue ? 1 : undefined,
+  };
   const [draft, setDraft] = useState<Draft>(blank);
+  const [useDesigner, setUseDesigner] = useState(false);
+  const [initialDesign, setInitialDesign] = useState<LetterDesign | null>(null);
+  const [deliveryNote, setDeliveryNote] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [template, setTemplate] = useState<Template>({
     id: 0,
@@ -168,6 +222,7 @@ export function DocumentRegister() {
   function changeMode(next: typeof mode) {
     setError("");
     setNote("");
+    setDeliveryNote("");
     setMode(next);
   }
   function openRecord(record: Detail) {
@@ -188,10 +243,12 @@ export function DocumentRegister() {
       setBusy(false);
     }
   }
-  function edit(record?: Detail) {
+  function edit(record?: Detail, designer = false) {
     setKey(record?.id ?? null);
     setVersion(record?.version ?? 0);
     setFile(null);
+    setUseDesigner(designer || Boolean(record?.letter_design));
+    setInitialDesign(record?.letter_design ?? null);
     setDraft(
       record
         ? {
@@ -203,32 +260,66 @@ export function DocumentRegister() {
             related_reference: record.related_reference ?? "",
             body_html: record.body_html,
             template_id: String(record.template_id ?? ""),
+            office: record.office ?? "",
+            priority: record.priority ?? "normal",
+            due_date: record.due_date ?? "",
+            source_module: record.source_module ?? "",
           }
-        : blank(),
+        : {
+            ...blank(),
+            related_reference: initialReference,
+            source_module: Object.hasOwn(sources, initialSource)
+              ? initialSource
+              : "",
+          },
     );
     changeMode("editor");
   }
   function save(event: FormEvent) {
     event.preventDefault();
-    void act(async () => {
-      if (key) {
-        openRecord(
-          (
-            await api.put<Detail>(base + "/records/" + key, {
-              ...draft,
-              version,
-            })
-          ).data,
-        );
-        return;
-      }
-      const form = new FormData();
-      Object.entries(draft).forEach(([name, value]) =>
-        form.append(name, value),
+    if (!useDesigner) void act(() => saveDraft());
+  }
+  async function saveDraft(design?: LetterDesign) {
+    const payload = design
+      ? {
+          ...draft,
+          body_html: design.body_html,
+          document_date: design.letter_date,
+          letter_design: design,
+        }
+      : draft;
+    if (key) {
+      openRecord(
+        (
+          await api.put<Detail>(base + "/records/" + key, {
+            ...payload,
+            version,
+          })
+        ).data,
       );
-      if (file) form.append("attachment", file);
+    } else if (file) {
+      const form = new FormData();
+      Object.entries(payload).forEach(([name, value]) =>
+        typeof value === "object"
+          ? Object.entries(value).forEach(([field, entry]) => {
+              if (entry != null)
+                form.append(
+                  `${name}[${field}]`,
+                  typeof entry === "boolean"
+                    ? entry
+                      ? "1"
+                      : "0"
+                    : String(entry),
+                );
+            })
+          : form.append(name, value),
+      );
+      form.append("attachment", file);
       openRecord((await api.post<Detail>(base + "/records", form)).data);
-    });
+    } else {
+      openRecord((await api.post<Detail>(base + "/records", payload)).data);
+    }
+    await cache.invalidateQueries({ queryKey: ["correspondence", scope] });
   }
   async function download(record: Detail, kind: "attachment" | "pdf") {
     const response = await api.get<Blob>(
@@ -249,6 +340,22 @@ export function DocumentRegister() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   const record = detail.data;
+  const source =
+    record?.source_module && Object.hasOwn(sources, record.source_module)
+      ? sources[record.source_module as keyof typeof sources]
+      : undefined;
+  function deliver(action: "dispatch" | "acknowledge", record: Detail) {
+    void act(async () =>
+      openRecord(
+        (
+          await api.post<Detail>(
+            base + "/records/" + record.id + "/transition",
+            { action, version: record.version, note: deliveryNote },
+          )
+        ).data,
+      ),
+    );
+  }
   const loadError =
     mode === "register"
       ? list.error
@@ -256,7 +363,13 @@ export function DocumentRegister() {
         ? detail.error
         : templates.error;
   return (
-    <div className="mx-auto max-w-5xl space-y-5 p-4 md:p-8">
+    <div
+      className={
+        useDesigner && mode === "editor"
+          ? "mx-auto max-w-7xl space-y-5 p-4 md:p-8"
+          : "mx-auto max-w-5xl space-y-5 p-4 md:p-8"
+      }
+    >
       <header className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="text-3xl font-semibold tracking-tight">
           Documents and letters
@@ -277,7 +390,14 @@ export function DocumentRegister() {
             </Button>
           )}
           {manage && mode === "register" && (
-            <Button onClick={() => edit()}>New document</Button>
+            <>
+              <Button variant="outline" onClick={() => edit()}>
+                New document
+              </Button>
+              <Button onClick={() => edit(undefined, true)}>
+                Design a letter
+              </Button>
+            </>
           )}
         </div>
       </header>
@@ -287,6 +407,9 @@ export function DocumentRegister() {
       {mode === "register" && (
         <section className={panel}>
           <h2 className="text-xl font-semibold">Correspondence register</h2>
+          {initialReference && (
+            <p>Source record selected: {initialReference}</p>
+          )}
           <form
             className="flex flex-wrap items-end gap-3"
             onSubmit={(e) => {
@@ -296,7 +419,7 @@ export function DocumentRegister() {
             }}
           >
             <label className={field}>
-              Search by subject, reference or party
+              Search by subject, reference, party or office
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -357,6 +480,33 @@ export function DocumentRegister() {
                   setPage(1);
                 }}
               />
+            </label>
+            <label className={field}>
+              Priority
+              <select
+                className={select}
+                value={priorityFilter}
+                onChange={(event) => {
+                  setPriorityFilter(event.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All priorities</option>
+                <option value="normal">Normal</option>
+                <option value="urgent">Urgent</option>
+                <option value="immediate">Immediate</option>
+              </select>
+            </label>
+            <label className="flex min-h-9 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={overdue}
+                onChange={(event) => {
+                  setOverdue(event.target.checked);
+                  setPage(1);
+                }}
+              />
+              Overdue only
             </label>
             <Button variant="outline">Search</Button>
             <Button
@@ -425,102 +575,181 @@ export function DocumentRegister() {
         </section>
       )}
       {mode === "editor" && (
-        <form className={panel} onSubmit={save}>
-          <h2 className="text-xl font-semibold">
-            {key ? "Edit draft" : "New document"}
-          </h2>
-          <label className={field}>
-            Start from a template
-            <select
-              className={select}
-              value={draft.template_id}
-              onChange={(e) => {
-                const t = templates.data?.find(
-                  (x) => x.id === Number(e.target.value),
-                );
-                setDraft({
-                  ...draft,
-                  template_id: e.target.value,
-                  body_html: t?.body_html ?? draft.body_html,
-                });
-              }}
-            >
-              <option value="">No template</option>
-              {templates.data?.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.title}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className={field}>
-              Direction
-              <select
-                className={select}
-                value={draft.direction}
-                onChange={(e) =>
-                  setDraft({ ...draft, direction: e.target.value })
-                }
-              >
-                {["incoming", "outgoing", "internal"].map((d) => (
-                  <option key={d}>{d}</option>
-                ))}
-              </select>
-            </label>
-            <label className={field}>
-              Document date
-              <Input
-                type="date"
-                required
-                value={draft.document_date}
-                onChange={(e) =>
-                  setDraft({ ...draft, document_date: e.target.value })
-                }
-              />
-            </label>
-            {(
-              [
-                ["subject", "Subject"],
-                ["sender", "From"],
-                ["recipient", "To"],
-                ["related_reference", "Related record reference (optional)"],
-              ] as const
-            ).map(([name, label]) => (
-              <label className={field} key={name}>
-                {label}
-                <Input
-                  required={name !== "related_reference"}
-                  maxLength={255}
-                  value={draft[name]}
+        <>
+          <form className={panel} onSubmit={save}>
+            <h2 className="text-xl font-semibold">
+              {key
+                ? "Edit draft"
+                : useDesigner
+                  ? "Letter registration details"
+                  : "New document"}
+            </h2>
+            {!useDesigner && (
+              <label className={field}>
+                Start from a template
+                <select
+                  className={select}
+                  value={draft.template_id}
+                  onChange={(e) => {
+                    const t = templates.data?.find(
+                      (x) => x.id === Number(e.target.value),
+                    );
+                    setDraft({
+                      ...draft,
+                      template_id: e.target.value,
+                      body_html: t?.body_html ?? draft.body_html,
+                    });
+                  }}
+                >
+                  <option value="">No template</option>
+                  {templates.data?.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className={field}>
+                Direction
+                <select
+                  className={select}
+                  value={draft.direction}
                   onChange={(e) =>
-                    setDraft({ ...draft, [name]: e.target.value })
+                    setDraft({ ...draft, direction: e.target.value })
+                  }
+                >
+                  {["incoming", "outgoing", "internal"].map((d) => (
+                    <option key={d}>{d}</option>
+                  ))}
+                </select>
+              </label>
+              {!useDesigner && (
+                <label className={field}>
+                  Document date
+                  <Input
+                    type="date"
+                    required
+                    value={draft.document_date}
+                    onChange={(e) =>
+                      setDraft({ ...draft, document_date: e.target.value })
+                    }
+                  />
+                </label>
+              )}
+              {(
+                [
+                  ["subject", "Subject"],
+                  ["sender", "From"],
+                  ["recipient", "To"],
+                  ["related_reference", "Related record reference (optional)"],
+                  ["office", "Responsible office (optional)"],
+                ] as const
+              ).map(([name, label]) => (
+                <label className={field} key={name}>
+                  {label}
+                  <Input
+                    required={
+                      name === "subject" ||
+                      name === "sender" ||
+                      name === "recipient"
+                    }
+                    maxLength={255}
+                    value={draft[name]}
+                    onChange={(e) =>
+                      setDraft({ ...draft, [name]: e.target.value })
+                    }
+                  />
+                </label>
+              ))}
+              <label className={field}>
+                Source module
+                <select
+                  className={select}
+                  value={draft.source_module}
+                  onChange={(e) =>
+                    setDraft({ ...draft, source_module: e.target.value })
+                  }
+                >
+                  <option value="">No linked module</option>
+                  {Object.entries(sources).map(([value, item]) => (
+                    <option key={value} value={value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={field}>
+                Priority
+                <select
+                  className={select}
+                  value={draft.priority}
+                  onChange={(e) =>
+                    setDraft({ ...draft, priority: e.target.value })
+                  }
+                >
+                  <option value="normal">Normal</option>
+                  <option value="urgent">Urgent</option>
+                  <option value="immediate">Immediate</option>
+                </select>
+              </label>
+              <label className={field}>
+                Response due
+                <Input
+                  type="date"
+                  value={draft.due_date}
+                  onChange={(e) =>
+                    setDraft({ ...draft, due_date: e.target.value })
                   }
                 />
               </label>
-            ))}
-          </div>
-          <fieldset>
-            <legend className="font-medium">Document text</legend>
-            <RichTextEditor
-              ariaLabel="Document text"
-              appearance="document"
-              value={draft.body_html}
-              onChange={(body_html) => setDraft((d) => ({ ...d, body_html }))}
+            </div>
+            {!useDesigner && (
+              <fieldset>
+                <legend className="font-medium">Document text</legend>
+                <RichTextEditor
+                  ariaLabel="Document text"
+                  appearance="document"
+                  value={draft.body_html}
+                  onChange={(body_html) =>
+                    setDraft((d) => ({ ...d, body_html }))
+                  }
+                />
+              </fieldset>
+            )}
+            {!key && (
+              <label className={field}>
+                Original PDF (optional, up to 4 MB)
+                <Input
+                  type="file"
+                  accept="application/pdf"
+                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                />
+              </label>
+            )}
+            {!useDesigner && <Button disabled={busy}>Save draft</Button>}
+          </form>
+          {useDesigner && (
+            <HrFormsPanel
+              key={key ?? "new"}
+              registry
+              initial={initialDesign}
+              onFile={async (design) => {
+                if (
+                  ![draft.subject, draft.sender, draft.recipient].every(
+                    (value) => value.trim(),
+                  )
+                ) {
+                  throw new Error(
+                    "Enter the subject, sender and recipient above.",
+                  );
+                }
+                await saveDraft(design);
+              }}
             />
-          </fieldset>
-          {!key && (
-            <label className={field}>
-              Original PDF (optional, up to 4 MB)
-              <Input
-                type="file"
-                accept="application/pdf"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              />
-            </label>
           )}
-          <Button disabled={busy}>Save draft</Button>
-        </form>
+        </>
       )}
       {mode === "record" && !record && !detail.error && (
         <p role="status">Loading document…</p>
@@ -539,7 +768,43 @@ export function DocumentRegister() {
               {record.direction} · {record.document_date}
             </p>
             {record.related_reference && (
-              <p>Related record: {record.related_reference}</p>
+              <p>
+                Related record: {record.related_reference}{" "}
+                {source && (
+                  <Link className="underline" href={source.href}>
+                    Open {source.label}
+                  </Link>
+                )}
+              </p>
+            )}
+            <p>
+              Priority: {record.priority}
+              {record.office && ` · Office: ${record.office}`}
+              {record.due_date && ` · Response due: ${record.due_date}`}
+            </p>
+            {record.dispatched_at && <p>Dispatched {record.dispatched_at}</p>}
+            {record.acknowledged_at && (
+              <p>Receipt acknowledged {record.acknowledged_at}</p>
+            )}
+            {record.registered_pdf_sha256 && (
+              <details>
+                <summary className="cursor-pointer text-sm">
+                  Registered PDF checksum
+                </summary>
+                <code className="break-all text-sm">
+                  {record.registered_pdf_sha256}
+                </code>
+              </details>
+            )}
+            {record.workflow_run_id && (
+              <p>
+                <Link
+                  className="underline"
+                  href="/dashboard/workflow/approvals"
+                >
+                  Open assigned Workflow approval
+                </Link>
+              </p>
             )}
             <div
               className="prose max-w-none dark:prose-invert"
@@ -572,20 +837,117 @@ export function DocumentRegister() {
                 </Button>
               )}
             </div>
-            {record.status === "review" && review && (
-              <label className={field}>
-                Review note (required to return)
-                <Input
-                  maxLength={2000}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                />
-              </label>
-            )}
+            {record.status === "review" &&
+              review &&
+              !record.workflow_run_id && (
+                <label className={field}>
+                  Review note (required to return)
+                  <Input
+                    maxLength={2000}
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                  />
+                </label>
+              )}
+            {manage &&
+              record.status !== "archived" &&
+              record.status !== "review" && (
+                <details>
+                  <summary className="cursor-pointer font-medium">
+                    Route to an office
+                  </summary>
+                  <form
+                    key={record.version}
+                    className="mt-3 flex flex-wrap items-end gap-3"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const data = new FormData(event.currentTarget);
+                      void act(async () =>
+                        openRecord(
+                          (
+                            await api.post<Detail>(
+                              base + "/records/" + record.id + "/transition",
+                              {
+                                ...Object.fromEntries(data),
+                                action: "route",
+                                version: record.version,
+                              },
+                            )
+                          ).data,
+                        ),
+                      );
+                    }}
+                  >
+                    <label className={field}>
+                      Responsible office
+                      <Input
+                        name="office"
+                        defaultValue={record.office ?? ""}
+                        maxLength={255}
+                        required
+                      />
+                    </label>
+                    <label className={field}>
+                      Response due
+                      <Input
+                        name="due_date"
+                        type="date"
+                        defaultValue={record.due_date ?? ""}
+                      />
+                    </label>
+                    <label className={field}>
+                      Routing priority
+                      <select
+                        name="priority"
+                        className={select}
+                        defaultValue={record.priority}
+                      >
+                        <option value="normal">Normal</option>
+                        <option value="urgent">Urgent</option>
+                        <option value="immediate">Immediate</option>
+                      </select>
+                    </label>
+                    <Button variant="outline" disabled={busy}>
+                      Save routing
+                    </Button>
+                  </form>
+                </details>
+              )}
+            {manage &&
+              record.status === "registered" &&
+              !record.acknowledged_at && (
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className={field}>
+                    Delivery evidence or receipt reference
+                    <Input
+                      maxLength={2000}
+                      value={deliveryNote}
+                      onChange={(e) => setDeliveryNote(e.target.value)}
+                    />
+                  </label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy || !deliveryNote.trim()}
+                    onClick={() =>
+                      deliver(
+                        record.dispatched_at ? "acknowledge" : "dispatch",
+                        record,
+                      )
+                    }
+                  >
+                    {record.dispatched_at
+                      ? "Acknowledge receipt"
+                      : "Record dispatch"}
+                  </Button>
+                </div>
+              )}
             <div className="flex flex-wrap gap-2">
               {actions[record.status]
                 .filter((a) =>
-                  a === "approve" || a === "return" ? review : manage,
+                  a === "approve" || a === "return"
+                    ? review && !record.workflow_run_id
+                    : manage,
                 )
                 .map((a) => (
                   <Button
