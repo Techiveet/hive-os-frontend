@@ -127,6 +127,10 @@ export function DocumentRegister() {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
+  const [direction, setDirection] = useState("");
+  const [from, setFrom] = useState("");
+  const [until, setUntil] = useState("");
+  const filters = { q: query, status, direction, from, until };
   const [draft, setDraft] = useState<Draft>(blank);
   const [file, setFile] = useState<File | null>(null);
   const [template, setTemplate] = useState<Template>({
@@ -139,13 +143,13 @@ export function DocumentRegister() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const list = useQuery({
-    queryKey: ["correspondence", scope, "list", query, status, page],
+    queryKey: ["correspondence", scope, "list", filters, page],
     enabled: mode === "register",
     staleTime: 0,
     queryFn: async () =>
       (
         await api.get<Page>(base + "/records", {
-          params: { q: query, status, page },
+          params: { ...filters, page },
         })
       ).data,
   });
@@ -231,11 +235,16 @@ export function DocumentRegister() {
       base + "/records/" + record.id + "/" + kind,
       { responseType: "blob" },
     );
-    const url = URL.createObjectURL(response.data);
+    saveDownload(
+      response.data,
+      record.reference + (kind === "attachment" ? "-original" : "") + ".pdf",
+    );
+  }
+  function saveDownload(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download =
-      record.reference + (kind === "attachment" ? "-original" : "") + ".pdf";
+    link.download = filename;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -309,7 +318,63 @@ export function DocumentRegister() {
                 ))}
               </select>
             </label>
+            <label className={field}>
+              Direction
+              <select
+                className={select}
+                value={direction}
+                onChange={(e) => {
+                  setDirection(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All directions</option>
+                {["incoming", "outgoing", "internal"].map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+            </label>
+            <label className={field}>
+              From date
+              <Input
+                type="date"
+                value={from}
+                max={until || undefined}
+                onChange={(e) => {
+                  setFrom(e.target.value);
+                  setPage(1);
+                }}
+              />
+            </label>
+            <label className={field}>
+              Through date
+              <Input
+                type="date"
+                value={until}
+                min={from || undefined}
+                onChange={(e) => {
+                  setUntil(e.target.value);
+                  setPage(1);
+                }}
+              />
+            </label>
             <Button variant="outline">Search</Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || list.isError}
+              onClick={() =>
+                void act(async () => {
+                  const result = await api.get<Blob>(base + "/records/export", {
+                    params: filters,
+                    responseType: "blob",
+                  });
+                  saveDownload(result.data, "correspondence-register.csv");
+                })
+              }
+            >
+              Export filtered CSV
+            </Button>
           </form>
           {list.isLoading && <p role="status">Loading register…</p>}
           {list.data && (
