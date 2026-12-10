@@ -2,6 +2,9 @@
 
 import { sanitizeRichText } from "@/lib/security/sanitize-rich-text";
 import api from "@/lib/api";
+import { usePermissions } from "@/hooks/use-permissions";
+import { LetterFieldsPanel } from "@/modules/humanresources/letter-fields-panel";
+import { letterFieldToken, mergeLetterFields, type LetterField, type LetterFieldValues } from "@/modules/humanresources/letter-fields";
 import { SignaturePad } from "@/components/ui/signature-pad";
 import { fetchApprovalRoles } from "@/modules/workflow/api";
 import { RichTextEditor, type RichTextEditorRef } from "@/components/ui/rich-text-editor";
@@ -79,6 +82,7 @@ import {
   Position,
   createHrLetterTemplate,
   fetchHrLetterTemplates,
+  updateHrLetterTemplate,
   hrFetch,
 } from "@/modules/humanresources/api";
 import { invalidateHrTransferQueries } from "@/modules/humanresources/query-invalidation";
@@ -722,7 +726,7 @@ export type LetterDesign = {
   seal_rotation_deg: number | null;
 };
 
-type LetterTemplate = Pick<HrLetterTemplate, "id" | "title" | "body_html">;
+type LetterTemplate = Pick<HrLetterTemplate, "id" | "title" | "body_html" | "fields"> & { version?: number };
 
 export function HrFormsPanel({
   registry = false,
@@ -735,6 +739,8 @@ export function HrFormsPanel({
 } = {}) {
   const scope = getWorkspaceScopeKey();
   const queryClient = useQueryClient();
+  const { hasPermission } = usePermissions();
+  const canDesignFields = hasPermission(registry ? "manage_document_register" : "manage_employees");
   const [selectedTemplate, setSelectedTemplate] = useState(registry ? "institutional" : "employment_confirmation");
   const [employeeName, setEmployeeName] = useState(registry ? "" : "Abebe Bikila");
   const [employeeId, setEmployeeId] = useState(registry ? "" : "EMP-0001");
@@ -759,6 +765,10 @@ export function HrFormsPanel({
   const [isDocumentBusy, setIsDocumentBusy] = useState(false);
   const [generatedPdf, setGeneratedPdf] = useState<{ url: string; filename: string } | null>(null);
   const [isNewLetterOpen, setIsNewLetterOpen] = useState(false);
+  const [saveCurrentTemplate, setSaveCurrentTemplate] = useState(false);
+  const [letterFields, setLetterFields] = useState<LetterField[]>([]);
+  const [fieldValues, setFieldValues] = useState<LetterFieldValues>({});
+  const fieldFormRef = useRef<HTMLFormElement>(null);
   const [newLetterTitle, setNewLetterTitle] = useState("");
   const [newLetterBody, setNewLetterBody] = useState(
     "To Whom It May Concern,\n\nWrite your letter content here."
@@ -1012,6 +1022,8 @@ export function HrFormsPanel({
   const [editorContent, setEditorContent] = useState(() =>
     getInitialContent(selectedTemplate, employeeName, employeeId, positionTitle, salaryAmount)
   );
+  const renderedContent = mergeLetterFields(editorContent, letterFields, fieldValues);
+  const currentTemplate = customLetterTemplates.find((template) => `custom:${template.id}` === selectedTemplate);
 
   useEffect(() => {
     if (selectedTemplate.startsWith("custom:") || selectedTemplate === "institutional") return;
@@ -1044,24 +1056,33 @@ export function HrFormsPanel({
 
   const handleTemplateChange = (tplId: string) => {
     setSelectedTemplate(tplId);
+    setLetterFields(customLetterTemplates.find((template) => `custom:${template.id}` === tplId)?.fields ?? []);
+    setFieldValues({});
     setEditorContent(getInitialContent(tplId, employeeName, employeeId, positionTitle, salaryAmount));
   };
 
   const createLetterTemplateMutation = useMutation({
-    mutationFn: registry
-      ? async (payload: { title: string; body_html: string }) =>
-          (await api.post<LetterTemplate>("/document-management/templates", payload)).data
-      : createHrLetterTemplate,
-    onSuccess: (template) => {
+    mutationFn: async ({ id, version, ...payload }: { id?: number; version?: number; title: string; body_html: string; fields?: LetterField[] }) => {
+      if (registry) {
+        return id
+          ? (await api.put<LetterTemplate>("/document-management/templates/" + id, { ...payload, version })).data
+          : (await api.post<LetterTemplate>("/document-management/templates", payload)).data;
+      }
+      if (id) return updateHrLetterTemplate(id, payload);
+      return createHrLetterTemplate(payload);
+    },
+    onSuccess: (template, variables) => {
       queryClient.setQueryData<LetterTemplate[]>(
         templateKey,
         (current) =>
-          [...(current ?? []), template].sort((left, right) =>
+          [...(current ?? []).filter((item) => item.id !== template.id), template].sort((left, right) =>
             left.title.localeCompare(right.title)
           )
       );
       setSelectedTemplate(`custom:${template.id}`);
       setEditorContent(template.body_html);
+      setLetterFields(template.fields ?? []);
+      if (!variables.id && !saveCurrentTemplate) setFieldValues({});
       setIsNewLetterOpen(false);
       setNewLetterTitle("");
       setNewLetterBody("To Whom It May Concern,\n\nWrite your letter content here.");
@@ -1070,6 +1091,10 @@ export function HrFormsPanel({
       toast.success(`“${template.title}” is ready to edit, print, and export.`);
     },
     onError: (error) => {
+      if (!isNewLetterOpen) {
+        toast.error(error instanceof Error ? error.message : "The template could not be saved.");
+        return;
+      }
       setNewLetterServerError(
         error instanceof Error ? error.message : "The new letter could not be saved."
       );
@@ -1098,7 +1123,8 @@ export function HrFormsPanel({
     setNewLetterServerError(null);
     createLetterTemplateMutation.mutate({
       title,
-      body_html: plainTextToLetterHtml(newLetterBody),
+      body_html: saveCurrentTemplate ? editorContent : plainTextToLetterHtml(newLetterBody),
+      ...(saveCurrentTemplate ? { fields: letterFields } : {}),
     });
   };
 
@@ -1397,6 +1423,7 @@ export function HrFormsPanel({
   };
 
   const handlePrint = async () => {
+    if (fieldFormRef.current && !fieldFormRef.current.reportValidity()) return;
     setIsDocumentBusy(true);
     try {
       const element = await prepareLetterForOutput();
@@ -1420,6 +1447,7 @@ export function HrFormsPanel({
   };
 
   const handleDownloadPdf = async (saveDraft = false) => {
+    if (fieldFormRef.current && !fieldFormRef.current.reportValidity()) return;
     setIsDocumentBusy(true);
     try {
       toast.info("Generating official A4 PDF letter…");
@@ -1428,7 +1456,7 @@ export function HrFormsPanel({
       const design: LetterDesign = {
           template_name:
             templates.find((template) => template.id === selectedTemplate)?.name || "HR Letter",
-          body_html: editorContent,
+          body_html: renderedContent,
           letter_date: letterDate,
           reference_code: referenceCode,
           signer_name: signerName,
@@ -1507,12 +1535,28 @@ export function HrFormsPanel({
             )}
             <Button
               type="button"
-              onClick={() => setIsNewLetterOpen(true)}
+              onClick={() => {
+                setSaveCurrentTemplate(false);
+                setIsNewLetterOpen(true);
+              }}
               className="h-11 bg-slate-900 font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white"
             >
               <FilePlus2 aria-hidden="true" className="mr-2 h-4 w-4" />
               New letter
             </Button>
+            {canDesignFields && (
+              <Button type="button" variant="outline" disabled={createLetterTemplateMutation.isPending} onClick={() => {
+                if (currentTemplate) {
+                  createLetterTemplateMutation.mutate({ id: currentTemplate.id, version: currentTemplate.version, title: currentTemplate.title, body_html: editorContent, fields: letterFields });
+                } else {
+                  setSaveCurrentTemplate(true);
+                  setNewLetterTitle("");
+                  setIsNewLetterOpen(true);
+                }
+              }}>
+                {currentTemplate ? "Save template changes" : "Save as reusable template"}
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -1564,6 +1608,26 @@ export function HrFormsPanel({
           </div>
         </div>
 
+        {(canDesignFields || letterFields.length > 0) && (
+          <div className="mt-5">
+            <LetterFieldsPanel
+              fields={letterFields}
+              values={fieldValues}
+              canDesign={canDesignFields}
+              inputForm={fieldFormRef}
+              onAdd={(field) => {
+                setLetterFields((fields) => [...fields, field]);
+                letterEditorRef.current?.insertText(letterFieldToken(field.key));
+              }}
+              onInsert={(field) => letterEditorRef.current?.insertText(letterFieldToken(field.key))}
+              onRemove={(field) => {
+                setLetterFields((fields) => fields.filter((item) => item.key !== field.key));
+                setEditorContent((html) => html.replaceAll(letterFieldToken(field.key), ""));
+              }}
+              onValue={(key, value) => setFieldValues((current) => ({ ...current, [key]: value }))}
+            />
+          </div>
+        )}
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)]">
           {/* TEMPLATE & PARAMETER SIDEBAR */}
           <div className="min-w-0 space-y-4">
@@ -2353,7 +2417,7 @@ export function HrFormsPanel({
               </div>
               <div
                 className="letter-rendered-body mt-5 font-serif text-[12.5px] leading-7 text-slate-950"
-                dangerouslySetInnerHTML={{ __html: sanitizeRichText(editorContent) }}
+                dangerouslySetInnerHTML={{ __html: sanitizeRichText(renderedContent) }}
               />
 
               <section
@@ -2439,11 +2503,12 @@ export function HrFormsPanel({
           >
             <DialogHeader>
               <DialogTitle ref={newLetterDialogTitleRef} tabIndex={-1}>
-                Create a new letter
+                {saveCurrentTemplate ? "Save as reusable template" : "Create a new letter"}
               </DialogTitle>
               <DialogDescription>
-                Give the letter a name and optional starting text. It will be saved only in
-                this workspace and opened in the existing editor.
+                {saveCurrentTemplate
+                  ? "Name this template. Hive saves the layout and field definitions for reuse."
+                  : "Give the letter a name and optional starting text. It will be saved in this workspace."}
               </DialogDescription>
             </DialogHeader>
 
@@ -2484,7 +2549,7 @@ export function HrFormsPanel({
                 ) : null}
               </div>
 
-              <div className="space-y-2">
+              {!saveCurrentTemplate && <div className="space-y-2">
                 <Label htmlFor="new-letter-body">Starting text</Label>
                 <Textarea
                   id="new-letter-body"
@@ -2499,7 +2564,7 @@ export function HrFormsPanel({
                 >
                   You can fully format and edit this text after the letter is created.
                 </p>
-              </div>
+              </div>}
 
               {newLetterServerError ? (
                 <p
@@ -2530,7 +2595,7 @@ export function HrFormsPanel({
                   ) : (
                     <FilePlus2 aria-hidden="true" className="mr-2 h-4 w-4" />
                   )}
-                  {createLetterTemplateMutation.isPending ? "Creating…" : "Create letter"}
+                  {createLetterTemplateMutation.isPending ? "Saving…" : saveCurrentTemplate ? "Save template" : "Create letter"}
                 </Button>
               </DialogFooter>
             </form>

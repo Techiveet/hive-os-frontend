@@ -1523,6 +1523,7 @@ export type HrLetterTemplate = {
   slug: string;
   title: string;
   body_html: string;
+  fields?: import("./letter-fields").LetterField[];
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -1539,6 +1540,7 @@ export async function fetchHrLetterTemplates(): Promise<HrLetterTemplate[]> {
 export async function createHrLetterTemplate(payload: {
   title: string;
   body_html: string;
+  fields?: HrLetterTemplate["fields"];
 }): Promise<HrLetterTemplate> {
   const created = await hrFetch<HrLetterTemplate | { data?: HrLetterTemplate }>(
     "/forms/templates",
@@ -1551,6 +1553,18 @@ export async function createHrLetterTemplate(payload: {
     return created.data;
   }
   return created as HrLetterTemplate;
+}
+
+export async function updateHrLetterTemplate(id: number, payload: {
+  title: string;
+  body_html: string;
+  fields?: HrLetterTemplate["fields"];
+}): Promise<HrLetterTemplate> {
+  const result = await hrFetch<HrLetterTemplate | { data: HrLetterTemplate }>(`/forms/templates/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+  return "data" in result ? result.data : result;
 }
 
 export async function hrUploadFetch<T>(

@@ -53,6 +53,7 @@ import {
 } from 'lucide-react';
 
 export interface RichTextEditorRef {
+  insertText: (text: string) => void;
   insertMedia: (
     url: string,
     type: 'image' | 'video' | 'audio' | 'raw' | 'document',
@@ -803,6 +804,9 @@ export const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>
     });
 
     useImperativeHandle(ref, () => ({
+      insertText: (text: string) => {
+        editor?.chain().focus().insertContent({ type: "text", text }).run();
+      },
       insertMedia: (
         url: string,
         type: 'image' | 'video' | 'audio' | 'raw' | 'document',

@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
 import Link from "next/link";
+import type { LetterField } from "@/modules/humanresources/letter-fields";
 import {
   HrFormsPanel,
   type LetterDesign,
@@ -25,6 +26,25 @@ const statuses = [
   "archived",
 ] as const;
 type Status = (typeof statuses)[number];
+const statusLabels: Record<Status, string> = {
+  draft: "Draft",
+  review: "In review",
+  approved: "Ready to file",
+  registered: "Filed",
+  archived: "Archived",
+};
+
+const registerViews = [
+  { label: "All letters", status: "", direction: "", overdue: false },
+  { label: "Incoming", status: "", direction: "incoming", overdue: false },
+  { label: "Outgoing", status: "", direction: "outgoing", overdue: false },
+  { label: "Drafts", status: "draft", direction: "", overdue: false },
+  { label: "In review", status: "review", direction: "", overdue: false },
+  { label: "Ready to file", status: "approved", direction: "", overdue: false },
+  { label: "Filed", status: "registered", direction: "", overdue: false },
+  { label: "Overdue", status: "", direction: "", overdue: true },
+  { label: "Archive", status: "archived", direction: "", overdue: false },
+] as const;
 type Draft = {
   subject: string;
   direction: string;
@@ -68,6 +88,7 @@ type Template = {
   title: string;
   body_html: string;
   version: number;
+  fields?: LetterField[];
 };
 type Page = {
   data: Summary[];
@@ -120,12 +141,18 @@ const actions: Record<Status, string[]> = {
 
 const sources = {
   inventory: { label: "Inventory", href: "/dashboard/inventory/documents" },
-  procurement: { label: "Procurement receipts", href: "/dashboard/procurement/receiving" },
+  procurement: {
+    label: "Procurement receipts",
+    href: "/dashboard/procurement/receiving",
+  },
   "human-resources": {
     label: "Human Resources",
     href: "/dashboard/human-resources/forms",
   },
-  warehouse: { label: "Warehouse movements", href: "/dashboard/warehouse/movements" },
+  warehouse: {
+    label: "Warehouse movements",
+    href: "/dashboard/warehouse/movements",
+  },
   finance: { label: "Finance", href: "/dashboard/finance" },
   "project-management": {
     label: "Project Management",
@@ -243,7 +270,7 @@ export function DocumentRegister({
       setBusy(false);
     }
   }
-  function edit(record?: Detail, designer = false) {
+  function edit(record?: Detail, designer = false, direction = "outgoing") {
     setKey(record?.id ?? null);
     setVersion(record?.version ?? 0);
     setFile(null);
@@ -267,6 +294,7 @@ export function DocumentRegister({
           }
         : {
             ...blank(),
+            direction,
             related_reference: initialReference,
             source_module: Object.hasOwn(sources, initialSource)
               ? initialSource
@@ -287,7 +315,15 @@ export function DocumentRegister({
           document_date: design.letter_date,
           letter_design: design,
         }
-      : draft;
+      : {
+          ...draft,
+          body_html:
+            draft.direction === "incoming" &&
+            file &&
+            !draft.body_html.replace(/<[^>]*>/g, "").trim()
+              ? "<p>See the attached original.</p>"
+              : draft.body_html,
+        };
     if (key) {
       openRecord(
         (
@@ -386,16 +422,19 @@ export function DocumentRegister({
           )}
           {mode === "register" && (
             <Button variant="outline" onClick={() => changeMode("templates")}>
-              Templates
+              Letter templates
             </Button>
           )}
           {manage && mode === "register" && (
             <>
-              <Button variant="outline" onClick={() => edit()}>
-                New document
+              <Button
+                variant="outline"
+                onClick={() => edit(undefined, false, "incoming")}
+              >
+                Receive a letter
               </Button>
               <Button onClick={() => edit(undefined, true)}>
-                Design a letter
+                Write a letter
               </Button>
             </>
           )}
@@ -407,6 +446,35 @@ export function DocumentRegister({
       {mode === "register" && (
         <section className={panel}>
           <h2 className="text-xl font-semibold">Correspondence register</h2>
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label="Register views"
+          >
+            {registerViews.map((view) => {
+              const selected =
+                view.status === status &&
+                view.direction === direction &&
+                view.overdue === overdue;
+              return (
+                <Button
+                  key={view.label}
+                  type="button"
+                  size="sm"
+                  variant={selected ? "default" : "outline"}
+                  aria-pressed={selected}
+                  onClick={() => {
+                    setStatus(view.status);
+                    setDirection(view.direction);
+                    setOverdue(view.overdue);
+                    setPage(1);
+                  }}
+                >
+                  {view.label}
+                </Button>
+              );
+            })}
+          </div>
           {initialReference && (
             <p>Source record selected: {initialReference}</p>
           )}
@@ -437,7 +505,9 @@ export function DocumentRegister({
               >
                 <option value="">All statuses</option>
                 {statuses.map((s) => (
-                  <option key={s}>{s}</option>
+                  <option key={s} value={s}>
+                    {statusLabels[s]}
+                  </option>
                 ))}
               </select>
             </label>
@@ -543,8 +613,14 @@ export function DocumentRegister({
                       {r.subject}
                     </button>
                     <p className="text-sm">
-                      {r.reference} · {r.direction} · {r.status}
+                      {r.reference} · {r.direction} · {statusLabels[r.status]}
                     </p>
+                    {r.office && (
+                      <p className="text-sm">
+                        Office: {r.office}
+                        {r.due_date && ` · Due: ${r.due_date}`}
+                      </p>
+                    )}
                     <p>
                       {r.sender} → {r.recipient} · {r.document_date}
                     </p>
@@ -582,8 +658,30 @@ export function DocumentRegister({
                 ? "Edit draft"
                 : useDesigner
                   ? "Letter registration details"
-                  : "New document"}
+                  : draft.direction === "incoming"
+                    ? "Receive a letter"
+                    : "New document"}
             </h2>
+            {!key && !useDesigner && draft.direction === "incoming" && (
+              <label className={field}>
+                Attach the received PDF (optional)
+                <Input
+                  type="file"
+                  accept="application/pdf"
+                  onChange={(event) => {
+                    const attachment = event.target.files?.[0] ?? null;
+                    setFile(attachment);
+                    if (attachment)
+                      setDraft((current) => ({
+                        ...current,
+                        subject:
+                          current.subject ||
+                          attachment.name.replace(/\.pdf$/i, "").slice(0, 255),
+                      }));
+                  }}
+                />
+              </label>
+            )}
             {!useDesigner && (
               <label className={field}>
                 Start from a template
@@ -602,11 +700,13 @@ export function DocumentRegister({
                   }}
                 >
                   <option value="">No template</option>
-                  {templates.data?.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.title}
-                    </option>
-                  ))}
+                  {templates.data
+                    ?.filter((t) => !t.fields?.length)
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title}
+                      </option>
+                    ))}
                 </select>
               </label>
             )}
@@ -718,7 +818,7 @@ export function DocumentRegister({
                 />
               </fieldset>
             )}
-            {!key && (
+            {!key && (useDesigner || draft.direction !== "incoming") && (
               <label className={field}>
                 Original PDF (optional, up to 4 MB)
                 <Input
@@ -758,7 +858,8 @@ export function DocumentRegister({
         <>
           <article className={panel}>
             <p>
-              {record.reference} · {record.status} · Revision {record.version}
+              {record.reference} · {statusLabels[record.status]} · Revision{" "}
+              {record.version}
             </p>
             <h2 className="text-2xl font-semibold">{record.subject}</h2>
             <p>
@@ -804,6 +905,15 @@ export function DocumentRegister({
                 >
                   Open assigned Workflow approval
                 </Link>
+              </p>
+            )}
+            {record.status === "draft" && manage && (
+              <p>Next step: submit this draft for review.</p>
+            )}
+            {record.status === "approved" && manage && (
+              <p>
+                Next step: file the approved letter. Hive preserves an exact PDF
+                copy.
               </p>
             )}
             <div
@@ -915,6 +1025,7 @@ export function DocumentRegister({
               )}
             {manage &&
               record.status === "registered" &&
+              record.direction !== "incoming" &&
               !record.acknowledged_at && (
                 <div className="flex flex-wrap items-end gap-2">
                   <label className={field}>
@@ -971,7 +1082,7 @@ export function DocumentRegister({
                         submit: "Submit for review",
                         approve: "Approve",
                         return: "Return to draft",
-                        register: "Mark registered",
+                        register: "File approved letter",
                         archive: "Archive",
                       }[a]
                     }
@@ -1053,6 +1164,7 @@ export function DocumentRegister({
                               id: 0,
                               title: t.title,
                               body_html: t.body_html,
+                              fields: t.fields,
                               version: 0,
                             });
                             setImportHr(false);
@@ -1081,6 +1193,7 @@ export function DocumentRegister({
                   const data = {
                     title: template.title,
                     body_html: template.body_html,
+                    ...(template.fields ? { fields: template.fields } : {}),
                   };
                   if (template.id)
                     await api.put(base + "/templates/" + template.id, {
