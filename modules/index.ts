@@ -30,6 +30,7 @@ import { b2bMarketplaceModule } from "@/modules/b2b-marketplace/module";
 import { landingTemplatesModule } from "@/modules/landing-templates/module";
 import { videoConferencingModule } from "@/modules/video-conferencing/module";
 import { supportBotModule } from "@/modules/support-bot/module";
+import { documentsModule } from "@/modules/document-management/module";
 import { dailyReportsModule } from "@/modules/daily-reports/module";
 import { propertyModule } from "@/modules/property/module";
 import { parkingModule } from "@/modules/parking/module";
@@ -46,7 +47,7 @@ export const FEATURE_MODULES: FrontendModuleDefinition[] = [
   procurementModule, supplyChainModule, logisticsModule, salesModule, crmModule,
   fleetModule, serviceModule, internalAuditModule, strategyModule, vantageModule,
   agricultureModule, b2bMarketplaceModule, landingTemplatesModule,
-  videoConferencingModule, supportBotModule, dailyReportsModule, propertyModule, parkingModule,
+  videoConferencingModule, supportBotModule, documentsModule, dailyReportsModule, propertyModule, parkingModule,
 ];
 
 const SYSTEM_MODULE_IDS = new Set<ModuleId>(["core", "identity", "subscription", "tenancy"]);

@@ -249,6 +249,7 @@ function SidebarInner({
   const [isServiceOpen, setIsServiceOpen] = useState(false);
   const [isInternalAuditOpen, setIsInternalAuditOpen] = useState(false);
   const [isStrategyOpen, setIsStrategyOpen] = useState(false);
+  const [isDocumentsOpen, setIsDocumentsOpen] = useState(false);
   const [isDailyReportsOpen, setIsDailyReportsOpen] = useState(false);
   const [isVantageOpen, setIsVantageOpen] = useState(false);
   const [isAgricultureOpen, setIsAgricultureOpen] = useState(false);
@@ -495,6 +496,9 @@ function SidebarInner({
   const internalAuditModuleItems = moduleNavItems.filter(
     (item) => item.moduleId === "internal-audit",
   );
+  const documentsModuleItems = moduleNavItems.filter(
+    (item) => item.moduleId === "document-management",
+  );
   const dailyReportsModuleItems = moduleNavItems.filter(
     (item) => item.moduleId === "daily-reports",
   );
@@ -640,6 +644,10 @@ function SidebarInner({
     if (pathname.startsWith("/dashboard/internal-audit")) {
       setIsModulesOpen(true);
       setIsInternalAuditOpen(true);
+    }
+    if (pathname.startsWith("/dashboard/document-management")) {
+      setIsModulesOpen(true);
+      setIsDocumentsOpen(true);
     }
     if (pathname.startsWith("/dashboard/daily-reports")) {
       setIsModulesOpen(true);
@@ -1405,6 +1413,13 @@ function SidebarInner({
                       onToggle: () => setIsStrategyOpen((value) => !value),
                     })}
 
+                    {renderModuleSection({
+                      items: documentsModuleItems,
+                      label: t("nav.document_management", "Documents and Letters"),
+                      icon: FileText,
+                      openState: isDocumentsOpen,
+                      onToggle: () => setIsDocumentsOpen((value) => !value),
+                    })}
                     {renderModuleSection({
                       items: dailyReportsModuleItems,
                       label: t("nav.daily_reports", "Daily Reports"),

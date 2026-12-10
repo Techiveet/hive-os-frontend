@@ -736,6 +736,11 @@ export function canAccessDashboardRoute(
     );
   }
 
+  if (matchesPrefix(path, "/dashboard/document-management")) {
+    return hasSubscribedModule(access, "document_management") &&
+      access.hasAnyPermission(["view_document_register", "manage_document_register", "review_document_register"]);
+  }
+
   if (matchesPrefix(path, "/dashboard/inventory")) {
     return hasSubscribedModule(access, "inventory_control");
   }

@@ -7,7 +7,7 @@ export type ModuleId =
   | "payroll" | "finance" | "performance" | "procurement" | "supplychain"
   | "logistics" | "sales" | "crm" | "fleet" | "service" | "internal-audit"
   | "strategy" | "vantage" | "agriculture" | "lms" | "b2b-marketplace"
-  | "landing-templates" | "video-conferencing" | "support_bot" | "daily-reports" | "property" | "parking";
+  | "landing-templates" | "video-conferencing" | "support_bot" | "document-management" | "daily-reports" | "property" | "parking";
 /** "account" items render in the topbar profile dropdown instead of the sidebar. */
 export type DashboardNavPlacement = "primary" | "secondary" | "account";
 
@@ -63,6 +63,7 @@ export const MODULE_ID_TO_SUBSCRIPTION_SLUG: Partial<Record<ModuleId, string | s
   "landing-templates": "premium_landing_templates",
   "video-conferencing": "video_conferencing",
   support_bot: "support_bot",
+  "document-management": "document_management",
   "daily-reports": ["daily_reports", "human_resources"],
   property: "property_management",
   parking: "car_parking_management",

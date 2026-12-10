@@ -249,6 +249,7 @@ interface RichTextEditorProps {
   className?: string;
   onOpenMediaPicker?: () => void;
   appearance?: 'app' | 'document';
+  ariaLabel?: string;
 }
 
 const FontSize = Extension.create({
@@ -708,7 +709,7 @@ const MenuBar = ({ editor, onOpenMediaPicker, onOpenSignaturePad, isFullscreen, 
 };
 
 export const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
-  ({ value, onChange, placeholder = "Write something...", className, onOpenMediaPicker, appearance = 'app' }, ref) => {
+  ({ value, onChange, placeholder = "Write something...", className, onOpenMediaPicker, ariaLabel, appearance = 'app' }, ref) => {
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [isSignatureOpen, setIsSignatureOpen] = useState(false);
     const isDocumentSurface = appearance === 'document';
@@ -782,6 +783,7 @@ export const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>
       content: value,
       editorProps: {
         attributes: {
+          ...(ariaLabel ? { "aria-label": ariaLabel, role: "textbox", "aria-multiline": "true" } : {}),
           class: cn(
             "prose prose-sm max-w-none p-4 focus:outline-none",
             isDocumentSurface
