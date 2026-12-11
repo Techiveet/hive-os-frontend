@@ -20,6 +20,12 @@ const MAX_CACHE_AGE_MS = 24 * 60 * 60 * 1000;
 const containsMfaMaterial = (key: readonly unknown[]): boolean =>
   key[0] === "twoFactorDetails" || key[0] === "twoFactorStatus";
 
+const isPrivateLetterQuery = (key: readonly unknown[]): boolean =>
+  key[0] === "hr-letter-requests" ||
+  key[0] === "hr-letter-templates" ||
+  key[0] === "registry-designer-templates" ||
+  (key[0] === "correspondence" && (key[2] === "templates" || key[2] === "hr"));
+
 /*
  * localStorage is ~5MB for the whole origin, shared with the session, the
  * queued offline mutations and the pending uploads. Dehydrating the entire
@@ -68,7 +74,7 @@ export const restorePersistedQueryCache = (queryClient: QueryClient): void => {
       const hadMfaMaterial = parsed.state.queries.some((q) => containsMfaMaterial(q.queryKey));
       parsed.state.queries = parsed.state.queries.filter((q) => {
         const key = q.queryKey;
-        if (containsMfaMaterial(key)) return false;
+        if (containsMfaMaterial(key) || isPrivateLetterQuery(key)) return false;
         return !(
           Array.isArray(key) &&
           key[0] === "inventory" &&
@@ -121,7 +127,7 @@ const persistQueryCache = (queryClient: QueryClient): void => {
       // be fetched fresh so edits (e.g. currency, prices) are never masked by
       // a stale localStorage snapshot.
       const key = query.queryKey;
-      if (containsMfaMaterial(key)) return false;
+      if (containsMfaMaterial(key) || isPrivateLetterQuery(key)) return false;
       if (
         Array.isArray(key) &&
         key[0] === "inventory" &&

@@ -6,6 +6,8 @@ import axios from "axios";
 import Link from "next/link";
 import { PdfDocumentButton } from "@/components/documents/pdf-document-button";
 import type { LetterField } from "@/modules/humanresources/letter-fields";
+import type { LetterArtworkSettings } from "@/modules/humanresources/letter-artwork";
+import { emptyLetterCorrespondence, LetterCorrespondenceFields, LetterDistribution, normalizeLetterCorrespondence, type LetterCorrespondence } from "@/modules/humanresources/letter-correspondence";
 import { LetterPdfAttachment } from "@/modules/document-management/letter-pdf-attachment";
 import {
   HrFormsPanel,
@@ -16,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePermissions } from "@/hooks/use-permissions";
 import { fetchHrLetterTemplates } from "@/modules/humanresources/api";
-import { getTenantId } from "@/lib/runtime-context";
+import { getTenantId, getWorkspaceScopeKey } from "@/lib/runtime-context";
 import api from "@/lib/api";
 
 const base = "/document-management";
@@ -60,8 +62,9 @@ type Draft = {
   priority: string;
   due_date: string;
   source_module: string;
+  correspondence_details: LetterCorrespondence;
 };
-type Summary = Omit<Draft, "template_id" | "body_html"> & {
+type Summary = Omit<Draft, "template_id" | "body_html" | "correspondence_details"> & {
   id: number;
   version: number;
   reference: string;
@@ -71,6 +74,7 @@ type Summary = Omit<Draft, "template_id" | "body_html"> & {
 };
 type Detail = Summary & {
   body_html: string;
+  correspondence_details?: LetterCorrespondence;
   letter_design: LetterDesign | null;
   workflow_run_id: string | null;
   dispatched_at: string | null;
@@ -91,6 +95,7 @@ type Template = {
   body_html: string;
   version: number;
   fields?: LetterField[];
+  artwork?: LetterArtworkSettings | null;
 };
 type Page = {
   data: Summary[];
@@ -106,6 +111,7 @@ function blank(): Draft {
     direction: "outgoing",
     sender: "",
     recipient: "",
+    correspondence_details: emptyLetterCorrespondence(),
     document_date: now.toISOString().slice(0, 10),
     related_reference: "",
     body_html: "",
@@ -287,6 +293,7 @@ export function DocumentRegister({
             recipient: record.recipient,
             document_date: record.document_date,
             related_reference: record.related_reference ?? "",
+            correspondence_details: record.correspondence_details ?? emptyLetterCorrespondence(),
             body_html: record.body_html,
             template_id: String(record.template_id ?? ""),
             office: record.office ?? "",
@@ -310,15 +317,18 @@ export function DocumentRegister({
     if (!useDesigner) void act(() => saveDraft());
   }
   async function saveDraft(design?: LetterDesign) {
+    const correspondence_details = normalizeLetterCorrespondence(draft.correspondence_details);
     const payload = design
       ? {
           ...draft,
+          correspondence_details,
           body_html: design.body_html,
           document_date: design.letter_date,
           letter_design: design,
         }
       : {
           ...draft,
+          correspondence_details,
           body_html:
             draft.direction === "incoming" &&
             file &&
@@ -337,21 +347,15 @@ export function DocumentRegister({
       );
     } else if (file) {
       const form = new FormData();
-      Object.entries(payload).forEach(([name, value]) =>
-        typeof value === "object"
-          ? Object.entries(value).forEach(([field, entry]) => {
-              if (entry != null)
-                form.append(
-                  `${name}[${field}]`,
-                  typeof entry === "boolean"
-                    ? entry
-                      ? "1"
-                      : "0"
-                    : String(entry),
-                );
-            })
-          : form.append(name, value),
-      );
+      const append = (name: string, value: unknown) => {
+        if (value == null) return;
+        if (typeof value === "object") {
+          Object.entries(value).forEach(([key, item]) => append(`${name}[${key}]`, item));
+        } else {
+          form.append(name, typeof value === "boolean" ? (value ? "1" : "0") : String(value));
+        }
+      };
+      Object.entries(payload).forEach(([name, value]) => append(name, value));
       form.append("attachment", file);
       openRecord((await api.post<Detail>(base + "/records", form)).data);
     } else {
@@ -813,6 +817,12 @@ export function DocumentRegister({
                 />
               </label>
             </div>
+            <LetterCorrespondenceFields
+              registry
+              scope={getWorkspaceScopeKey()}
+              value={draft.correspondence_details}
+              onChange={(correspondence_details) => setDraft((current) => ({ ...current, correspondence_details }))}
+            />
             {!useDesigner && (
               <fieldset>
                 <legend className="font-medium">Document text</legend>
@@ -832,6 +842,13 @@ export function DocumentRegister({
             <HrFormsPanel
               key={key ?? "new"}
               registry
+              registryHeading={{
+                letter_subject: draft.subject,
+                letter_sender: draft.sender,
+                letter_recipient: draft.recipient,
+                reply_reference: draft.related_reference,
+                correspondence_details: draft.correspondence_details,
+              }}
               initial={initialDesign}
               onFile={async (design) => {
                 if (
@@ -863,6 +880,10 @@ export function DocumentRegister({
             <p>
               From {record.sender} · To {record.recipient}
             </p>
+            {record.correspondence_details?.attention && <p>Attention: {record.correspondence_details.attention}</p>}
+            {record.correspondence_details?.recipient_address && (
+              <p className="whitespace-pre-line">{record.correspondence_details.recipient_address}</p>
+            )}
             <p>
               {record.direction} · {record.document_date}
             </p>
@@ -918,6 +939,7 @@ export function DocumentRegister({
               className="prose max-w-none dark:prose-invert"
               dangerouslySetInnerHTML={{ __html: record.body_html }}
             />
+            {record.correspondence_details && <LetterDistribution value={record.correspondence_details} />}
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="outline"
@@ -1177,6 +1199,7 @@ export function DocumentRegister({
                               title: t.title,
                               body_html: t.body_html,
                               fields: t.fields,
+                              artwork: t.artwork,
                               version: 0,
                             });
                             setImportHr(false);
@@ -1206,6 +1229,7 @@ export function DocumentRegister({
                     title: template.title,
                     body_html: template.body_html,
                     ...(template.fields ? { fields: template.fields } : {}),
+                    ...(template.artwork ? { artwork: template.artwork } : {}),
                   };
                   if (template.id)
                     await api.put(base + "/templates/" + template.id, {
@@ -1213,6 +1237,7 @@ export function DocumentRegister({
                       version: template.version,
                     });
                   else await api.post(base + "/templates", data);
+                  void cache.invalidateQueries({ queryKey: ["registry-designer-templates", getWorkspaceScopeKey()] });
                   setTemplate({ id: 0, title: "", body_html: "", version: 0 });
                 });
               }}

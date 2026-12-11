@@ -3,6 +3,7 @@
 // Hive Multi-Tenant SaaS ERP - Human Resources Client Shell
 import { HrDashboardOverview } from "./hr-dashboard-overview";
 import { ComplianceWorkspace } from "./compliance-workspace";
+import { HrLetterFormsWorkspace } from "./hr-letter-requests";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -88,7 +89,6 @@ import { HrExpensesPanel } from "./hr-expenses-panel";
 import {
   EmployeeRelationsPanel,
   EmployeeProfileWorkspace,
-  HrFormsPanel,
   EmployeeTransfersPanel,
 } from "./hr-extended-panels";
 
@@ -1401,6 +1401,9 @@ export function HumanResourcesClient({
     "manage_employees",
   ]);
   const canManageEmployees = hasPermission("manage_employees");
+  const canViewEmployeeProfile = canViewEmployees || hasAnyPermission([
+    "view_employee_profile", "manage_employee_profile", "edit_own_profile", "edit_profile",
+  ]);
   const canViewOrganization = hasAnyPermission([
     "view_hr_organization",
     "manage_hr_organization",
@@ -1547,7 +1550,7 @@ export function HumanResourcesClient({
     (tab === "transfers" && canViewEmployees) ||
     (tab === "relations" && canViewEmployees) ||
     (tab === "forms" && canViewEmployees) ||
-    (tab === "profile" && canViewEmployees) ||
+    (tab === "profile" && canViewEmployeeProfile) ||
     (tab === "organigram" && canViewEmployees) ||
     (tab === "organization" && canViewOrganization) ||
     (tab === "positions" && canViewPositions) ||
@@ -2240,6 +2243,7 @@ export function HumanResourcesClient({
 
   if (
     isLoaded &&
+    selectedTab !== "profile" &&
     !hasAnyPermission([
       "view_employees",
       "manage_employees",
@@ -2460,7 +2464,9 @@ export function HumanResourcesClient({
           <EmployeeRelationsPanel employees={allEmployeesQuery.data?.data ?? []} />
         </TabsContent>
         <TabsContent value="forms">
-          <HrFormsPanel />
+          <React.Suspense fallback={<p role="status">Loading HR Forms…</p>}>
+            <HrLetterFormsWorkspace canManage={canManageEmployees} />
+          </React.Suspense>
         </TabsContent>
         <TabsContent value="profile">
           <EmployeeProfileWorkspace canManage={canManageEmployees} />

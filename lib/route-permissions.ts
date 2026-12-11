@@ -229,6 +229,14 @@ export const PROJECT_MANAGEMENT_REPORT_ROUTE_PERMISSIONS = [
   "view_project_reports",
   "manage_project_reports",
 ] as const;
+export const EMPLOYEE_SELF_SERVICE_ROUTE_PERMISSIONS = [
+  "view_employees",
+  "manage_employees",
+  "view_employee_profile",
+  "manage_employee_profile",
+  "edit_own_profile",
+  "edit_profile",
+] as const;
 export const HUMAN_RESOURCES_ROUTE_PERMISSIONS = [
   "view_hr_policies",
   "manage_hr_policies",
@@ -982,6 +990,13 @@ export function canAccessDashboardRoute(
     return (
       hasSubscribedModule(access, "vacancy_management") &&
       access.hasAnyPermission(["view_recruitment", "manage_recruitment"])
+    );
+  }
+
+  if (matchesPrefix(path, "/dashboard/human-resources/profile")) {
+    return (
+      hasSubscribedModule(access, "human_resources") &&
+      access.hasAnyPermission([...EMPLOYEE_SELF_SERVICE_ROUTE_PERMISSIONS])
     );
   }
 

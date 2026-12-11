@@ -26,15 +26,17 @@ export type LetterField = {
 export type LetterFieldValues = Record<string, string | string[]>;
 export const letterFieldToken = (key: string) => "{{field:" + key + "}}";
 
-export function mergeLetterFields(
+export function formatLetterFieldValue(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value.join(", ") : (value ?? "");
+}
+
+export function replaceLetterFieldTokens(
   html: string,
-  fields: LetterField[],
-  values: LetterFieldValues,
+  render: (key: string, ownerDocument: Document) => Node | string,
 ) {
-  if (!fields.length || typeof DOMParser === "undefined") return html;
+  if (!html.includes("{{field:") || typeof DOMParser === "undefined") return html;
 
   const document = new DOMParser().parseFromString(html, "text/html");
-  const known = new Set(fields.map((field) => field.key));
   const nodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const textNodes: Node[] = [];
   while (nodes.nextNode()) textNodes.push(nodes.currentNode);
@@ -42,26 +44,34 @@ export function mergeLetterFields(
 
   for (const node of textNodes) {
     const text = node.textContent ?? "";
-    const matches = [...text.matchAll(pattern)].filter((match) =>
-      known.has(match[1]),
-    );
+    const matches = [...text.matchAll(pattern)];
     if (!matches.length) continue;
     const content = document.createDocumentFragment();
     let offset = 0;
     for (const match of matches) {
       content.append(text.slice(offset, match.index));
-      const value = values[match[1]];
-      const lines = (
-        Array.isArray(value) ? value.join(", ") : (value ?? "")
-      ).split(/\r?\n/);
-      lines.forEach((line, index) => {
-        if (index) content.append(document.createElement("br"));
-        content.append(line);
-      });
+      content.append(render(match[1], document));
       offset = match.index + match[0].length;
     }
     content.append(text.slice(offset));
     node.parentNode?.replaceChild(content, node);
   }
   return document.body.innerHTML;
+}
+
+export function mergeLetterFields(
+  html: string,
+  fields: LetterField[],
+  values: LetterFieldValues,
+) {
+  const known = new Set(fields.map((field) => field.key));
+  return replaceLetterFieldTokens(html, (key, document) => {
+    if (!known.has(key)) return letterFieldToken(key);
+    const content = document.createDocumentFragment();
+    formatLetterFieldValue(values[key]).split(/\r?\n/).forEach((line, index) => {
+      if (index) content.append(document.createElement("br"));
+      content.append(line);
+    });
+    return content;
+  });
 }

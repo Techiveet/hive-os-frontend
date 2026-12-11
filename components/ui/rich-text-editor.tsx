@@ -18,6 +18,13 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { SignaturePad } from '@/components/ui/signature-pad';
+import {
+  LetterFieldDisplayContext,
+  LetterFieldNode,
+  loadLetterFieldsIntoEditor,
+  serializeLetterFieldsFromEditor,
+  type LetterFieldDisplay,
+} from './rich-text-letter-field';
 import dynamic from 'next/dynamic';
 import { cn } from '@/lib/utils';
 
@@ -53,7 +60,7 @@ import {
 } from 'lucide-react';
 
 export interface RichTextEditorRef {
-  insertText: (text: string) => void;
+  insertLetterField: (key: string) => void;
   insertMedia: (
     url: string,
     type: 'image' | 'video' | 'audio' | 'raw' | 'document',
@@ -251,6 +258,8 @@ interface RichTextEditorProps {
   onOpenMediaPicker?: () => void;
   appearance?: 'app' | 'document';
   ariaLabel?: string;
+  letterFields?: LetterFieldDisplay;
+  transparentDocument?: boolean;
 }
 
 const FontSize = Extension.create({
@@ -710,10 +719,11 @@ const MenuBar = ({ editor, onOpenMediaPicker, onOpenSignaturePad, isFullscreen, 
 };
 
 export const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
-  ({ value, onChange, placeholder = "Write something...", className, onOpenMediaPicker, ariaLabel, appearance = 'app' }, ref) => {
+  ({ value, onChange, placeholder = "Write something...", className, onOpenMediaPicker, ariaLabel, appearance = 'app', letterFields, transparentDocument }, ref) => {
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [isSignatureOpen, setIsSignatureOpen] = useState(false);
     const isDocumentSurface = appearance === 'document';
+    const hasLetterFields = letterFields !== undefined;
     
     const editor = useEditor({
       immediatelyRender: false,
@@ -768,6 +778,7 @@ export const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>
         VideoExtension,
         AudioExtension,
         Document,
+        ...(hasLetterFields ? [LetterFieldNode] : []),
         Link.configure({
           openOnClick: false,
         }),
@@ -781,7 +792,7 @@ export const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>
           suggestion,
         }),
       ],
-      content: value,
+      content: hasLetterFields ? loadLetterFieldsIntoEditor(value) : value,
       editorProps: {
         attributes: {
           ...(ariaLabel ? { "aria-label": ariaLabel, role: "textbox", "aria-multiline": "true" } : {}),
@@ -799,13 +810,14 @@ export const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>
         },
       },
       onUpdate: ({ editor }) => {
-        onChange(editor.getHTML());
+        const html = editor.getHTML();
+        onChange(hasLetterFields ? serializeLetterFieldsFromEditor(html) : html);
       },
     });
 
     useImperativeHandle(ref, () => ({
-      insertText: (text: string) => {
-        editor?.chain().focus().insertContent({ type: "text", text }).run();
+      insertLetterField: (key: string) => {
+        if (hasLetterFields) editor?.chain().focus().insertContent({ type: LetterFieldNode.name, attrs: { key } }).run();
       },
       insertMedia: (
         url: string,
@@ -859,20 +871,26 @@ export const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>
     }));
 
     useEffect(() => {
-      if (editor && value !== editor.getHTML()) {
-         if (value === '') {
-             editor.commands.setContent('');
-         } else {
-             editor.commands.setContent(value, { emitUpdate: false });
-         }
+      if (!editor) return;
+
+      const html = editor.getHTML();
+      const currentValue = hasLetterFields ? serializeLetterFieldsFromEditor(html) : html;
+      if (value === currentValue) return;
+
+      if (hasLetterFields) {
+        editor.commands.setContent(loadLetterFieldsIntoEditor(value), { emitUpdate: false });
+      } else if (value === '') {
+        editor.commands.setContent('');
+      } else {
+        editor.commands.setContent(value, { emitUpdate: false });
       }
-    }, [value, editor]);
+    }, [value, editor, hasLetterFields]);
 
     return (
       <div className={cn(
         "flex max-w-[100vw] flex-col overflow-hidden rounded-md border transition-shadow shadow-sm",
         isDocumentSurface
-          ? "border-slate-500 bg-white text-slate-950"
+          ? cn("border-slate-500 text-slate-950", (!transparentDocument || isFullscreen) && "bg-white")
           : "border-input bg-background",
         isFullscreen
           ? "fixed inset-0 z-[100] rounded-none border-none shadow-xl"
@@ -918,7 +936,9 @@ export const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>
               ),
             )}
           >
-            <EditorContent editor={editor} />
+            <LetterFieldDisplayContext.Provider value={letterFields}>
+              <EditorContent editor={editor} />
+            </LetterFieldDisplayContext.Provider>
           </div>
         </div>
       </div>

@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { fetchWorkflowApprovals } from "../api";
 import {
+  HR_LETTER_REQUEST_MODEL_TYPE,
   WorkflowDecisionDialog,
   getWorkflowApprovalGate,
   type ProductQaStatus,
@@ -64,6 +65,7 @@ interface WorkflowApprovalRow extends WorkflowDecisionApproval {
   department?: string | null;
   status: "pending" | "approved" | "rejected";
   sequence: number;
+  can_action?: boolean;
   user?: WorkflowPerson | null;
   role?: WorkflowRole | null;
   requester?: WorkflowPerson | null;
@@ -140,6 +142,14 @@ export default function ApprovalsPage() {
                   <Badge variant="outline" className={`rounded-full px-2 py-0 text-[11px] ${qaGate.meta.className}`}>
                     {qaGate.meta.label}
                   </Badge>
+                ) : null}
+                {row.original.approvable_type === HR_LETTER_REQUEST_MODEL_TYPE && row.original.approvable_id ? (
+                  <Link
+                    className="text-sm underline underline-offset-2"
+                    href={{ pathname: "/dashboard/human-resources/forms", query: { request: row.original.approvable_id } }}
+                  >
+                    Open in HR Forms
+                  </Link>
                 ) : null}
                 {row.original.approvable_type === "Modules\\DocumentManagement\\Models\\Correspondence" && row.original.approvable_id ? (
                   <Link
@@ -234,6 +244,7 @@ export default function ApprovalsPage() {
       cell: ({ row }: { row: DataTableRow<WorkflowApprovalRow> }) => {
         if (activeTab === "requested") return null;
         if (row.original.status !== "pending") return null;
+        if (row.original.approvable_type === HR_LETTER_REQUEST_MODEL_TYPE && !row.original.can_action) return null;
         const qaGate = getWorkflowApprovalGate(row.original);
         const showApprove = qaGate.canApprove;
         const showReject = qaGate.canReject;
