@@ -3,7 +3,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Boxes,
   CheckCircle,
@@ -21,7 +21,6 @@ import {
   MessageCircle,
   Plus,
   RefreshCcw,
-  Search,
   Utensils,
   Warehouse,
   X,
@@ -62,7 +61,7 @@ import {
   DASHBOARD_NAV,
   DASHBOARD_SECONDARY,
   MODULE_ID_TO_SUBSCRIPTION_SLUG,
-  isSubItemActive,
+  findActiveNavItem,
   type NavItem,
 } from "./nav";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -82,6 +81,9 @@ import {
   isTenantSession,
 } from "@/lib/runtime-context";
 import { handleAuthFailureResponse, logoutHiveSession } from "@/lib/auth-sync";
+
+import { useSidebarNavigation } from "./use-sidebar-navigation";
+import { findSidebarResults, sidebarAppItems, SidebarSearchInput, SidebarSearchResults } from "./sidebar-search";
 
 type SidebarIcon = React.ComponentType<{
   className?: string;
@@ -108,7 +110,6 @@ const SecureMobileLogo = ({
   fallbackTitle?: string;
 }) => {
   const { t } = useTranslation();
-  const mobileNavRef = React.useRef<HTMLDivElement>(null);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -194,7 +195,13 @@ const SecureMobileLogo = ({
 };
 
 export function MobileSidebar() {
+  return <React.Suspense fallback={null}><MobileSidebarContent /></React.Suspense>;
+}
+
+function MobileSidebarContent() {
   const pathname = usePathname();
+  const searchParams = useSearchParams().toString();
+  const route = searchParams ? pathname + "?" + searchParams : pathname;
   const router = useRouter();
   const queryClient = useQueryClient();
   const { resolvedTheme } = useTheme();
@@ -203,50 +210,48 @@ export function MobileSidebar() {
   const { hasChatWorkspace, hasMailboxModule } = useChatAccess();
   const { hasBusinessType } = useBusinessType();
   const { t } = useTranslation();
-  const mobileNavRef = React.useRef<HTMLDivElement>(null);
 
   const [open, setOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+  const menu = useSidebarNavigation("mobile");
+  const searchQuery = menu.query.trim();
   const [isMounted, setIsMounted] = useState(false);
   const [isTenantNode, setIsTenantNode] = useState(false);
 
   // Desktop-matched defaults: all groups start closed, then route detection opens the active path.
-  const [isModulesOpen, setIsModulesOpen] = useState(false);
-  const [isInventoryOpen, setIsInventoryOpen] = useState(false);
-  const [isWarehouseOpen, setIsWarehouseOpen] = useState(false);
-  const [isHospitalityOpen, setIsHospitalityOpen] = useState(false);
-  const [isProjectManagementOpen, setIsProjectManagementOpen] = useState(false);
-  const [isWorkflowOpen, setIsWorkflowOpen] = useState(false);
-  const [isLmsOpen, setIsLmsOpen] = useState(false);
-  const [isB2BMarketplaceOpen, setIsB2BMarketplaceOpen] = useState(false);
-  const [isLandingTemplatesOpen, setIsLandingTemplatesOpen] = useState(false);
-  const [isHumanResourcesOpen, setIsHumanResourcesOpen] = useState(false);
-  const [isEmployeeIdManagementOpen, setIsEmployeeIdManagementOpen] =
-    useState(false);
-  const [isAttendanceOpen, setIsAttendanceOpen] = useState(false);
-  const [isPayrollOpen, setIsPayrollOpen] = useState(false);
-  const [isFinanceOpen, setIsFinanceOpen] = useState(false);
-  const [isPerformanceOpen, setIsPerformanceOpen] = useState(false);
-  const [isProcurementOpen, setIsProcurementOpen] = useState(false);
-  const [isSupplyChainOpen, setIsSupplyChainOpen] = useState(false);
-  const [isLogisticsOpen, setIsLogisticsOpen] = useState(false);
-  const [isSalesOpen, setIsSalesOpen] = useState(false);
-  const [isCrmOpen, setIsCrmOpen] = useState(false);
-  const [isFleetOpen, setIsFleetOpen] = useState(false);
-  const [isPropertyOpen, setIsPropertyOpen] = useState(false);
-  const [isParkingOpen, setIsParkingOpen] = useState(false);
-  const [isServiceOpen, setIsServiceOpen] = useState(false);
-  const [isInternalAuditOpen, setIsInternalAuditOpen] = useState(false);
-  const [isStrategyOpen, setIsStrategyOpen] = useState(false);
-  const [isDocumentsOpen, setIsDocumentsOpen] = useState(false);
-  const [isDailyReportsOpen, setIsDailyReportsOpen] = useState(false);
-  const [isVantageOpen, setIsVantageOpen] = useState(false);
-  const [isAgricultureOpen, setIsAgricultureOpen] = useState(false);
-  const [isProductionOpen, setIsProductionOpen] = useState(false);
-  const [isSupportBotOpen, setIsSupportBotOpen] = useState(false);
-  const [isVideoConferencingOpen, setIsVideoConferencingOpen] = useState(false);
-  const [isAppsOpen, setIsAppsOpen] = useState(false);
-
+  const isModulesOpen = menu.groups.includes("modules");
+  const isInventoryOpen = menu.groups.includes("inventory");
+  const isWarehouseOpen = menu.groups.includes("warehouse");
+  const isHospitalityOpen = menu.groups.includes("hospitality");
+  const isProjectManagementOpen = menu.groups.includes("projectmanagement");
+  const isWorkflowOpen = menu.groups.includes("workflow");
+  const isLmsOpen = menu.groups.includes("lms");
+  const isB2BMarketplaceOpen = menu.groups.includes("b2b-marketplace");
+  const isLandingTemplatesOpen = menu.groups.includes("landing-templates");
+  const isHumanResourcesOpen = menu.groups.includes("humanresources");
+  const isEmployeeIdManagementOpen = menu.groups.includes("identitycards");
+  const isAttendanceOpen = menu.groups.includes("attendance");
+  const isPayrollOpen = menu.groups.includes("payroll");
+  const isFinanceOpen = menu.groups.includes("finance");
+  const isPerformanceOpen = menu.groups.includes("performance");
+  const isProcurementOpen = menu.groups.includes("procurement");
+  const isSupplyChainOpen = menu.groups.includes("supplychain");
+  const isLogisticsOpen = menu.groups.includes("logistics");
+  const isSalesOpen = menu.groups.includes("sales");
+  const isCrmOpen = menu.groups.includes("crm");
+  const isFleetOpen = menu.groups.includes("fleet");
+  const isPropertyOpen = menu.groups.includes("property");
+  const isParkingOpen = menu.groups.includes("parking");
+  const isServiceOpen = menu.groups.includes("service");
+  const isInternalAuditOpen = menu.groups.includes("internal-audit");
+  const isStrategyOpen = menu.groups.includes("strategy");
+  const isDocumentsOpen = menu.groups.includes("document-management");
+  const isDailyReportsOpen = menu.groups.includes("daily-reports");
+  const isVantageOpen = menu.groups.includes("vantage");
+  const isAgricultureOpen = menu.groups.includes("agriculture");
+  const isProductionOpen = menu.groups.includes("production");
+  const isSupportBotOpen = menu.groups.includes("support_bot");
+  const isVideoConferencingOpen = menu.groups.includes("video-conferencing");
+  const isAppsOpen = menu.groups.includes("apps");
   const canAccessConverter =
     hasAnyPermission(["use_document_converter", "manage_storage"]) &&
     (!isTenantNode || hasModule("document_converter"));
@@ -353,31 +358,8 @@ export function MobileSidebar() {
     [hasAnyPermission, hasBusinessType, hasModule, isTenantNode, moduleAccess?.submodule_mode],
   );
 
-  const matchesSearch = useCallback(
-    (item: NavItem) =>
-      t(item.translationKey, item.fallbackLabel)
-        .toLowerCase()
-        .includes(searchQuery.toLowerCase()),
-    [searchQuery, t],
-  );
-
-  const filteredNav = useMemo(() => {
-    if (!isMounted) return [];
-
-    return DASHBOARD_NAV.filter(
-      (item) => hasAccess(item) && matchesSearch(item),
-    );
-  }, [hasAccess, isMounted, matchesSearch]);
-
-  const accessibleSecondary = useMemo(() => {
-    if (!isMounted) return [];
-
-    return DASHBOARD_SECONDARY.filter(
-      (item) =>
-        hasAccess(item) &&
-        matchesSearch(item),
-    );
-  }, [hasAccess, isMounted, matchesSearch]);
+  const filteredNav = useMemo(() => isMounted ? DASHBOARD_NAV.filter(hasAccess) : [], [hasAccess, isMounted]);
+  const accessibleSecondary = useMemo(() => isMounted ? DASHBOARD_SECONDARY.filter(hasAccess) : [], [hasAccess, isMounted]);
 
   const filteredSecondary = useMemo(
     () =>
@@ -408,18 +390,6 @@ export function MobileSidebar() {
       ),
     [filteredNav],
   );
-
-  const searchResults = useMemo(() => {
-    const results = new Map<string, NavItem>();
-
-    [...filteredNav, ...accessibleSecondary].forEach((item) => {
-      if (!isAppPath(item.href)) {
-        results.set(item.href, item);
-      }
-    });
-
-    return Array.from(results.values());
-  }, [accessibleSecondary, filteredNav]);
 
   const inventoryModuleItems = moduleNavItems.filter(
     (item) => item.moduleId === "inventory",
@@ -517,176 +487,28 @@ export function MobileSidebar() {
   const videoConferencingModuleItems = moduleNavItems.filter(
     (item) => item.moduleId === "video-conferencing",
   );
-  const isAnyModuleRouteActive = moduleNavItems.some((item) => {
-    const itemPath = item.href.split("?")[0];
-    return pathname === itemPath || pathname.startsWith(`${itemPath}/`);
-  });
+  const appItems = sidebarAppItems(canAccessConverter, canAccessMail, hasChatWorkspace);
+
+  const menuItems = [...appItems, ...filteredNav, ...accessibleSecondary];
+  const activeItem = findActiveNavItem(menuItems, route);
+  const activeHref = activeItem?.href;
+  const activeModule = activeItem && DASHBOARD_MODULE_IDS.has(activeItem.moduleId) ? activeItem.moduleId : undefined;
+  const isAnyModuleRouteActive = Boolean(activeModule);
+  const isAppActive = appItems.some((item) => item.href === activeHref);
+  const searchResults = searchQuery ? findSidebarResults(menuItems, searchQuery, t) : [];
+  const { ready, openGroups } = menu;
 
   useEffect(() => {
-    if (pathname.startsWith("/dashboard/inventory")) {
-      setIsModulesOpen(true);
-      setIsInventoryOpen(true);
-    }
+    if (!ready) return;
+    if (activeModule) openGroups(["modules", activeModule]);
+    if (isAppActive) openGroups(["apps"]);
+  }, [route, ready, activeModule, isAppActive, openGroups]);
 
-    if (pathname.startsWith("/dashboard/hospitality")) {
-      setIsModulesOpen(true);
-      setIsHospitalityOpen(true);
-    }
+  React.useLayoutEffect(() => {
+    if (isMounted) menu.syncMenu(route, activeHref, open);
+  });
 
-    if (pathname.startsWith("/dashboard/warehouse")) {
-      setIsModulesOpen(true);
-      setIsWarehouseOpen(true);
-    }
-
-    if (pathname.startsWith("/dashboard/project-management")) {
-      setIsModulesOpen(true);
-      setIsProjectManagementOpen(true);
-    }
-
-    if (pathname.startsWith("/dashboard/workflow")) {
-      setIsModulesOpen(true);
-      setIsWorkflowOpen(true);
-    }
-
-    if (pathname.startsWith("/dashboard/learning-management")) {
-      setIsModulesOpen(true);
-      setIsLmsOpen(true);
-    }
-
-    if (pathname.startsWith("/dashboard/b2b-marketplace")) {
-      setIsModulesOpen(true);
-      setIsB2BMarketplaceOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/support-bot")) {
-      setIsModulesOpen(true);
-      setIsSupportBotOpen(true);
-    }
-    if (
-      pathname.startsWith("/dashboard/landing-pages") ||
-      pathname.startsWith("/dashboard/landing-library") ||
-      pathname.startsWith("/dashboard/settings/business-types")
-    ) {
-      setIsModulesOpen(true);
-      setIsLandingTemplatesOpen(true);
-    }
-    if (
-      pathname.startsWith("/dashboard/human-resources") ||
-      pathname.startsWith("/dashboard/vacancy-management")
-    ) {
-      setIsModulesOpen(true);
-      setIsHumanResourcesOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/identity-cards")) {
-      setIsModulesOpen(true);
-      setIsEmployeeIdManagementOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/attendance")) {
-      setIsModulesOpen(true);
-      setIsAttendanceOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/payroll")) {
-      setIsModulesOpen(true);
-      setIsPayrollOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/finance")) {
-      setIsModulesOpen(true);
-      setIsFinanceOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/performance")) {
-      setIsModulesOpen(true);
-      setIsPerformanceOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/procurement")) {
-      setIsModulesOpen(true);
-      setIsProcurementOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/supply-chain")) {
-      setIsModulesOpen(true);
-      setIsSupplyChainOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/logistics")) {
-      setIsModulesOpen(true);
-      setIsLogisticsOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/sales")) {
-      setIsModulesOpen(true);
-      setIsSalesOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/crm")) {
-      setIsModulesOpen(true);
-      setIsCrmOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/fleet")) {
-      setIsModulesOpen(true);
-      setIsFleetOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/property")) {
-      setIsModulesOpen(true);
-      setIsPropertyOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/parking")) {
-      setIsModulesOpen(true);
-      setIsParkingOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/service")) {
-      setIsModulesOpen(true);
-      setIsServiceOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/internal-audit")) {
-      setIsModulesOpen(true);
-      setIsInternalAuditOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/document-management")) {
-      setIsModulesOpen(true);
-      setIsDocumentsOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/daily-reports")) {
-      setIsModulesOpen(true);
-      setIsDailyReportsOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/strategy")) {
-      setIsModulesOpen(true);
-      setIsStrategyOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/vantage")) {
-      setIsModulesOpen(true);
-      setIsVantageOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/agriculture")) {
-      setIsModulesOpen(true);
-      setIsAgricultureOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/production")) {
-      setIsModulesOpen(true);
-      setIsProductionOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/video-conferencing")) {
-      setIsModulesOpen(true);
-      setIsVideoConferencingOpen(true);
-    }
-
-    if (isAppPath(pathname)) {
-      setIsAppsOpen(true);
-    }
-
-    const timer = setTimeout(() => {
-      const activeItem = mobileNavRef.current?.querySelector(
-        ".bg-primary, .bg-primary\\/10, .bg-amber-500\\/15"
-      );
-      if (activeItem) {
-        activeItem.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      }
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [pathname]);
-
-  const isActive = useCallback(
-    (href: string) =>
-      href === "/dashboard"
-        ? pathname === "/dashboard"
-        : pathname === href || pathname.startsWith(`${href}/`),
-    [pathname],
-  );
+  const isActive = (href: string) => activeHref === href;
 
   const mainItemClass = (active: boolean) =>
     cn(
@@ -731,7 +553,7 @@ export function MobileSidebar() {
 
     return (
       <SheetClose asChild key={item.href}>
-        <Link
+        <Link scroll={false}
           id={item.tourId}
           href={item.href}
           aria-current={active ? "page" : undefined}
@@ -750,14 +572,14 @@ export function MobileSidebar() {
     );
   };
 
-  const renderNestedItem = (item: NavItem, siblingItems: NavItem[] = []) => {
+  const renderNestedItem = (item: NavItem) => {
     const Icon = item.icon as SidebarIcon;
-    const active = isSubItemActive(item, siblingItems, pathname);
+    const active = item.href === activeHref;
     const label = t(item.translationKey, item.fallbackLabel);
 
     return (
       <SheetClose asChild key={item.href}>
-        <Link
+        <Link scroll={false}
           id={item.tourId}
           href={item.href}
           aria-current={active ? "page" : undefined}
@@ -785,9 +607,7 @@ export function MobileSidebar() {
   }) => {
     if (items.length === 0) return null;
     const sectionId = `mobile-module-${items[0]?.moduleId ?? "section"}`;
-    const isAnyItemActive = items.some((item) =>
-      isSubItemActive(item, items, pathname),
-    );
+    const isAnyItemActive = activeModule === items[0].moduleId;
 
     return (
       <div className="flex flex-col gap-1">
@@ -814,7 +634,7 @@ export function MobileSidebar() {
             id={sectionId}
             className="flex flex-col gap-1 pl-4 animate-in slide-in-from-top-1 duration-200"
           >
-            {items.map((item) => renderNestedItem(item, items))}
+            {items.map((item) => renderNestedItem(item))}
           </div>
         )}
       </div>
@@ -835,8 +655,8 @@ export function MobileSidebar() {
           )}
         >
           <SheetClose asChild>
-            <Link
-              href="/dashboard/project-management"
+            <Link scroll={false}
+              aria-current={activeHref === "/dashboard/project-management" ? "page" : undefined} href="/dashboard/project-management"
               className="flex flex-1 items-center gap-3 overflow-hidden"
             >
               <ListTodo className="h-4 w-4 shrink-0 text-primary" />
@@ -849,7 +669,7 @@ export function MobileSidebar() {
             type="button"
             onClick={(event) => {
               event.preventDefault();
-              setIsProjectManagementOpen((value) => !value);
+              menu.setGroup("projectmanagement", (value) => !value);
             }}
             className="rounded-md p-1 text-primary transition-colors hover:bg-muted outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary-readable))]"
             aria-expanded={isProjectManagementOpen}
@@ -873,7 +693,7 @@ export function MobileSidebar() {
             className="mb-2 flex flex-col gap-1 pl-4 animate-in slide-in-from-top-1 duration-200"
           >
             {projectManagementModuleItems.map((item) =>
-              renderNestedItem(item, projectManagementModuleItems),
+              renderNestedItem(item),
             )}
 
             {projectManagementModuleItems.some(
@@ -910,7 +730,7 @@ export function MobileSidebar() {
     id?: string,
   ) => (
     <SheetClose asChild key={href}>
-      <Link id={id} href={href} className={nestedItemClass(active)}>
+      <Link scroll={false} id={id} aria-current={href === activeHref ? "page" : undefined} href={href} className={nestedItemClass(active)}>
         <Icon className="h-4 w-4 shrink-0" />
         <span className="truncate">{label}</span>
       </Link>
@@ -918,7 +738,10 @@ export function MobileSidebar() {
   );
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <Sheet open={open} onOpenChange={(next) => {
+      if (!next) menu.rememberScroll();
+      setOpen(next);
+    }}>
       <SheetTrigger asChild>
         <Button
           variant="ghost"
@@ -939,12 +762,12 @@ export function MobileSidebar() {
           </SheetTitle>
         </SheetHeader>
 
-        <div ref={mobileNavRef} className="m-3 flex h-[calc(100dvh-1.5rem)] min-h-0 flex-col overflow-y-auto rounded-[1.25rem] border border-border/50 bg-card/40 p-2 shadow-2xl backdrop-blur-xl glass-panel custom-scrollbar">
+        <div className="m-3 flex h-[calc(100dvh-1.5rem)] min-h-0 flex-col overflow-hidden rounded-[1.25rem] border border-border/50 bg-card/40 p-2 shadow-2xl backdrop-blur-xl glass-panel custom-scrollbar">
           <div id="tour-sidebar-brand" className="mb-2 shrink-0">
             <div className="relative flex items-center justify-between gap-3 px-1 py-1">
               <SheetClose asChild>
-                <Link
-                  href="/dashboard"
+                <Link scroll={false}
+                  aria-current={activeHref === "/dashboard" ? "page" : undefined} href="/dashboard"
                   aria-label={`${brandSettings?.app_title || "HIVE.OS"} dashboard`}
                   className="group flex min-w-0 flex-1 items-center gap-3"
                 >
@@ -967,42 +790,28 @@ export function MobileSidebar() {
             </div>
           </div>
 
-          <div
-            id="tour-sidebar-search"
-            className="group relative mt-3 shrink-0 px-1"
-          >
-            <Search className="absolute left-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground transition-colors group-focus-within:text-primary" />
-            <input
-              type="text"
-              placeholder={t("topbar.search_menu", "Search menu...")}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-lg border border-border/40 bg-foreground/5 py-1.5 pl-8 pr-7 text-[13px] font-medium text-foreground transition-all placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery("")}
-                className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
-                aria-label="Clear menu search"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
+          <SidebarSearchInput
+            query={menu.query}
+            onChange={menu.search}
+            nav={menu.navRef}
+            label={t("nav.search_menu_label", "Search menu")}
+            placeholder={t("topbar.search_menu", "Search menu...")}
+          />
 
           <nav
+            ref={menu.attachNav}
+            onScroll={menu.rememberScroll}
             id="tour-sidebar-nav"
             aria-label={t("nav.dashboard_nav", "Dashboard navigation")}
             className="hive-mobile-sidebar-scroll mt-3 min-h-0 flex-1 space-y-1 overflow-y-auto py-1 pr-2"
           >
             {searchQuery ? (
-              searchResults.length > 0 ? (
-                searchResults.map(renderMainItem)
-              ) : (
-                <div className="py-5 text-center text-xs font-semibold text-muted-foreground">
-                  {t("nav.no_matches", "No matches found")}
-                </div>
-              )
+              <SidebarSearchResults
+                results={searchResults}
+                activeHref={activeHref}
+                onSelect={(href) => { menu.selectResult(route, href); setOpen(false); }}
+                emptyLabel={t("nav.no_matches", "No matches found")}
+              />
             ) : (
               <>
                 {standardNavItems.map(renderMainItem)}
@@ -1012,7 +821,7 @@ export function MobileSidebar() {
                     <button
                       type="button"
                       id="tour-nav-modules"
-                      onClick={() => setIsModulesOpen((value) => !value)}
+                      onClick={() => menu.setGroup("modules", (value) => !value)}
                       aria-expanded={isModulesOpen}
                       aria-controls="mobile-module-sections"
                       className={dropdownTriggerClass(
@@ -1052,7 +861,7 @@ export function MobileSidebar() {
                           label: t("nav.inventory", "Inventory"),
                           icon: Boxes,
                           openState: isInventoryOpen,
-                          onToggle: () => setIsInventoryOpen((value) => !value),
+                          onToggle: () => menu.setGroup("inventory", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1061,7 +870,7 @@ export function MobileSidebar() {
                           icon: Utensils,
                           openState: isHospitalityOpen,
                           onToggle: () =>
-                            setIsHospitalityOpen((value) => !value),
+                            menu.setGroup("hospitality", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1069,7 +878,7 @@ export function MobileSidebar() {
                           label: t("nav.warehouse", "Warehouse"),
                           icon: Warehouse,
                           openState: isWarehouseOpen,
-                          onToggle: () => setIsWarehouseOpen((value) => !value),
+                          onToggle: () => menu.setGroup("warehouse", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1078,7 +887,7 @@ export function MobileSidebar() {
                           icon: UsersRound,
                           openState: isHumanResourcesOpen,
                           onToggle: () =>
-                            setIsHumanResourcesOpen((value) => !value),
+                            menu.setGroup("humanresources", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1090,7 +899,7 @@ export function MobileSidebar() {
                           icon: CreditCard,
                           openState: isEmployeeIdManagementOpen,
                           onToggle: () =>
-                            setIsEmployeeIdManagementOpen((value) => !value),
+                            menu.setGroup("identitycards", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1098,7 +907,7 @@ export function MobileSidebar() {
                           label: t("nav.attendance", "Attendance Management"),
                           icon: Fingerprint,
                           openState: isAttendanceOpen,
-                          onToggle: () => setIsAttendanceOpen((value) => !value),
+                          onToggle: () => menu.setGroup("attendance", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1106,7 +915,7 @@ export function MobileSidebar() {
                           label: t("nav.payroll", "Payroll Management"),
                           icon: WalletCards,
                           openState: isPayrollOpen,
-                          onToggle: () => setIsPayrollOpen((value) => !value),
+                          onToggle: () => menu.setGroup("payroll", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1114,7 +923,7 @@ export function MobileSidebar() {
                           label: t("nav.finance", "Financial Management"),
                           icon: BadgeDollarSign,
                           openState: isFinanceOpen,
-                          onToggle: () => setIsFinanceOpen((value) => !value),
+                          onToggle: () => menu.setGroup("finance", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1122,7 +931,7 @@ export function MobileSidebar() {
                           label: t("nav.procurement", "Procurement Management"),
                           icon: HandCoins,
                           openState: isProcurementOpen,
-                          onToggle: () => setIsProcurementOpen((value) => !value),
+                          onToggle: () => menu.setGroup("procurement", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1130,7 +939,7 @@ export function MobileSidebar() {
                           label: t("nav.supply_chain", "Supply Chain Management"),
                           icon: Truck,
                           openState: isSupplyChainOpen,
-                          onToggle: () => setIsSupplyChainOpen((value) => !value),
+                          onToggle: () => menu.setGroup("supplychain", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1142,7 +951,7 @@ export function MobileSidebar() {
                           icon: Truck,
                           openState: isLogisticsOpen,
                           onToggle: () =>
-                            setIsLogisticsOpen((value) => !value),
+                            menu.setGroup("logistics", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1150,7 +959,7 @@ export function MobileSidebar() {
                           label: t("nav.sales", "Sales Management"),
                           icon: BadgeDollarSign,
                           openState: isSalesOpen,
-                          onToggle: () => setIsSalesOpen((value) => !value),
+                          onToggle: () => menu.setGroup("sales", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1158,7 +967,7 @@ export function MobileSidebar() {
                           label: t("nav.crm", "Customer Relationships"),
                           icon: Handshake,
                           openState: isCrmOpen,
-                          onToggle: () => setIsCrmOpen((value) => !value),
+                          onToggle: () => menu.setGroup("crm", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1166,7 +975,7 @@ export function MobileSidebar() {
                           label: t("nav.fleet", "Fleet Management"),
                           icon: Truck,
                           openState: isFleetOpen,
-                          onToggle: () => setIsFleetOpen((value) => !value),
+                          onToggle: () => menu.setGroup("fleet", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1174,7 +983,7 @@ export function MobileSidebar() {
                           label: t("nav.property", "Property Management"),
                           icon: Building2,
                           openState: isPropertyOpen,
-                          onToggle: () => setIsPropertyOpen((value) => !value),
+                          onToggle: () => menu.setGroup("property", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1182,7 +991,7 @@ export function MobileSidebar() {
                           label: t("nav.parking", "Car Parking"),
                           icon: Car,
                           openState: isParkingOpen,
-                          onToggle: () => setIsParkingOpen((value) => !value),
+                          onToggle: () => menu.setGroup("parking", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1190,7 +999,7 @@ export function MobileSidebar() {
                           label: t("nav.service", "Service and Maintenance"),
                           icon: LifeBuoy,
                           openState: isServiceOpen,
-                          onToggle: () => setIsServiceOpen((value) => !value),
+                          onToggle: () => menu.setGroup("service", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1198,7 +1007,7 @@ export function MobileSidebar() {
                           label: t("nav.internal_audit", "Internal Audit"),
                           icon: ShieldCheck,
                           openState: isInternalAuditOpen,
-                          onToggle: () => setIsInternalAuditOpen((value) => !value),
+                          onToggle: () => menu.setGroup("internal-audit", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1206,7 +1015,7 @@ export function MobileSidebar() {
                           label: t("nav.strategy", "Strategic Planning"),
                           icon: Compass,
                           openState: isStrategyOpen,
-                          onToggle: () => setIsStrategyOpen((value) => !value),
+                          onToggle: () => menu.setGroup("strategy", (value) => !value),
                         })}
 
                           {renderModuleSection({
@@ -1214,14 +1023,14 @@ export function MobileSidebar() {
                             label: t("nav.document_management", "Documents and Letters"),
                             icon: FileText,
                             openState: isDocumentsOpen,
-                            onToggle: () => setIsDocumentsOpen((value) => !value),
+                            onToggle: () => menu.setGroup("document-management", (value) => !value),
                           })}
                           {renderModuleSection({
                             items: dailyReportsModuleItems,
                             label: t("nav.daily_reports", "Daily Reports"),
                             icon: FileText,
                             openState: isDailyReportsOpen,
-                            onToggle: () => setIsDailyReportsOpen((value) => !value),
+                            onToggle: () => menu.setGroup("daily-reports", (value) => !value),
                           })}
 
                         {renderModuleSection({
@@ -1229,7 +1038,7 @@ export function MobileSidebar() {
                           label: t("nav.vantage", "Vantage"),
                           icon: Telescope,
                           openState: isVantageOpen,
-                          onToggle: () => setIsVantageOpen((value) => !value),
+                          onToggle: () => menu.setGroup("vantage", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1237,7 +1046,7 @@ export function MobileSidebar() {
                           label: t("nav.agriculture", "Agriculture"),
                           icon: Sprout,
                           openState: isAgricultureOpen,
-                          onToggle: () => setIsAgricultureOpen((value) => !value),
+                          onToggle: () => menu.setGroup("agriculture", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1245,7 +1054,7 @@ export function MobileSidebar() {
                           label: t("nav.performance", "Performance Management"),
                           icon: ChartNoAxesCombined,
                           openState: isPerformanceOpen,
-                          onToggle: () => setIsPerformanceOpen((value) => !value),
+                          onToggle: () => menu.setGroup("performance", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1254,7 +1063,7 @@ export function MobileSidebar() {
                           icon: Factory,
                           openState: isProductionOpen,
                           onToggle: () =>
-                            setIsProductionOpen((value) => !value),
+                            menu.setGroup("production", (value) => !value),
                         })}
 
                         {renderProjectManagementSection()}
@@ -1264,7 +1073,7 @@ export function MobileSidebar() {
                           label: t("nav.workflow", "Workflow"),
                           icon: CheckCircle,
                           openState: isWorkflowOpen,
-                          onToggle: () => setIsWorkflowOpen((value) => !value),
+                          onToggle: () => menu.setGroup("workflow", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1272,7 +1081,7 @@ export function MobileSidebar() {
                           label: t("nav.lms", "LMS"),
                           icon: GraduationCap,
                           openState: isLmsOpen,
-                          onToggle: () => setIsLmsOpen((value) => !value),
+                          onToggle: () => menu.setGroup("lms", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1281,7 +1090,7 @@ export function MobileSidebar() {
                           icon: Boxes,
                           openState: isB2BMarketplaceOpen,
                           onToggle: () =>
-                            setIsB2BMarketplaceOpen((value) => !value),
+                            menu.setGroup("b2b-marketplace", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1290,7 +1099,7 @@ export function MobileSidebar() {
                           icon: LayoutTemplate,
                           openState: isLandingTemplatesOpen,
                           onToggle: () =>
-                            setIsLandingTemplatesOpen((value) => !value),
+                            menu.setGroup("landing-templates", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1298,7 +1107,7 @@ export function MobileSidebar() {
                           label: t("nav.support_bot", "AI Support Bot"),
                           icon: Bot,
                           openState: isSupportBotOpen,
-                          onToggle: () => setIsSupportBotOpen((value) => !value),
+                          onToggle: () => menu.setGroup("support_bot", (value) => !value),
                         })}
 
                         {renderModuleSection({
@@ -1307,7 +1116,7 @@ export function MobileSidebar() {
                           icon: Video,
                           openState: isVideoConferencingOpen,
                           onToggle: () =>
-                            setIsVideoConferencingOpen((value) => !value),
+                            menu.setGroup("video-conferencing", (value) => !value),
                         })}
                       </div>
                     )}
@@ -1320,10 +1129,10 @@ export function MobileSidebar() {
                       <button
                         type="button"
                         id="tour-nav-apps"
-                        onClick={() => setIsAppsOpen((value) => !value)}
+                        onClick={() => menu.setGroup("apps", (value) => !value)}
                         aria-expanded={isAppsOpen}
                         aria-controls="mobile-apps-tools-links"
-                        className={dropdownTriggerClass(isAppsOpen)}
+                        className={dropdownTriggerClass(isAppsOpen, isAppActive)}
                       >
                         <div className="flex items-center gap-3">
                           <Layers aria-hidden="true" className="h-4 w-4 shrink-0" />
@@ -1397,8 +1206,8 @@ export function MobileSidebar() {
 
                       return (
                         <SheetClose asChild key={item.href}>
-                          <Link
-                            href={item.href}
+                          <Link scroll={false}
+                            aria-current={item.href === activeHref ? "page" : undefined} href={item.href}
                             className={mainItemClass(active)}
                           >
                             <Icon className="h-4 w-4 shrink-0" />

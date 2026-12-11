@@ -1,15 +1,13 @@
 "use client";
 
-import React, { useCallback, useMemo, useState, useEffect, useRef } from "react";
+import React, { useCallback, useMemo, useState, useEffect } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Command,
   PanelLeftClose,
   PanelLeftOpen,
   LogOut,
-  Search,
-  X,
   Layers,
   ChevronDown,
   ChevronRight,
@@ -54,7 +52,7 @@ import {
   DASHBOARD_NAV,
   DASHBOARD_SECONDARY,
   MODULE_ID_TO_SUBSCRIPTION_SLUG,
-  isSubItemActive,
+  findActiveNavItem,
   type NavItem,
 } from "./nav";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -75,6 +73,9 @@ import {
 } from "@/lib/runtime-context";
 import { handleAuthFailureResponse, logoutHiveSession } from "@/lib/auth-sync";
 import { TOUR_EXPAND_NAV_EVENT } from "@/lib/tour-events";
+
+import { useSidebarNavigation } from "./use-sidebar-navigation";
+import { findSidebarResults, sidebarAppItems, SidebarSearchInput, SidebarSearchResults } from "./sidebar-search";
 
 type SidebarIcon = React.ComponentType<{
   className?: string;
@@ -193,7 +194,7 @@ export function DashboardSidebarDesktop({
       )}
     >
       <div className="glass-panel hive-sidebar-panel sticky top-4 h-[calc(100vh-2rem)] rounded-[1.5rem] p-2 overflow-hidden flex flex-col">
-        <SidebarInner collapsed={collapsed} onToggle={onToggle} />
+        <React.Suspense fallback={null}><SidebarInner collapsed={collapsed} onToggle={onToggle} /></React.Suspense>
       </div>
     </aside>
   );
@@ -208,6 +209,8 @@ function SidebarInner({
   onToggle: () => void;
 }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams().toString();
+  const route = searchParams ? pathname + "?" + searchParams : pathname;
   const router = useRouter();
   const queryClient = useQueryClient();
   const { resolvedTheme } = useTheme();
@@ -217,47 +220,45 @@ function SidebarInner({
   const { hasBusinessType } = useBusinessType();
   const { t } = useTranslation();
 
-  const [searchQuery, setSearchQuery] = useState("");
+  const menu = useSidebarNavigation("desktop");
+  const searchQuery = menu.query.trim();
   const [isMounted, setIsMounted] = useState(false);
   const [isTenantNode, setIsTenantNode] = useState(false);
 
-  const navRef = useRef<HTMLElement>(null);
-  const [isModulesOpen, setIsModulesOpen] = useState(false);
-  const [isInventoryOpen, setIsInventoryOpen] = useState(false);
-  const [isWarehouseOpen, setIsWarehouseOpen] = useState(false);
-  const [isHospitalityOpen, setIsHospitalityOpen] = useState(false);
-  const [isProjectManagementOpen, setIsProjectManagementOpen] = useState(false);
-  const [isWorkflowOpen, setIsWorkflowOpen] = useState(false);
-  const [isLmsOpen, setIsLmsOpen] = useState(false);
-  const [isB2BMarketplaceOpen, setIsB2BMarketplaceOpen] = useState(false);
-  const [isLandingTemplatesOpen, setIsLandingTemplatesOpen] = useState(false);
-  const [isHumanResourcesOpen, setIsHumanResourcesOpen] = useState(false);
-  const [isEmployeeIdManagementOpen, setIsEmployeeIdManagementOpen] =
-    useState(false);
-  const [isAttendanceOpen, setIsAttendanceOpen] = useState(false);
-  const [isPayrollOpen, setIsPayrollOpen] = useState(false);
-  const [isFinanceOpen, setIsFinanceOpen] = useState(false);
-  const [isPerformanceOpen, setIsPerformanceOpen] = useState(false);
-  const [isProcurementOpen, setIsProcurementOpen] = useState(false);
-  const [isSupplyChainOpen, setIsSupplyChainOpen] = useState(false);
-  const [isLogisticsOpen, setIsLogisticsOpen] = useState(false);
-  const [isSalesOpen, setIsSalesOpen] = useState(false);
-  const [isCrmOpen, setIsCrmOpen] = useState(false);
-  const [isFleetOpen, setIsFleetOpen] = useState(false);
-  const [isPropertyOpen, setIsPropertyOpen] = useState(false);
-  const [isParkingOpen, setIsParkingOpen] = useState(false);
-  const [isServiceOpen, setIsServiceOpen] = useState(false);
-  const [isInternalAuditOpen, setIsInternalAuditOpen] = useState(false);
-  const [isStrategyOpen, setIsStrategyOpen] = useState(false);
-  const [isDocumentsOpen, setIsDocumentsOpen] = useState(false);
-  const [isDailyReportsOpen, setIsDailyReportsOpen] = useState(false);
-  const [isVantageOpen, setIsVantageOpen] = useState(false);
-  const [isAgricultureOpen, setIsAgricultureOpen] = useState(false);
-  const [isProductionOpen, setIsProductionOpen] = useState(false);
-  const [isSupportBotOpen, setIsSupportBotOpen] = useState(false);
-  const [isVideoConferencingOpen, setIsVideoConferencingOpen] = useState(false);
-  // ðŸš€ Apps dropdown state
-  const [isAppsOpen, setIsAppsOpen] = useState(false);
+  const isModulesOpen = menu.groups.includes("modules");
+  const isInventoryOpen = menu.groups.includes("inventory");
+  const isWarehouseOpen = menu.groups.includes("warehouse");
+  const isHospitalityOpen = menu.groups.includes("hospitality");
+  const isProjectManagementOpen = menu.groups.includes("projectmanagement");
+  const isWorkflowOpen = menu.groups.includes("workflow");
+  const isLmsOpen = menu.groups.includes("lms");
+  const isB2BMarketplaceOpen = menu.groups.includes("b2b-marketplace");
+  const isLandingTemplatesOpen = menu.groups.includes("landing-templates");
+  const isHumanResourcesOpen = menu.groups.includes("humanresources");
+  const isEmployeeIdManagementOpen = menu.groups.includes("identitycards");
+  const isAttendanceOpen = menu.groups.includes("attendance");
+  const isPayrollOpen = menu.groups.includes("payroll");
+  const isFinanceOpen = menu.groups.includes("finance");
+  const isPerformanceOpen = menu.groups.includes("performance");
+  const isProcurementOpen = menu.groups.includes("procurement");
+  const isSupplyChainOpen = menu.groups.includes("supplychain");
+  const isLogisticsOpen = menu.groups.includes("logistics");
+  const isSalesOpen = menu.groups.includes("sales");
+  const isCrmOpen = menu.groups.includes("crm");
+  const isFleetOpen = menu.groups.includes("fleet");
+  const isPropertyOpen = menu.groups.includes("property");
+  const isParkingOpen = menu.groups.includes("parking");
+  const isServiceOpen = menu.groups.includes("service");
+  const isInternalAuditOpen = menu.groups.includes("internal-audit");
+  const isStrategyOpen = menu.groups.includes("strategy");
+  const isDocumentsOpen = menu.groups.includes("document-management");
+  const isDailyReportsOpen = menu.groups.includes("daily-reports");
+  const isVantageOpen = menu.groups.includes("vantage");
+  const isAgricultureOpen = menu.groups.includes("agriculture");
+  const isProductionOpen = menu.groups.includes("production");
+  const isSupportBotOpen = menu.groups.includes("support_bot");
+  const isVideoConferencingOpen = menu.groups.includes("video-conferencing");
+  const isAppsOpen = menu.groups.includes("apps");
   const canAccessConverter =
     hasAnyPermission(["use_document_converter", "manage_storage"]) &&
     (!isTenantNode || hasModule("document_converter"));
@@ -278,50 +279,7 @@ function SidebarInner({
     setIsTenantNode(isTenantSession());
   }, []);
 
-  // The System Tour walks every sidebar entry, but children of a collapsed
-  // group are not in the DOM, so those steps were silently filtered out and the
-  // tour appeared to jump over whole sections. The topbar dispatches this event
-  // before building its step list; we expand everything so each target exists.
-  useEffect(() => {
-    const expandAll = () => {
-      setIsModulesOpen(true);
-      setIsAppsOpen(true);
-      setIsInventoryOpen(true);
-      setIsWarehouseOpen(true);
-      setIsHospitalityOpen(true);
-      setIsProjectManagementOpen(true);
-      setIsWorkflowOpen(true);
-      setIsLmsOpen(true);
-      setIsB2BMarketplaceOpen(true);
-      setIsLandingTemplatesOpen(true);
-      setIsHumanResourcesOpen(true);
-      setIsEmployeeIdManagementOpen(true);
-      setIsAttendanceOpen(true);
-      setIsPayrollOpen(true);
-      setIsFinanceOpen(true);
-      setIsPerformanceOpen(true);
-      setIsProcurementOpen(true);
-      setIsSupplyChainOpen(true);
-      setIsLogisticsOpen(true);
-      setIsSalesOpen(true);
-      setIsCrmOpen(true);
-      setIsFleetOpen(true);
-      setIsPropertyOpen(true);
-      setIsParkingOpen(true);
-      setIsServiceOpen(true);
-      setIsInternalAuditOpen(true);
-      setIsStrategyOpen(true);
-      setIsDailyReportsOpen(true);
-      setIsVantageOpen(true);
-      setIsAgricultureOpen(true);
-      setIsProductionOpen(true);
-      setIsSupportBotOpen(true);
-      setIsVideoConferencingOpen(true);
-    };
 
-    window.addEventListener(TOUR_EXPAND_NAV_EVENT, expandAll);
-    return () => window.removeEventListener(TOUR_EXPAND_NAV_EVENT, expandAll);
-  }, []);
 
   const workspaceScope = getWorkspaceScopeKey();
 
@@ -385,27 +343,8 @@ function SidebarInner({
     [hasAnyPermission, hasBusinessType, hasModule, isTenantNode, moduleAccess?.submodule_mode],
   );
 
-  const filteredNav = useMemo(() => {
-    if (!isMounted) return [];
-    return DASHBOARD_NAV.filter(
-      (item) =>
-        hasAccess(item) &&
-        t(item.translationKey, item.fallbackLabel)
-          .toLowerCase()
-          .includes(searchQuery.toLowerCase()),
-    );
-  }, [hasAccess, searchQuery, t, isMounted]);
-
-  const accessibleSecondary = useMemo(() => {
-    if (!isMounted) return [];
-    return DASHBOARD_SECONDARY.filter(
-      (item) =>
-        hasAccess(item) &&
-        t(item.translationKey, item.fallbackLabel)
-          .toLowerCase()
-          .includes(searchQuery.toLowerCase()),
-    );
-  }, [hasAccess, searchQuery, t, isMounted]);
+  const filteredNav = useMemo(() => isMounted ? DASHBOARD_NAV.filter(hasAccess) : [], [hasAccess, isMounted]);
+  const accessibleSecondary = useMemo(() => isMounted ? DASHBOARD_SECONDARY.filter(hasAccess) : [], [hasAccess, isMounted]);
 
   const filteredSecondary = useMemo(
     () =>
@@ -520,188 +459,39 @@ function SidebarInner({
   const videoConferencingModuleItems = moduleNavItems.filter(
     (item) => item.moduleId === "video-conferencing",
   );
-  const isAnyModuleRouteActive = moduleNavItems.some((item) => {
-    const itemPath = item.href.split("?")[0];
-    return pathname === itemPath || pathname.startsWith(`${itemPath}/`);
-  });
-  const searchNavItems = useMemo(() => {
-    const results = new Map<string, NavItem>();
-    [
-      ...filteredNav,
-      ...accessibleSecondary.filter((item) =>
-        DASHBOARD_MODULE_IDS.has(item.moduleId),
-      ),
-    ].forEach((item) => {
-      results.set(item.href, item);
-    });
-    return Array.from(results.values());
-  }, [accessibleSecondary, filteredNav]);
+  const appItems = sidebarAppItems(canAccessConverter, canAccessMail, hasChatWorkspace);
+
+  const menuItems = [...appItems, ...filteredNav, ...accessibleSecondary];
+  const activeItem = findActiveNavItem(menuItems, route);
+  const activeHref = activeItem?.href;
+  const activeModule = activeItem && DASHBOARD_MODULE_IDS.has(activeItem.moduleId) ? activeItem.moduleId : undefined;
+  const isAnyModuleRouteActive = Boolean(activeModule);
+  const isAppActive = appItems.some((item) => item.href === activeHref);
+  const searchResults = searchQuery ? findSidebarResults(menuItems, searchQuery, t) : [];
+  const { ready, openGroups, search } = menu;
 
   useEffect(() => {
-    if (pathname.startsWith("/dashboard/inventory")) {
-      setIsModulesOpen(true);
-      setIsInventoryOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/warehouse")) {
-      setIsModulesOpen(true);
-      setIsWarehouseOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/hospitality")) {
-      setIsModulesOpen(true);
-      setIsHospitalityOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/project-management")) {
-      setIsModulesOpen(true);
-      setIsProjectManagementOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/workflow")) {
-      setIsModulesOpen(true);
-      setIsWorkflowOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/learning-management")) {
-      setIsModulesOpen(true);
-      setIsLmsOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/b2b-marketplace")) {
-      setIsModulesOpen(true);
-      setIsB2BMarketplaceOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/support-bot")) {
-      setIsModulesOpen(true);
-      setIsSupportBotOpen(true);
-    }
-    if (
-      pathname.startsWith("/dashboard/landing-pages") ||
-      pathname.startsWith("/dashboard/landing-library") ||
-      pathname.startsWith("/dashboard/settings/business-types")
-    ) {
-      setIsModulesOpen(true);
-      setIsLandingTemplatesOpen(true);
-    }
-    if (
-      pathname.startsWith("/dashboard/human-resources") ||
-      pathname.startsWith("/dashboard/vacancy-management")
-    ) {
-      setIsModulesOpen(true);
-      setIsHumanResourcesOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/identity-cards")) {
-      setIsModulesOpen(true);
-      setIsEmployeeIdManagementOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/attendance")) {
-      setIsModulesOpen(true);
-      setIsAttendanceOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/payroll")) {
-      setIsModulesOpen(true);
-      setIsPayrollOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/finance")) {
-      setIsModulesOpen(true);
-      setIsFinanceOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/performance")) {
-      setIsModulesOpen(true);
-      setIsPerformanceOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/procurement")) {
-      setIsModulesOpen(true);
-      setIsProcurementOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/supply-chain")) {
-      setIsModulesOpen(true);
-      setIsSupplyChainOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/logistics")) {
-      setIsModulesOpen(true);
-      setIsLogisticsOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/sales")) {
-      setIsModulesOpen(true);
-      setIsSalesOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/crm")) {
-      setIsModulesOpen(true);
-      setIsCrmOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/fleet")) {
-      setIsModulesOpen(true);
-      setIsFleetOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/property")) {
-      setIsModulesOpen(true);
-      setIsPropertyOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/parking")) {
-      setIsModulesOpen(true);
-      setIsParkingOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/service")) {
-      setIsModulesOpen(true);
-      setIsServiceOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/internal-audit")) {
-      setIsModulesOpen(true);
-      setIsInternalAuditOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/document-management")) {
-      setIsModulesOpen(true);
-      setIsDocumentsOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/daily-reports")) {
-      setIsModulesOpen(true);
-      setIsDailyReportsOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/strategy")) {
-      setIsModulesOpen(true);
-      setIsStrategyOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/vantage")) {
-      setIsModulesOpen(true);
-      setIsVantageOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/agriculture")) {
-      setIsModulesOpen(true);
-      setIsAgricultureOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/production")) {
-      setIsModulesOpen(true);
-      setIsProductionOpen(true);
-    }
-    if (pathname.startsWith("/dashboard/video-conferencing")) {
-      setIsModulesOpen(true);
-      setIsVideoConferencingOpen(true);
-    }
-    if (
-      pathname.startsWith("/dashboard/tools/converter") ||
-      pathname.startsWith("/dashboard/tools/converters") ||
-      pathname.startsWith("/dashboard/mail") ||
-      pathname.startsWith("/dashboard/chat")
-    ) {
-      setIsAppsOpen(true);
-    }
+    if (!ready) return;
+    if (activeModule) openGroups(["modules", activeModule]);
+    if (isAppActive) openGroups(["apps"]);
+  }, [route, ready, activeModule, isAppActive, openGroups]);
 
-    const timer = setTimeout(() => {
-      // Do not auto-scroll if an interactive system tour is currently running
-      if (
-        typeof window !== "undefined" &&
-        (window.localStorage.getItem("hive_tour_running") === "true" ||
-          document.querySelector(".react-joyride__spotlight") ||
-          document.querySelector(".react-joyride__tooltip"))
-      ) {
-        return;
-      }
+  React.useLayoutEffect(() => {
+    if (isMounted) menu.syncMenu(route, activeHref, !collapsed);
+  });
 
-      const activeItem = navRef.current?.querySelector(
-        ".hive-sidebar-nested-active, .hive-sidebar-nav-active"
-      );
-      if (activeItem) {
-        activeItem.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      }
-    }, 100);
-    return () => clearTimeout(timer);
-  }, [pathname]);
+  useEffect(() => {
+    const expandAll = () => {
+      search("");
+      openGroups(["modules", "apps", ...DASHBOARD_MODULE_IDS]);
+    };
+    window.addEventListener(TOUR_EXPAND_NAV_EVENT, expandAll);
+    return () => window.removeEventListener(TOUR_EXPAND_NAV_EVENT, expandAll);
+  }, [openGroups, search]);
+
+  useEffect(() => {
+    if (collapsed) search("");
+  }, [collapsed, search]);
 
   const renderModuleSection = ({
     items,
@@ -720,10 +510,7 @@ function SidebarInner({
 
     const moduleId = items[0].moduleId;
     const sectionId = `desktop-module-${moduleId}`;
-    const isModuleActive = items.some((item) => {
-      const itemPath = item.href.split("?")[0];
-      return pathname === itemPath || pathname.startsWith(`${itemPath}/`);
-    });
+    const isModuleActive = activeModule === moduleId;
 
     return (
       <div className="flex flex-col gap-1">
@@ -762,12 +549,12 @@ function SidebarInner({
         {openState && (
           <div id={sectionId} className="flex flex-col gap-1 pl-4">
             {items.map((item) => {
-              const active = isSubItemActive(item, items, pathname);
+              const active = item.href === activeHref;
               const ItemIcon = item.icon;
               const itemLabel = t(item.translationKey, item.fallbackLabel);
 
               return (
-                <Link
+                <Link scroll={false}
                   key={item.href}
                   id={item.tourId}
                   href={item.href}
@@ -813,8 +600,8 @@ function SidebarInner({
             collapsed ? "justify-center" : "justify-between",
           )}
         >
-          <Link
-            href="/dashboard"
+          <Link scroll={false}
+            aria-current={activeHref === "/dashboard" ? "page" : undefined} href="/dashboard"
             aria-label={`${brandSettings?.app_title || "HIVE.OS"} dashboard`}
             className={cn(
               "group flex items-center gap-3 min-w-0 flex-1",
@@ -861,83 +648,42 @@ function SidebarInner({
       {brand}
 
       {!collapsed && (
-        <div
-          id="tour-sidebar-search"
-          className="px-1 mt-3 relative group shrink-0"
-        >
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground group-focus-within:text-primary transition-colors" />
-          <input
-            type="text"
-            placeholder={t("topbar.search_menu", "Search menu...")}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="hive-sidebar-search w-full rounded-xl py-2 pl-8 pr-7 text-[13px] font-semibold focus:outline-none focus:ring-2 focus:ring-primary/25 transition-all text-foreground placeholder:text-muted-foreground"
-          />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery("")}
-              className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
+        <SidebarSearchInput
+          query={menu.query}
+          onChange={menu.search}
+          nav={menu.navRef}
+          label={t("nav.search_menu_label", "Search menu")}
+          placeholder={t("topbar.search_menu", "Search menu...")}
+        />
       )}
 
       <nav
-        ref={navRef}
+        ref={menu.attachNav}
+        onScroll={collapsed ? undefined : menu.rememberScroll}
         id="tour-sidebar-nav"
         aria-label={t("nav.dashboard_nav", "Dashboard navigation")}
         className="mt-3 flex-1 space-y-1 overflow-y-auto min-h-0 py-1 pr-1 custom-scrollbar"
       >
         {searchQuery ? (
-          searchNavItems.map((item) => {
-            const active = isSubItemActive(
-              item,
-              searchNavItems,
-              pathname,
-            );
-            const Icon = item.icon;
-            const label = t(item.translationKey, item.fallbackLabel);
-
-            return (
-              <Link
-                key={item.href}
-                id={item.tourId}
-                href={item.href}
-                title={collapsed ? label : undefined}
-                className={cn(
-                  "group flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13px] transition-all duration-200",
-                  collapsed ? "justify-center px-0 py-2" : "",
-                  active ? "hive-sidebar-nav-active" : "hive-sidebar-nav-idle",
-                )}
-              >
-                <Icon
-                  className={cn(
-                    "h-4 w-4 shrink-0",
-                    active ? "text-primary-foreground" : "",
-                  )}
-                />
-                {!collapsed && <span className="truncate">{label}</span>}
-              </Link>
-            );
-          })
+          <SidebarSearchResults
+            results={searchResults}
+            activeHref={activeHref}
+            onSelect={(href) => menu.selectResult(route, href)}
+            emptyLabel={t("nav.no_matches", "No matches found")}
+          />
         ) : (
           <>
             {standardNavItems.map((item) => {
-              const active =
-                item.href === "/dashboard"
-                  ? pathname === "/dashboard"
-                  : pathname === item.href ||
-                    pathname.startsWith(item.href + "/");
+              const active = item.href === activeHref;
               const Icon = item.icon;
               const label = t(item.translationKey, item.fallbackLabel);
 
               return (
-                <Link
+                <Link scroll={false}
                   key={item.href}
                   id={item.tourId}
                   href={item.href}
+                                  aria-current={active ? "page" : undefined}
                   title={collapsed ? label : undefined}
                   className={cn(
                     "group flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13px] transition-all duration-200",
@@ -963,7 +709,7 @@ function SidebarInner({
                 <button
                   type="button"
                   id="tour-nav-modules"
-                  onClick={() => setIsModulesOpen(!isModulesOpen)}
+                  onClick={() => menu.setGroup("modules", !isModulesOpen)}
                   aria-expanded={isModulesOpen}
                   aria-controls="desktop-module-sections"
                   className={cn(
@@ -1004,16 +750,16 @@ function SidebarInner({
                           type="button"
                           aria-expanded={isInventoryOpen}
                           aria-controls="desktop-inventory-links"
-                          onClick={() => setIsInventoryOpen(!isInventoryOpen)}
+                          onClick={() => menu.setGroup("inventory", !isInventoryOpen)}
                           className={cn(
                             "group flex min-h-11 items-center justify-between rounded-xl px-2.5 py-1.5 text-[13px] font-semibold transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                            pathname.startsWith("/dashboard/inventory")
+                            activeModule === "inventory"
                               ? "bg-primary/15 text-primary font-extrabold border border-primary/30 shadow-sm"
                               : "hive-sidebar-subsection-idle"
                           )}
                         >
                           <div className="flex items-center gap-3">
-                            <Boxes className={cn("h-4 w-4 shrink-0", pathname.startsWith("/dashboard/inventory") ? "text-primary font-bold" : "")} />
+                            <Boxes className={cn("h-4 w-4 shrink-0", activeModule === "inventory" ? "text-primary font-bold" : "")} />
                             <span className="truncate">
                               {t("nav.inventory", "Inventory")}
                             </span>
@@ -1030,11 +776,7 @@ function SidebarInner({
                           <div id="desktop-inventory-links"
                             className="flex flex-col gap-1 pl-4">
                             {inventoryModuleItems.map((item) => {
-                              const active = isSubItemActive(
-                                item,
-                                inventoryModuleItems,
-                                pathname,
-                              );
+                              const active = item.href === activeHref;
                               const Icon = item.icon;
                               const label = t(
                                 item.translationKey,
@@ -1042,10 +784,11 @@ function SidebarInner({
                               );
 
                               return (
-                                <Link
+                                <Link scroll={false}
                                   key={item.href}
                                   id={item.tourId}
                                   href={item.href}
+                                  aria-current={active ? "page" : undefined}
                                   className={cn(
                                     "group flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[13px] transition-all duration-200",
                                     active
@@ -1071,17 +814,17 @@ function SidebarInner({
                           aria-expanded={isHospitalityOpen}
                           aria-controls="desktop-hospitality-links"
                           onClick={() =>
-                            setIsHospitalityOpen(!isHospitalityOpen)
+                            menu.setGroup("hospitality", !isHospitalityOpen)
                           }
                           className={cn(
                             "group flex min-h-11 items-center justify-between rounded-xl px-2.5 py-1.5 text-[13px] font-semibold transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                            pathname.startsWith("/dashboard/hospitality")
+                            activeModule === "hospitality"
                               ? "bg-primary/15 text-primary font-extrabold border border-primary/30 shadow-sm"
                               : "hive-sidebar-subsection-idle"
                           )}
                         >
                           <div className="flex items-center gap-3">
-                            <Utensils className={cn("h-4 w-4 shrink-0", pathname.startsWith("/dashboard/hospitality") ? "text-primary font-bold" : "")} />
+                            <Utensils className={cn("h-4 w-4 shrink-0", activeModule === "hospitality" ? "text-primary font-bold" : "")} />
                             <span className="truncate">
                               {t("nav.hospitality", "Hospitality")}
                             </span>
@@ -1098,11 +841,7 @@ function SidebarInner({
                           <div id="desktop-hospitality-links"
                             className="flex flex-col gap-1 pl-4">
                             {hospitalityModuleItems.map((item) => {
-                              const active = isSubItemActive(
-                                item,
-                                hospitalityModuleItems,
-                                pathname,
-                              );
+                              const active = item.href === activeHref;
                               const Icon = item.icon;
                               const label = t(
                                 item.translationKey,
@@ -1110,10 +849,11 @@ function SidebarInner({
                               );
 
                               return (
-                                <Link
+                                <Link scroll={false}
                                   key={item.href}
                                   id={item.tourId}
                                   href={item.href}
+                                  aria-current={active ? "page" : undefined}
                                   className={cn(
                                     "group flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[13px] transition-all duration-200",
                                     active
@@ -1138,16 +878,16 @@ function SidebarInner({
                           type="button"
                           aria-expanded={isWarehouseOpen}
                           aria-controls="desktop-warehouse-links"
-                          onClick={() => setIsWarehouseOpen(!isWarehouseOpen)}
+                          onClick={() => menu.setGroup("warehouse", !isWarehouseOpen)}
                           className={cn(
                             "group flex min-h-11 items-center justify-between rounded-xl px-2.5 py-1.5 text-[13px] font-semibold transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                            pathname.startsWith("/dashboard/warehouse")
+                            activeModule === "warehouse"
                               ? "bg-primary/15 text-primary font-extrabold border border-primary/30 shadow-sm"
                               : "hive-sidebar-subsection-idle"
                           )}
                         >
                           <div className="flex items-center gap-3">
-                            <Warehouse className={cn("h-4 w-4 shrink-0", pathname.startsWith("/dashboard/warehouse") ? "text-primary font-bold" : "")} />
+                            <Warehouse className={cn("h-4 w-4 shrink-0", activeModule === "warehouse" ? "text-primary font-bold" : "")} />
                             <span className="truncate">
                               {t("nav.warehouse", "Warehouse")}
                             </span>
@@ -1164,11 +904,7 @@ function SidebarInner({
                           <div id="desktop-warehouse-links"
                             className="flex flex-col gap-1 pl-4">
                             {warehouseModuleItems.map((item) => {
-                              const active = isSubItemActive(
-                                item,
-                                warehouseModuleItems,
-                                pathname,
-                              );
+                              const active = item.href === activeHref;
                               const Icon = item.icon;
                               const label = t(
                                 item.translationKey,
@@ -1176,7 +912,7 @@ function SidebarInner({
                               );
 
                               return (
-                                <Link
+                                <Link scroll={false}
                                   key={item.href}
                                   id={item.tourId}
                                   href={item.href}
@@ -1205,13 +941,13 @@ function SidebarInner({
                             id="tour-subnav-human-resources"
                             type="button"
                             onClick={() =>
-                              setIsHumanResourcesOpen(!isHumanResourcesOpen)
+                              menu.setGroup("humanresources", !isHumanResourcesOpen)
                             }
                             aria-expanded={isHumanResourcesOpen}
                             aria-controls="desktop-human-resources-links"
                             className={cn(
                               "group flex min-h-11 w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-[13px] font-semibold transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-amber-800 dark:focus-visible:ring-amber-400",
-                              pathname.startsWith("/dashboard/human-resources")
+                              activeModule === "humanresources"
                                 ? "border border-amber-800 bg-amber-500/15 font-extrabold text-amber-800 shadow-sm dark:border-amber-400 dark:text-amber-400"
                                 : "hive-sidebar-subsection-idle"
                             )}
@@ -1221,7 +957,7 @@ function SidebarInner({
                                 aria-hidden="true"
                                 className={cn(
                                   "h-4 w-4 shrink-0",
-                                  pathname.startsWith("/dashboard/human-resources")
+                                  activeModule === "humanresources"
                                     ? "text-amber-800 dark:text-amber-400"
                                     : ""
                                 )}
@@ -1249,18 +985,14 @@ function SidebarInner({
                             className="flex flex-col gap-1 pl-4"
                           >
                             {humanResourcesModuleItems.map((item) => {
-                              const active = isSubItemActive(
-                                item,
-                                humanResourcesModuleItems,
-                                pathname,
-                              );
+                              const active = item.href === activeHref;
                               const Icon = item.icon;
                               const label = t(
                                 item.translationKey,
                                 item.fallbackLabel,
                               );
                               return (
-                                <Link
+                                <Link scroll={false}
                                   key={item.href}
                                   id={item.tourId}
                                   href={item.href}
@@ -1294,7 +1026,7 @@ function SidebarInner({
                       icon: CreditCard,
                       openState: isEmployeeIdManagementOpen,
                       onToggle: () =>
-                        setIsEmployeeIdManagementOpen((value) => !value),
+                        menu.setGroup("identitycards", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1303,7 +1035,7 @@ function SidebarInner({
                       icon: Fingerprint,
                       openState: isAttendanceOpen,
                       onToggle: () =>
-                        setIsAttendanceOpen((value) => !value),
+                        menu.setGroup("attendance", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1311,7 +1043,7 @@ function SidebarInner({
                       label: t("nav.payroll", "Payroll Management"),
                       icon: WalletCards,
                       openState: isPayrollOpen,
-                      onToggle: () => setIsPayrollOpen((value) => !value),
+                      onToggle: () => menu.setGroup("payroll", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1319,7 +1051,7 @@ function SidebarInner({
                       label: t("nav.finance", "Financial Management"),
                       icon: BadgeDollarSign,
                       openState: isFinanceOpen,
-                      onToggle: () => setIsFinanceOpen((value) => !value),
+                      onToggle: () => menu.setGroup("finance", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1327,7 +1059,7 @@ function SidebarInner({
                       label: t("nav.procurement", "Procurement Management"),
                       icon: HandCoins,
                       openState: isProcurementOpen,
-                      onToggle: () => setIsProcurementOpen((value) => !value),
+                      onToggle: () => menu.setGroup("procurement", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1335,7 +1067,7 @@ function SidebarInner({
                       label: t("nav.supply_chain", "Supply Chain Management"),
                       icon: Truck,
                       openState: isSupplyChainOpen,
-                      onToggle: () => setIsSupplyChainOpen((value) => !value),
+                      onToggle: () => menu.setGroup("supplychain", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1346,7 +1078,7 @@ function SidebarInner({
                       ),
                       icon: Truck,
                       openState: isLogisticsOpen,
-                      onToggle: () => setIsLogisticsOpen((value) => !value),
+                      onToggle: () => menu.setGroup("logistics", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1354,7 +1086,7 @@ function SidebarInner({
                       label: t("nav.sales", "Sales Management"),
                       icon: BadgeDollarSign,
                       openState: isSalesOpen,
-                      onToggle: () => setIsSalesOpen((value) => !value),
+                      onToggle: () => menu.setGroup("sales", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1362,7 +1094,7 @@ function SidebarInner({
                       label: t("nav.crm", "Customer Relationships"),
                       icon: Handshake,
                       openState: isCrmOpen,
-                      onToggle: () => setIsCrmOpen((value) => !value),
+                      onToggle: () => menu.setGroup("crm", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1370,7 +1102,7 @@ function SidebarInner({
                       label: t("nav.fleet", "Fleet Management"),
                       icon: Truck,
                       openState: isFleetOpen,
-                      onToggle: () => setIsFleetOpen((value) => !value),
+                      onToggle: () => menu.setGroup("fleet", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1378,7 +1110,7 @@ function SidebarInner({
                       label: t("nav.property", "Property Management"),
                       icon: Building2,
                       openState: isPropertyOpen,
-                      onToggle: () => setIsPropertyOpen((value) => !value),
+                      onToggle: () => menu.setGroup("property", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1386,7 +1118,7 @@ function SidebarInner({
                       label: t("nav.parking", "Car Parking"),
                       icon: Car,
                       openState: isParkingOpen,
-                      onToggle: () => setIsParkingOpen((value) => !value),
+                      onToggle: () => menu.setGroup("parking", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1394,7 +1126,7 @@ function SidebarInner({
                       label: t("nav.service", "Service and Maintenance"),
                       icon: LifeBuoy,
                       openState: isServiceOpen,
-                      onToggle: () => setIsServiceOpen((value) => !value),
+                      onToggle: () => menu.setGroup("service", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1402,7 +1134,7 @@ function SidebarInner({
                       label: t("nav.internal_audit", "Internal Audit"),
                       icon: ShieldCheck,
                       openState: isInternalAuditOpen,
-                      onToggle: () => setIsInternalAuditOpen((value) => !value),
+                      onToggle: () => menu.setGroup("internal-audit", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1410,7 +1142,7 @@ function SidebarInner({
                       label: t("nav.strategy", "Strategic Planning"),
                       icon: Compass,
                       openState: isStrategyOpen,
-                      onToggle: () => setIsStrategyOpen((value) => !value),
+                      onToggle: () => menu.setGroup("strategy", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1418,14 +1150,14 @@ function SidebarInner({
                       label: t("nav.document_management", "Documents and Letters"),
                       icon: FileText,
                       openState: isDocumentsOpen,
-                      onToggle: () => setIsDocumentsOpen((value) => !value),
+                      onToggle: () => menu.setGroup("document-management", (value) => !value),
                     })}
                     {renderModuleSection({
                       items: dailyReportsModuleItems,
                       label: t("nav.daily_reports", "Daily Reports"),
                       icon: FileText,
                       openState: isDailyReportsOpen,
-                      onToggle: () => setIsDailyReportsOpen((value) => !value),
+                      onToggle: () => menu.setGroup("daily-reports", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1433,7 +1165,7 @@ function SidebarInner({
                       label: t("nav.vantage", "Vantage"),
                       icon: Telescope,
                       openState: isVantageOpen,
-                      onToggle: () => setIsVantageOpen((value) => !value),
+                      onToggle: () => menu.setGroup("vantage", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1441,7 +1173,7 @@ function SidebarInner({
                       label: t("nav.agriculture", "Agriculture"),
                       icon: Sprout,
                       openState: isAgricultureOpen,
-                      onToggle: () => setIsAgricultureOpen((value) => !value),
+                      onToggle: () => menu.setGroup("agriculture", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1449,7 +1181,7 @@ function SidebarInner({
                       label: t("nav.performance", "Performance Management"),
                       icon: ChartNoAxesCombined,
                       openState: isPerformanceOpen,
-                      onToggle: () => setIsPerformanceOpen((value) => !value),
+                      onToggle: () => menu.setGroup("performance", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1457,7 +1189,7 @@ function SidebarInner({
                       label: t("nav.production", "Production Management"),
                       icon: Factory,
                       openState: isProductionOpen,
-                      onToggle: () => setIsProductionOpen((value) => !value),
+                      onToggle: () => menu.setGroup("production", (value) => !value),
                     })}
 
                     {projectManagementModuleItems.length > 0 && (
@@ -1468,17 +1200,17 @@ function SidebarInner({
                           aria-expanded={isProjectManagementOpen}
                           aria-controls="desktop-project-management-links"
                           onClick={() =>
-                            setIsProjectManagementOpen(!isProjectManagementOpen)
+                            menu.setGroup("projectmanagement", !isProjectManagementOpen)
                           }
                           className={cn(
                             "group flex min-h-11 items-center justify-between rounded-xl px-2.5 py-1.5 text-[13px] font-semibold transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                            pathname.startsWith("/dashboard/project-management")
+                            activeModule === "projectmanagement"
                               ? "bg-primary/15 text-primary font-extrabold border border-primary/30 shadow-sm"
                               : "hive-sidebar-subsection-idle",
                           )}
                         >
                           <div className="flex items-center gap-3">
-                            <ListTodo className={cn("h-4 w-4 shrink-0", pathname.startsWith("/dashboard/project-management") ? "text-primary font-bold" : "")} />
+                            <ListTodo className={cn("h-4 w-4 shrink-0", activeModule === "projectmanagement" ? "text-primary font-bold" : "")} />
                             <span className="truncate">
                               {t("nav.project_management", "Project Management")}
                             </span>
@@ -1496,11 +1228,7 @@ function SidebarInner({
                             className="flex flex-col gap-1 pl-4 mb-2"
                           >
                             {projectManagementModuleItems.map((item) => {
-                              const active = isSubItemActive(
-                                item,
-                                projectManagementModuleItems,
-                                pathname,
-                              );
+                              const active = item.href === activeHref;
                               const Icon = item.icon;
                               const label = t(
                                 item.translationKey,
@@ -1508,7 +1236,7 @@ function SidebarInner({
                               );
 
                               return (
-                                <Link
+                                <Link scroll={false}
                                   key={item.href}
                                   id={item.tourId}
                                   href={item.href}
@@ -1558,16 +1286,16 @@ function SidebarInner({
                           type="button"
                           aria-expanded={isWorkflowOpen}
                           aria-controls="desktop-workflow-links"
-                          onClick={() => setIsWorkflowOpen(!isWorkflowOpen)}
+                          onClick={() => menu.setGroup("workflow", !isWorkflowOpen)}
                           className={cn(
                             "group flex min-h-11 items-center justify-between rounded-xl px-2.5 py-1.5 text-[13px] font-semibold transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                            pathname.startsWith("/dashboard/workflow")
+                            activeModule === "workflow"
                               ? "bg-primary/15 text-primary font-extrabold border border-primary/30 shadow-sm"
                               : "hive-sidebar-subsection-idle"
                           )}
                         >
                           <div className="flex items-center gap-3">
-                            <CheckCircle className={cn("h-4 w-4 shrink-0", pathname.startsWith("/dashboard/workflow") ? "text-primary font-bold" : "")} />
+                            <CheckCircle className={cn("h-4 w-4 shrink-0", activeModule === "workflow" ? "text-primary font-bold" : "")} />
                             <span className="truncate">
                               {t("nav.workflow", "Workflow")}
                             </span>
@@ -1584,11 +1312,7 @@ function SidebarInner({
                           <div id="desktop-workflow-links"
                             className="flex flex-col gap-1 pl-4">
                             {workflowModuleItems.map((item) => {
-                              const active = isSubItemActive(
-                                item,
-                                workflowModuleItems,
-                                pathname,
-                              );
+                              const active = item.href === activeHref;
                               const Icon = item.icon;
                               const label = t(
                                 item.translationKey,
@@ -1596,10 +1320,11 @@ function SidebarInner({
                               );
 
                               return (
-                                <Link
+                                <Link scroll={false}
                                   key={item.href}
                                   id={item.tourId}
                                   href={item.href}
+                                  aria-current={active ? "page" : undefined}
                                   className={cn(
                                     "group flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[13px] transition-all duration-200",
                                     active
@@ -1624,16 +1349,16 @@ function SidebarInner({
                           type="button"
                           aria-expanded={isLmsOpen}
                           aria-controls="desktop-lms-links"
-                          onClick={() => setIsLmsOpen(!isLmsOpen)}
+                          onClick={() => menu.setGroup("lms", !isLmsOpen)}
                           className={cn(
                             "group flex min-h-11 items-center justify-between rounded-xl px-2.5 py-1.5 text-[13px] font-semibold transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                            pathname.startsWith("/dashboard/learning-management")
+                            activeModule === "lms"
                               ? "bg-primary/15 text-primary font-extrabold border border-primary/30 shadow-sm"
                               : "hive-sidebar-subsection-idle"
                           )}
                         >
                           <div className="flex items-center gap-3">
-                            <GraduationCap className={cn("h-4 w-4 shrink-0", pathname.startsWith("/dashboard/learning-management") ? "text-primary font-bold" : "")} />
+                            <GraduationCap className={cn("h-4 w-4 shrink-0", activeModule === "lms" ? "text-primary font-bold" : "")} />
                             <span className="truncate">
                               {t("nav.lms", "LMS")}
                             </span>
@@ -1650,11 +1375,7 @@ function SidebarInner({
                           <div id="desktop-lms-links"
                             className="flex flex-col gap-1 pl-4">
                             {lmsModuleItems.map((item) => {
-                              const active = isSubItemActive(
-                                item,
-                                lmsModuleItems,
-                                pathname,
-                              );
+                              const active = item.href === activeHref;
                               const Icon = item.icon;
                               const label = t(
                                 item.translationKey,
@@ -1662,10 +1383,11 @@ function SidebarInner({
                               );
 
                               return (
-                                <Link
+                                <Link scroll={false}
                                   key={item.href}
                                   id={item.tourId}
                                   href={item.href}
+                                  aria-current={active ? "page" : undefined}
                                   className={cn(
                                     "group flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[13px] transition-all duration-200",
                                     active
@@ -1691,17 +1413,17 @@ function SidebarInner({
                           aria-expanded={isB2BMarketplaceOpen}
                           aria-controls="desktop-b2b-marketplace-links"
                           onClick={() =>
-                            setIsB2BMarketplaceOpen(!isB2BMarketplaceOpen)
+                            menu.setGroup("b2b-marketplace", !isB2BMarketplaceOpen)
                           }
                           className={cn(
                             "group flex min-h-11 items-center justify-between rounded-xl px-2.5 py-1.5 text-[13px] font-semibold transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                            pathname.startsWith("/dashboard/b2b-marketplace")
+                            activeModule === "b2b-marketplace"
                               ? "bg-primary/15 text-primary font-extrabold border border-primary/30 shadow-sm"
                               : "hive-sidebar-subsection-idle"
                           )}
                         >
                           <div className="flex items-center gap-3">
-                            <Boxes className={cn("h-4 w-4 shrink-0", pathname.startsWith("/dashboard/b2b-marketplace") ? "text-primary font-bold" : "")} />
+                            <Boxes className={cn("h-4 w-4 shrink-0", activeModule === "b2b-marketplace" ? "text-primary font-bold" : "")} />
                             <span className="truncate">
                               {t("nav.b2bMarketplace", "B2B Marketplace")}
                             </span>
@@ -1718,11 +1440,7 @@ function SidebarInner({
                           <div id="desktop-b2b-marketplace-links"
                             className="flex flex-col gap-1 pl-4">
                             {b2bMarketplaceModuleItems.map((item) => {
-                              const active = isSubItemActive(
-                                item,
-                                b2bMarketplaceModuleItems,
-                                pathname,
-                              );
+                              const active = item.href === activeHref;
                               const Icon = item.icon;
                               const label = t(
                                 item.translationKey,
@@ -1730,10 +1448,11 @@ function SidebarInner({
                               );
 
                               return (
-                                <Link
+                                <Link scroll={false}
                                   key={item.href}
                                   id={item.tourId}
                                   href={item.href}
+                                  aria-current={active ? "page" : undefined}
                                   className={cn(
                                     "group flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[13px] transition-all duration-200",
                                     active
@@ -1757,7 +1476,7 @@ function SidebarInner({
                       icon: LayoutTemplate,
                       openState: isLandingTemplatesOpen,
                       onToggle: () =>
-                        setIsLandingTemplatesOpen((value) => !value),
+                        menu.setGroup("landing-templates", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1765,7 +1484,7 @@ function SidebarInner({
                       label: t("nav.support_bot", "AI Support Bot"),
                       icon: Bot,
                       openState: isSupportBotOpen,
-                      onToggle: () => setIsSupportBotOpen((value) => !value),
+                      onToggle: () => menu.setGroup("support_bot", (value) => !value),
                     })}
 
                     {renderModuleSection({
@@ -1774,7 +1493,7 @@ function SidebarInner({
                       icon: Video,
                       openState: isVideoConferencingOpen,
                       onToggle: () =>
-                        setIsVideoConferencingOpen((value) => !value),
+                        menu.setGroup("video-conferencing", (value) => !value),
                     })}
                   </div>
                 )}
@@ -1786,7 +1505,7 @@ function SidebarInner({
                 <button
                   type="button"
                   id="tour-nav-modules"
-                  onClick={() => setIsModulesOpen(!isModulesOpen)}
+                  onClick={() => menu.setGroup("modules", !isModulesOpen)}
                   title={t("nav.modules", "Modules")}
                   aria-label={t("nav.modules", "Modules")}
                   aria-expanded={isModulesOpen}
@@ -1799,16 +1518,12 @@ function SidebarInner({
                 {isModulesOpen && (
                   <div id="desktop-collapsed-module-links" className="contents">
                     {moduleNavItems.map((item) => {
-                    const active = isSubItemActive(
-                      item,
-                      moduleNavItems,
-                      pathname,
-                    );
+                    const active = item.href === activeHref;
                     const Icon = item.icon;
                     const label = t(item.translationKey, item.fallbackLabel);
 
                     return (
-                      <Link
+                      <Link scroll={false}
                         key={item.href}
                         id={item.tourId}
                         href={item.href}
@@ -1846,11 +1561,12 @@ function SidebarInner({
             <div className="mt-2 flex flex-col gap-1">
               <button
                 id="tour-nav-apps"
-                onClick={() => setIsAppsOpen(!isAppsOpen)}
+                onClick={() => menu.setGroup("apps", !isAppsOpen)}
                 aria-expanded={isAppsOpen}
                 aria-controls="desktop-apps-links"
                 className={cn(
-                  "group flex items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-semibold transition-all duration-200 hive-sidebar-section-idle outline-none",
+                  "group flex items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-semibold transition-all duration-200 outline-none",
+                  isAppActive ? "hive-sidebar-nav-active" : "hive-sidebar-section-idle",
                   collapsed ? "justify-center px-0 py-2.5" : "",
                 )}
                 title={
@@ -1877,8 +1593,8 @@ function SidebarInner({
               {!collapsed && isAppsOpen && (
                 <div id="desktop-apps-links" className="flex flex-col gap-1 pl-4 mt-1 animate-in slide-in-from-top-2 duration-200">
                   {canAccessConverter && (
-                    <Link
-                      href="/dashboard/tools/converters"
+                    <Link scroll={false}
+                      aria-current={activeHref === "/dashboard/tools/converters" ? "page" : undefined} href="/dashboard/tools/converters"
                       id="tour-nav-converters-hub"
                       className={cn(
                         "group flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[13px] transition-all duration-200",
@@ -1894,8 +1610,8 @@ function SidebarInner({
                     </Link>
                   )}
                   {canAccessConverter && (
-                    <Link
-                      href="/dashboard/tools/converter"
+                    <Link scroll={false}
+                      aria-current={activeHref === "/dashboard/tools/converter" ? "page" : undefined} href="/dashboard/tools/converter"
                       id="tour-nav-converter"
                       className={cn(
                         "group flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[13px] transition-all duration-200",
@@ -1912,8 +1628,8 @@ function SidebarInner({
                   )}
 
                   {canAccessMail && (
-                    <Link
-                      href="/dashboard/mail"
+                    <Link scroll={false}
+                      aria-current={activeHref === "/dashboard/mail" ? "page" : undefined} href="/dashboard/mail"
                       id="tour-nav-mail"
                       className={cn(
                         "group flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[13px] transition-all duration-200",
@@ -1930,8 +1646,8 @@ function SidebarInner({
                   )}
 
                   {hasChatWorkspace && (
-                    <Link
-                      href="/dashboard/chat"
+                    <Link scroll={false}
+                      aria-current={activeHref === "/dashboard/chat" ? "page" : undefined} href="/dashboard/chat"
                       id="tour-nav-chat"
                       className={cn(
                         "group flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[13px] transition-all duration-200",
@@ -1953,8 +1669,8 @@ function SidebarInner({
               {collapsed && (
                 <>
                   {canAccessConverter && (
-                    <Link
-                      href="/dashboard/tools/converters"
+                    <Link scroll={false}
+                      aria-current={activeHref === "/dashboard/tools/converters" ? "page" : undefined} href="/dashboard/tools/converters"
                       title={t("nav.tools_converters_hub", "Converters Hub")}
                       className={cn(
                         "group flex items-center justify-center rounded-xl px-0 py-2.5 text-[13px] transition-all duration-200 mt-1",
@@ -1967,8 +1683,8 @@ function SidebarInner({
                     </Link>
                   )}
                   {canAccessConverter && (
-                    <Link
-                      href="/dashboard/tools/converter"
+                    <Link scroll={false}
+                      aria-current={activeHref === "/dashboard/tools/converter" ? "page" : undefined} href="/dashboard/tools/converter"
                       title="HTML to PDF"
                       className={cn(
                         "group flex items-center justify-center rounded-xl px-0 py-2.5 text-[13px] transition-all duration-200 mt-1",
@@ -1981,8 +1697,8 @@ function SidebarInner({
                     </Link>
                   )}
                   {canAccessMail && (
-                    <Link
-                      href="/dashboard/mail"
+                    <Link scroll={false}
+                      aria-current={activeHref === "/dashboard/mail" ? "page" : undefined} href="/dashboard/mail"
                       title="Internal Mail"
                       className={cn(
                         "group flex items-center justify-center rounded-xl px-0 py-2.5 text-[13px] transition-all duration-200 mt-1",
@@ -1995,8 +1711,8 @@ function SidebarInner({
                     </Link>
                   )}
                   {hasChatWorkspace && (
-                    <Link
-                      href="/dashboard/chat"
+                    <Link scroll={false}
+                      aria-current={activeHref === "/dashboard/chat" ? "page" : undefined} href="/dashboard/chat"
                       title="Real-time Chat"
                       className={cn(
                         "group flex items-center justify-center rounded-xl px-0 py-2.5 text-[13px] transition-all duration-200 mt-1",
@@ -2013,31 +1729,26 @@ function SidebarInner({
             </div>
           )}
 
-        {isMounted &&
-          searchNavItems.length === 0 &&
-          filteredSecondary.length === 0 &&
-          searchQuery && (
-            <div className="text-center py-4 text-xs font-semibold text-muted-foreground">
-              No matches found
-            </div>
-          )}
+
       </nav>
 
-      {(filteredSecondary.length > 0 || !searchQuery) && isMounted && (
+      {isMounted && (
         <div
           id="tour-sidebar-secondary"
+          hidden={Boolean(searchQuery)}
           className="mt-3 shrink-0 space-y-2 border-t border-border/40 pt-4"
         >
           {filteredSecondary.map((item) => {
-            const active = pathname === item.href;
+            const active = item.href === activeHref;
             const Icon = item.icon;
             const label = t(item.translationKey, item.fallbackLabel);
 
             return (
-              <Link
+              <Link scroll={false}
                 key={item.href}
                 id={item.tourId}
                 href={item.href}
+                                  aria-current={active ? "page" : undefined}
                 title={collapsed ? label : undefined}
                 className={cn(
                   "flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13px] transition-all duration-200",

@@ -868,7 +868,7 @@ textarea,
    the emerald tint it read as a colour clash and ignored the tenant brand colour. */
 .hive-sidebar-nested-active {
   background-color: hsl(var(--primary) / 0.15) !important;
-  color: hsl(var(--primary) / 0.85) !important;
+  color: hsl(var(--primary-readable)) !important;
   font-weight: 700 !important;
   border-left: 2px solid hsl(var(--primary)) !important;
   padding-left: calc(0.625rem - 2px) !important; /* adjust for border to prevent layout shift */
@@ -908,7 +908,10 @@ textarea,
 /* Sidebar Search Input */
 .hive-sidebar-search {
   background-color: hsl(var(--muted) / 0.4) !important;
-  border: 1px solid hsl(var(--border) / 0.6) !important;
+  border: 1px solid #64748b;
+}
+.dark .hive-sidebar-search {
+  border-color: #94a3b8;
 }
 .hive-sidebar-search:focus {
   background-color: hsl(var(--background)) !important;
