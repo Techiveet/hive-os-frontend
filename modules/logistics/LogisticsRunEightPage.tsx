@@ -6,6 +6,7 @@ import { Activity, Gauge, Play, RefreshCw, ShieldCheck, Sparkles, Workflow } fro
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { logisticsApi } from "@/modules/logistics/api";
+import { AnalyticsExtras, AutomationSetup, IntegrationSetup, SlaSetup } from "@/modules/logistics/LogisticsSetupPanels";
 import { useTranslation } from "@/store/use-translation";
 
 type Mode = "integrations" | "sla" | "analytics" | "prediction" | "automation";
@@ -35,15 +36,16 @@ function DataTable({ caption, columns, rows }: { caption: string; columns: Array
 export default function LogisticsRunEightPage({ mode }: { mode: Mode }) {
   const { t } = useTranslation();
   const client = useQueryClient();
+  const [range, setRange] = useState({ from: "", to: "" });
   const query = useQuery({
-    queryKey: ["logistics", "run8", mode],
+    queryKey: ["logistics", "run8", mode, range],
     queryFn: async () => {
       if (mode === "integrations") {
         const [connections, events] = await Promise.all([logisticsApi.integrations(), logisticsApi.integrationEvents()]);
         return { connections: connections.data.data?.data ?? [], events: events.data.data?.data ?? [] };
       }
       if (mode === "sla") return (await logisticsApi.sla()).data.data;
-      if (mode === "analytics") return (await logisticsApi.advancedAnalytics()).data.data;
+      if (mode === "analytics") return (await logisticsApi.advancedAnalytics(range.from ? range : undefined)).data.data;
       if (mode === "prediction") return (await logisticsApi.predictionLab()).data.data;
       return (await logisticsApi.automationRules()).data.data;
     },
@@ -78,5 +80,9 @@ export default function LogisticsRunEightPage({ mode }: { mode: Mode }) {
     {mode === "analytics" && data ? <div className="space-y-6"><div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{[["Jobs",data.jobs_total],["SLA met",data.sla?.met],["SLA breached",data.sla?.breached],["Compliance",data.sla?.compliance_percent == null ? "—" : `${data.sla.compliance_percent}%`]].map(([label,value]) => <section key={String(label)} className="rounded-2xl border bg-card p-5"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-2 text-3xl font-black">{String(value ?? 0)}</p></section>)}</div><div className="grid gap-5 xl:grid-cols-3"><DataTable caption="Jobs by status" columns={[["status","Status"],["total","Jobs"]]} rows={data.jobs_by_status ?? []}/><DataTable caption="Transport legs by mode" columns={[["mode","Mode"],["total","Legs"]]} rows={data.legs_by_mode ?? []}/><DataTable caption="Open exceptions by severity" columns={[["severity","Severity"],["total","Open"]]} rows={data.open_exceptions_by_severity ?? []}/></div><p className="text-xs text-muted-foreground">{t("logistics.run8.live_freshness", "Freshness: live tenant-scoped aggregates.")}</p></div> : null}
     {mode === "prediction" && data ? <div className="space-y-5"><form onSubmit={(event: FormEvent) => { event.preventDefault(); action.mutate({kind:"evaluate"}); }} className="grid gap-4 rounded-2xl border bg-card p-5 sm:grid-cols-[1fr_1fr_auto]"><label className="text-sm font-medium" htmlFor="prediction-mode">{t("logistics.run8.mode", "Transport mode")}<Input id="prediction-mode" value={modeCode} onChange={(event) => setModeCode(event.target.value)} className="mt-1 min-h-11"/></label><label className="text-sm font-medium" htmlFor="prediction-version">{t("logistics.run8.version", "Method version")}<Input id="prediction-version" value={version} onChange={(event) => setVersion(event.target.value)} className="mt-1 min-h-11"/></label><Button type="submit" className="min-h-11 self-end bg-teal-700 text-white hover:bg-teal-800"><Sparkles aria-hidden />{t("logistics.run8.evaluate", "Evaluate baseline")}</Button></form><div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm"><strong>{t("logistics.run8.experimental_only", "Experimental only.")}</strong> {t("logistics.run8.experimental_note", "Production ETA display remains disabled until minimum history and holdout thresholds pass.")}</div><DataTable caption="Prediction experiments" columns={[["version","Version"],["mode_code","Mode"],["status","Status"],["sample_count","Samples"],["validation_mae_minutes","MAE minutes"]]} rows={data.data ?? []}/></div> : null}
     {mode === "automation" && data ? <div className="space-y-5"><Button onClick={() => action.mutate({kind:"run"})} className="min-h-11 bg-teal-700 text-white hover:bg-teal-800"><Play aria-hidden />{t("logistics.run8.run_rules", "Run enabled rules")}</Button><DataTable caption="Automation rules" columns={[["name","Rule"],["event_type","Event"],["enabled","Enabled"],["updated_at","Updated"]]} rows={data.data ?? []}/><p className="flex items-center gap-2 text-sm text-muted-foreground"><Workflow aria-hidden className="h-4 w-4"/>{t("logistics.run8.workflow_boundary", "High-impact business changes remain behind Workflow approval.")}</p></div> : null}
+    {mode === "integrations" ? <IntegrationSetup /> : null}
+    {mode === "sla" ? <SlaSetup /> : null}
+    {mode === "automation" ? <AutomationSetup /> : null}
+    {mode === "analytics" && data ? <AnalyticsExtras data={data} onRange={setRange} /> : null}
   </main>;
 }

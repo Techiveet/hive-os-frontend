@@ -1,14 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowRight, CircleHelp, Clock3, RadioTower, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTour } from "@/components/providers/tour-provider";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { LogisticsPagination } from "@/modules/logistics/LogisticsPagination";
+import { RecordPicker } from "@/modules/logistics/RecordPicker";
 import { logisticsApi } from "@/modules/logistics/api";
-import type { ControlTowerJob } from "@/modules/logistics/types";
+import type { ControlTowerJob, LogisticsReferences } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
 import { useLogisticsOperationsRealtime } from "@/modules/logistics/use-logistics-operations-realtime";
 
@@ -24,13 +27,36 @@ export default function LogisticsControlTowerPage() {
   const { t } = useTranslation();
   const { startTour } = useTour();
   const [search, setSearch] = useState("");
-  const [attentionOnly, setAttentionOnly] = useState(true);
+  const [focus, setFocus] = useState("attention");
+  const [status, setStatus] = useState("");
+  const [modeId, setModeId] = useState("");
+  const [customerId, setCustomerId] = useState("");
+  const [page, setPage] = useState(1);
+  const [ready, setReady] = useState(false);
+  // Cards on the Overview and Command Center link here with the filter already chosen.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const linkedStatus = params.get("status");
+    const linkedFilter = params.get("filter");
+    if (linkedStatus) setStatus(linkedStatus);
+    if (linkedFilter) setFocus(linkedFilter);
+    else if (linkedStatus) setFocus("");
+    setReady(true);
+  }, []);
+  const refs = useQuery({ queryKey: ["logistics", "references"], queryFn: () => logisticsApi.references().then((response) => response.data.data as LogisticsReferences), staleTime: 300_000 });
   const query = useQuery({
-    queryKey: ["logistics", "control-tower", search, attentionOnly],
-    queryFn: () => logisticsApi.controlTower({ search: search || undefined, attention: attentionOnly ? 1 : undefined }).then((response) => response.data as TowerResponse),
+    queryKey: ["logistics", "control-tower", search, focus, status, modeId, customerId, page],
+    queryFn: () => logisticsApi.controlTower({
+      search: search || undefined, filter: focus || undefined, mode_id: modeId || undefined, customer_id: customerId || undefined,
+      status: status && status !== "all" ? status : undefined, include_inactive: status === "all" ? 1 : undefined, page,
+    }).then((response) => response.data as TowerResponse),
+    enabled: ready,
+    refetchInterval: 60_000,
   });
   useLogisticsOperationsRealtime(() => { void query.refetch(); });
   const jobs = query.data?.data ?? [];
+  const meta = query.data ? { current_page: query.data.current_page, last_page: query.data.last_page, total: query.data.total } : undefined;
+  const reset = (apply: () => void) => { apply(); setPage(1); };
   const startControlTowerTour = () => startTour([
     { target: "[data-tour='logistics-control-tower']", title: t("logistics.tours.control_tower_title", "Operations Control Tower"), content: t("logistics.tours.control_tower_description", "See every active movement through current ETA, tracking freshness, milestones, alerts, and open exceptions."), placement: "bottom" as const, skipBeacon: true },
     { target: "[data-tour='logistics-control-tower-filters']", title: t("logistics.tours.control_tower_filters_title", "Focus the desk"), content: t("logistics.tours.control_tower_filters_description", "Search a job or keep attention-only enabled to prioritize movements with operational risk."), placement: "bottom" as const, skipBeacon: true },
@@ -42,16 +68,19 @@ export default function LogisticsControlTowerPage() {
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal-700 dark:text-teal-300">{t("logistics.control_tower.eyebrow", "Live operations desk")}</p>
         <h1 className="mt-1 text-3xl font-black tracking-tight">{t("logistics.control_tower.title", "Control Tower")}</h1>
-        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{t("logistics.control_tower.subtitle", "Prioritize active movements using milestone risk, exceptions, ETA changes, and tracking freshness.")}</p>
+        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{t("logistics.control_tower.subtitle", "Prioritize active movements using milestone risk, exceptions, ETA changes, and tracking freshness.")}</p>{query.dataUpdatedAt ? <p className="mt-1 text-xs text-muted-foreground">{t("logistics.overview.updated")} {new Date(query.dataUpdatedAt).toLocaleTimeString()}</p> : null}
       </div>
       <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={startControlTowerTour}><CircleHelp aria-hidden="true" />{t("logistics.actions.start_control_tower_tour", "Control Tower tour")}</Button><Button asChild variant="outline"><Link data-tour="logistics-command-center-link" href="/dashboard/logistics/command-center">{t("logistics.actions.open_command_center", "Open Command Center")}<ArrowRight aria-hidden="true" /></Link></Button></div>
     </header>
 
     <section aria-labelledby="tower-filters" data-tour="logistics-control-tower-filters" className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
       <h2 id="tower-filters" className="sr-only">{t("logistics.control_tower.filters", "Control Tower filters")}</h2>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-        <label className="flex-1 text-sm font-medium" htmlFor="tower-search">{t("logistics.fields.search", "Search jobs")}<span className="relative mt-1 block"><Search aria-hidden="true" className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><Input id="tower-search" className="min-h-11 pl-9" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("logistics.control_tower.search_placeholder", "Job number or external reference")} /></span></label>
-        <label className="flex min-h-11 items-center gap-3 rounded-lg border border-border px-3 text-sm font-medium"><input type="checkbox" checked={attentionOnly} onChange={(event) => setAttentionOnly(event.target.checked)} className="h-4 w-4" />{t("logistics.control_tower.attention_only", "Needs attention only")}</label>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+        <label className="text-sm font-medium xl:col-span-2" htmlFor="tower-search">{t("logistics.fields.search", "Search jobs")}<span className="relative mt-1 block"><Search aria-hidden="true" className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><Input id="tower-search" className="min-h-11 pl-9" value={search} onChange={(event) => reset(() => setSearch(event.target.value))} placeholder={t("logistics.control_tower.search_placeholder", "Job number or external reference")} /></span></label>
+        <label className="text-sm font-medium" htmlFor="tower-focus">{t("logistics.control_tower.focus")}<NativeSelect id="tower-focus" className="mt-1" value={focus} onChange={(event) => reset(() => setFocus(event.target.value))}><option value="">{t("logistics.control_tower.focus_all")}</option>{["attention", "delayed", "stale", "arriving_today", "arriving_48h", "departing_today", "exceptions", "milestones", "alerts"].map((value) => <option key={value} value={value}>{t(`logistics.control_tower.focus_${value}`)}</option>)}</NativeSelect></label>
+        <label className="text-sm font-medium" htmlFor="tower-status">{t("logistics.fields.status")}<NativeSelect id="tower-status" className="mt-1" value={status} onChange={(event) => reset(() => setStatus(event.target.value))}><option value="">{t("logistics.control_tower.status_active")}</option><option value="all">{t("logistics.control_tower.status_everything")}</option>{["draft", "booking_pending", "booked", "planned", "in_transit", "arrived", "customs_clearance", "ready_for_delivery", "delivered", "closed", "cancelled", "exception"].map((value) => <option key={value} value={value}>{t(`logistics.status.${value}`, value.replaceAll("_", " "))}</option>)}</NativeSelect></label>
+        <label className="text-sm font-medium" htmlFor="tower-mode">{t("logistics.fields.mode")}<NativeSelect id="tower-mode" className="mt-1" value={modeId} onChange={(event) => reset(() => setModeId(event.target.value))}><option value="">{t("logistics.status.all")}</option>{(refs.data?.modes ?? []).map((mode) => <option key={mode.id} value={mode.id}>{mode.name}</option>)}</NativeSelect></label>
+        <div className="text-sm font-medium xl:col-span-2"><span id="tower-customer-label">{t("logistics.fields.customer")}</span><div className="mt-1"><RecordPicker id="tower-customer" name="tower_customer" type="customers" value={customerId} onChange={(value) => reset(() => setCustomerId(value))} emptyLabel={t("logistics.status.all")} /></div></div>
       </div>
     </section>
 
@@ -63,6 +92,7 @@ export default function LogisticsControlTowerPage() {
         <p className="mt-4 flex flex-wrap gap-2 text-xs font-semibold"><span><AlertTriangle aria-hidden="true" className="mr-1 inline h-4 w-4" />{job.open_exception_count} {t("logistics.fields.exceptions", "exceptions")}</span><span><Clock3 aria-hidden="true" className="mr-1 inline h-4 w-4" />{job.overdue_milestone_count} {t("logistics.fields.overdue", "overdue")}</span></p>
       </li>)}</ul>
       <div className="hidden overflow-x-auto rounded-2xl border border-border/70 bg-card lg:block"><table className="w-full text-left text-sm"><caption className="sr-only">{t("logistics.control_tower.caption", "Active forwarding jobs with route, ETA, tracking freshness, and attention signals")}</caption><thead className="border-b border-border bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground"><tr><th scope="col" className="px-4 py-3">{t("logistics.fields.job", "Job")}</th><th scope="col" className="px-4 py-3">{t("logistics.fields.route", "Route")}</th><th scope="col" className="px-4 py-3">{t("logistics.fields.latest_eta", "Latest ETA")}</th><th scope="col" className="px-4 py-3">{t("logistics.fields.last_signal", "Last signal")}</th><th scope="col" className="px-4 py-3">{t("logistics.fields.attention", "Attention")}</th></tr></thead><tbody className="divide-y divide-border/60">{jobs.map((job) => <tr key={job.id} className="hover:bg-muted/30"><th scope="row" className="px-4 py-4"><Link href={`/dashboard/logistics/jobs/${job.id}?tab=tracking`} className="font-mono font-bold text-teal-700 underline-offset-4 hover:underline dark:text-teal-300">{job.job_number}</Link><span className="mt-1 block font-normal text-muted-foreground">{job.customer?.name ?? "—"}</span></th><td className="px-4 py-4">{job.origin_node?.name ?? "—"} <span aria-hidden="true">→</span> {job.destination_node?.name ?? "—"}<span className="mt-1 block text-xs text-muted-foreground">{job.primary_transport_mode?.name ?? "—"}</span></td><td className="px-4 py-4 tabular-nums">{displayDate(job.latest_eta_at ?? job.planned_arrival_at)}</td><td className="px-4 py-4 tabular-nums">{displayDate(job.last_tracking_event_at)}</td><td className="px-4 py-4"><span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${tone(job)}`}><AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" />{job.open_exception_count} / {job.overdue_milestone_count} / {job.active_alert_count}</span><span className="sr-only">{t("logistics.control_tower.attention_summary", "exceptions, overdue milestones, active alerts")}</span></td></tr>)}</tbody></table></div>
+      <LogisticsPagination meta={meta} page={page} onPage={setPage} busy={query.isFetching} label={t("logistics.control_tower.pagination")} />
     </>}
   </main>;
 }

@@ -62,6 +62,9 @@ export interface ControlTowerJob {
 export interface CommandCenterMetrics {
   active_jobs: number;
   in_transit_jobs: number;
+  arriving_today: number;
+  departing_today: number;
+  delayed_jobs: number;
   arriving_next_48_hours: number;
   stale_tracking_jobs: number;
   at_risk_milestones: number;
@@ -124,6 +127,13 @@ export interface LogisticsException {
   escalated_at: string | null;
   resolution: string | null;
   resolved_at: string | null;
+  closed_at?: string | null;
+  assigned_at?: string | null;
+  is_overdue?: boolean;
+  equipment_assignment_id?: number | null;
+  customs_case_id?: number | null;
+  warehouse_handoff_id?: number | null;
+  freight_document_id?: number | null;
   job?: { id: number; job_number: string; status: string } | null;
   responsible_employee?: LogisticsOption | null;
   comments?: Array<{ id: number; comment: string; created_at: string; created_by?: { id: number; name: string } }>;
@@ -616,14 +626,42 @@ export interface ConsolidationMember {
   allocation_percentage: string;
   allocation_value: string;
   status: string;
+  booked?: {
+    weight_kg: string | null;
+    cbm: string | null;
+    chargeable_weight_kg: string | null;
+    packages: string | null;
+  };
   origin?: {
     status: "expected" | "received" | "checked" | "stuffed";
     received_at: string | null;
+    checked_at?: string | null;
     received_pieces: number | null;
     received_weight_kg: string | null;
     received_cbm: string | null;
+    inspection_outcome?: "passed" | "issues_found" | null;
+    inspection_history?: Array<{
+      id: number;
+      outcome: "passed" | "issues_found";
+      notes: string | null;
+      inspector_id: number | null;
+      inspected_at: string | null;
+    }>;
     notes: string | null;
     has_discrepancy: boolean;
+    exception_status?: "none" | "shortage" | "damage" | "other" | "resolved";
+    exceptions?: Array<{
+      id: number;
+      type: "shortage" | "damage" | "other";
+      status: "open" | "resolved" | "waived";
+      details: string | null;
+      status_change_reason: string | null;
+      opened_by_id: number | null;
+      status_changed_by_id: number | null;
+      status_changed_at: string | null;
+      created_at: string | null;
+    }>;
+    use_received_figures_for_allocation: boolean;
     stuffed_at: string | null;
   };
   job?: { id: number; job_number: string; status: string };
@@ -731,7 +769,17 @@ export interface LogisticsOverview {
   total_jobs: number;
   draft_jobs: number;
   active_jobs: number;
+  delivered_jobs: number;
+  closed_jobs: number;
   completed_jobs: number;
+  by_status: Record<string, number>;
+  delayed_jobs: number;
+  arriving_today: number;
+  departing_today: number;
+  customs_clearance_jobs: number;
+  ready_for_delivery_jobs: number;
+  open_exceptions: number;
+  critical_exceptions: number;
   recent_jobs: ForwardingJob[];
 }
 
@@ -796,9 +844,16 @@ export interface JobFinanceReferences {
   periods: Array<{ id: number; name: string; starts_on: string; ends_on: string; status: string }>;
 }
 export interface LogisticsFinancialDashboard {
-  base_currency: string; revenue: string; gross_profit: string; average_margin_percentage: string | null;
-  unbilled_revenue: string; open_accruals: number; unbilled_costs: string; jobs_ready_to_close: number;
+  base_currency: string; revenue: string | null; gross_profit: string | null; average_margin_percentage: string | null;
+  unbilled_revenue: string | null; open_accruals: number; unbilled_costs: string | null; jobs_ready_to_close: number;
   negative_margin_jobs: number; failed_postings: number; from: string; to: string;
+  basis?: "created" | "delivered";
+  currency_mixed?: boolean;
+  by_currency?: Array<{
+    base_currency: string; revenue: string; gross_profit: string; average_margin_percentage: string | null;
+    unbilled_revenue: string; open_accruals: number; unbilled_costs: string; jobs_ready_to_close: number;
+    negative_margin_jobs: number; failed_postings: number;
+  }>;
 }
 export interface LogisticsFinancialReport {
   report: string; rows: Array<Record<string, string | number | null>>;

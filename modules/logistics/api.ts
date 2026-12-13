@@ -144,6 +144,8 @@ export const logisticsApi = {
     http.patch(`${BASE}/consolidations/${id}/members/${memberId}`, payload),
   recordConsolidationReceiving: (id: number | string, memberId: number | string, payload: Payload) =>
     http.post(`${BASE}/consolidations/${id}/members/${memberId}/receiving`, payload),
+  updateConsolidationReceivingException: (id: number | string, memberId: number | string, exceptionId: number | string, payload: Payload) =>
+    http.patch(`${BASE}/consolidations/${id}/members/${memberId}/receiving-exceptions/${exceptionId}`, payload),
   refreshConsolidationMembers: (id: number | string) =>
     http.post(`${BASE}/consolidations/${id}/refresh-members`),
   consolidationCostAllocations: (id: number | string) =>
@@ -250,9 +252,22 @@ export const logisticsApi = {
   sla: () => http.get(`${BASE}/sla`),
   predictionLab: () => http.get(`${BASE}/prediction-lab`),
   evaluatePrediction: (payload: Payload) => http.post(`${BASE}/prediction-lab/evaluate`, payload),
-  advancedAnalytics: () => http.get(`${BASE}/advanced-analytics`),
+  advancedAnalytics: (params?: Record<string, unknown>) => http.get(`${BASE}/advanced-analytics`, { params }),
   automationRules: () => http.get(`${BASE}/automation-rules`),
   runAutomation: () => http.post(`${BASE}/automation-rules/run`),
+  createAutomationRule: (payload: Payload) => http.post(`${BASE}/automation-rules`, payload),
+  updateAutomationRule: (id: number | string, payload: Payload) => http.patch(`${BASE}/automation-rules/${id}`, payload),
+  createSlaPolicy: (payload: Payload) => http.post(`${BASE}/sla/policies`, payload),
+  updateSlaPolicy: (id: number | string, payload: Payload) => http.patch(`${BASE}/sla/policies/${id}`, payload),
+  publishSlaPolicy: (id: number | string, payload: Payload) => http.post(`${BASE}/sla/policies/${id}/publish`, payload),
+  createIntegration: (payload: Payload) => http.post(`${BASE}/integrations`, payload),
+  updateIntegration: (id: number | string, payload: Payload) => http.patch(`${BASE}/integrations/${id}`, payload),
+  rotateIntegrationCredentials: (id: number | string, payload: Payload) => http.post(`${BASE}/integrations/${id}/credentials`, payload),
+  integrationReferences: (id: number | string) => http.get(`${BASE}/integrations/${id}/references`),
+  mapIntegrationReference: (id: number | string, payload: Payload) => http.post(`${BASE}/integrations/${id}/references`, payload),
+  unmapIntegrationReference: (id: number | string, referenceId: number | string) => http.delete(`${BASE}/integrations/${id}/references/${referenceId}`),
+  claimException: (id: number | string, payload: Payload) => http.patch(`${BASE}/exceptions/${id}/claim`, payload),
+  notifyExceptionCustomer: (id: number | string, payload: Payload) => http.post(`${BASE}/exceptions/${id}/notify-customer`, payload),
   customerPortalJobs: () => http.get(`${BASE}/portal/customer/jobs`),
   customerPortalJob: (id: number | string) => http.get(`${BASE}/portal/customer/jobs/${id}`),
   customerPortalDocument: (jobId: number | string, documentId: number | string, versionId: number | string) =>
