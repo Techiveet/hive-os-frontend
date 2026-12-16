@@ -350,7 +350,7 @@ export function DocumentTypesPanel() {
     <div className="space-y-4">
       <Feedback error={action.error} notice={action.notice} />
       <form
-        className="grid gap-3 md:grid-cols-5"
+        className="grid gap-3 md:grid-cols-[repeat(4,minmax(0,1fr))_auto]"
         onSubmit={(event) => {
           event.preventDefault();
           const form = event.currentTarget;

@@ -5,6 +5,10 @@ type Payload = Record<string, unknown>;
 export const logisticsApi = {
   overview: () => http.get(`${BASE}/overview`),
   references: () => http.get(`${BASE}/reference-data`),
+  // Customers are managed under the Logistics licence alone; they are the same records Sales uses.
+  customers: (params?: Record<string, unknown>) => http.get(`${BASE}/customers`, { params }),
+  createCustomer: (payload: Payload) => http.post(`${BASE}/customers`, payload),
+  updateCustomer: (id: number | string, payload: Payload) => http.put(`${BASE}/customers/${id}`, payload),
   selector: (type: string, search = "", page = 1, ids?: number[], extra?: Record<string, unknown>) =>
     http.get(`${BASE}/reference-data/select`, {
       params: { type, search: search || undefined, page, per_page: 20, ids, ...extra },
@@ -12,6 +16,9 @@ export const logisticsApi = {
   rateSheets: (params?: Record<string, unknown>) =>
     http.get(`${BASE}/rate-sheets`, { params }),
   rateSheet: (id: number | string) => http.get(`${BASE}/rate-sheets/${id}`),
+  transportNodes: (params?: Record<string, unknown>) => http.get(`${BASE}/transport-nodes`, { params }),
+  createTransportNode: (payload: Payload) => http.post(`${BASE}/transport-nodes`, payload),
+  updateTransportNode: (id: number | string, payload: Payload) => http.put(`${BASE}/transport-nodes/${id}`, payload),
   marginRules: (params?: Record<string, unknown>) => http.get(`${BASE}/margin-rules`, { params }),
   createMarginRule: (payload: Payload) => http.post(`${BASE}/margin-rules`, payload),
   updateMarginRule: (id: number | string, payload: Payload) => http.put(`${BASE}/margin-rules/${id}`, payload),
@@ -33,6 +40,8 @@ export const logisticsApi = {
       `${BASE}/quotations/${id}/revisions`,
       revision ? { revision } : {},
     ),
+  duplicateQuotation: (id: number | string) =>
+    http.post(`${BASE}/quotations/${id}/duplicate`),
   submitQuotation: (id: number | string, revisionId: number | string) =>
     http.post(`${BASE}/quotations/${id}/revisions/${revisionId}/submit`),
   sendQuotation: (id: number | string, revisionId: number | string) =>
@@ -55,8 +64,15 @@ export const logisticsApi = {
       `${BASE}/quotations/${id}/revisions/${revisionId}/reject`,
       payload,
     ),
-  convertQuotation: (id: number | string, revisionId: number | string, splitByProvider = false) =>
-    http.post(`${BASE}/quotations/${id}/revisions/${revisionId}/convert`, splitByProvider ? { split_by_provider: true } : undefined),
+  // splitByProvider: true / false states the choice; leaving it out lets the server decide (one booking per carrier when several are involved).
+  convertQuotation: (id: number | string, revisionId: number | string, splitByProvider?: boolean) =>
+    http.post(`${BASE}/quotations/${id}/revisions/${revisionId}/convert`, splitByProvider === undefined ? undefined : { split_by_provider: splitByProvider }),
+  quotationConversionPreview: (id: number | string, revisionId: number | string) => http.get(`${BASE}/quotations/${id}/revisions/${revisionId}/conversion-preview`),
+  approveQuotation: (id: number | string, revisionId: number | string) => http.post(`${BASE}/quotations/${id}/revisions/${revisionId}/approve`),
+  sendBackQuotation: (id: number | string, revisionId: number | string, reason: string) => http.post(`${BASE}/quotations/${id}/revisions/${revisionId}/send-back`, { reason }),
+  bookingMessages: (bookingId: number | string) => http.get(`${BASE}/bookings/${bookingId}/messages`),
+  sendBookingRequest: (bookingId: number | string, payload: Payload) => http.post(`${BASE}/bookings/${bookingId}/request`, payload),
+  logBookingMessage: (bookingId: number | string, payload: Payload) => http.post(`${BASE}/bookings/${bookingId}/messages`, payload),
   bookings: (params?: Record<string, unknown>) =>
     http.get(`${BASE}/bookings`, { params }),
   createBooking: (payload: Payload) => http.post(`${BASE}/bookings`, payload),
@@ -153,6 +169,7 @@ export const logisticsApi = {
   allocateConsolidationCost: (id: number | string, payload: Payload) =>
     http.post(`${BASE}/consolidations/${id}/cost-allocations`, payload),
   customsCases: (params?: Record<string, unknown>) => http.get(`${BASE}/customs-cases`, { params }),
+  customsTaskAssignees: (params?: Record<string, unknown>) => http.get(`${BASE}/customs-task-assignees`, { params }),
   customsCase: (id: number | string) => http.get(`${BASE}/customs-cases/${id}`),
   createCustomsCase: (payload: Payload) => http.post(`${BASE}/customs-cases`, payload),
   transitionCustomsCase: (id: number | string, payload: Payload) => http.post(`${BASE}/customs-cases/${id}/status`, payload),
@@ -280,5 +297,10 @@ export const logisticsApi = {
   revokeQuotationShare: (shareId: number | string) => http.post(`${BASE}/quotation-shares/${shareId}/revoke`),
   publicQuotation: (token: string) => http.get(`${BASE}/public/quotations/${encodeURIComponent(token)}`),
   respondPublicQuotation: (token: string, payload: Payload) => http.post(`${BASE}/public/quotations/${encodeURIComponent(token)}/respond`, payload),
+  bookingCarrierLinks: (bookingId: number | string) => http.get(`${BASE}/bookings/${bookingId}/carrier-links`),
+  applyCarrierLink: (linkId: number | string) => http.post(`${BASE}/carrier-links/${linkId}/apply`),
+  revokeCarrierLink: (linkId: number | string) => http.post(`${BASE}/carrier-links/${linkId}/revoke`),
+  publicBookingRequest: (token: string) => http.get(`${BASE}/public/booking-requests/${encodeURIComponent(token)}`),
+  respondPublicBookingRequest: (token: string, payload: Payload) => http.post(`${BASE}/public/booking-requests/${encodeURIComponent(token)}/respond`, payload),
   publicTracking: (token: string) => http.get(`${BASE}/public/track/${encodeURIComponent(token)}`),
 };

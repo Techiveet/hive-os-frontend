@@ -31,7 +31,7 @@ test("customs, generated manifest, and transit warehouse handoff work end to end
     await checklist.nth(index).click();
     await expect(checklist.nth(index)).toHaveAttribute("aria-checked", "true");
   }
-  await page.getByLabel(/hold type/i).fill("document_review"); await page.getByLabel(/hold reason/i).fill("Verify certificate of origin");
+  await page.getByLabel(/hold type/i).selectOption("document_review"); await page.getByLabel(/hold reason/i).fill("Verify certificate of origin");
   await page.getByRole("button", { name: /place hold/i }).click(); await expect(page.getByText("Verify certificate of origin")).toBeVisible();
   await page.getByLabel(/resolution/i).fill("Certificate verified"); await page.getByRole("button", { name: /resolve hold/i }).click(); await expect(page.getByText(/customs hold resolved/i)).toBeVisible();
 

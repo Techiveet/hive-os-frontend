@@ -27,6 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { usePermissions } from "@/hooks/use-permissions";
 import { hrFetch, type Employee as HrEmployee, type Paginated as HrPaginated } from "@/modules/humanresources/api";
 import { crmApi } from "@/modules/crm/api";
+import LinkExistingCustomerDialog from "@/modules/crm/pages/LinkExistingCustomerDialog";
 import type {
   CrmAccount,
   CrmActivity,
@@ -139,6 +140,7 @@ export default function CrmAccountsPage() {
   const canLogActivities = hasAnyPermission(["log_crm_activities", "manage_crm"]);
 
   const [tab, setTab] = React.useState<Tab>("accounts");
+  const [linkExistingOpen, setLinkExistingOpen] = React.useState(false);
   const [tableQuery, setTableQuery] = React.useState({ page: 1, pageSize: 10, search: "" });
 
   const [segmentFilter, setSegmentFilter] = React.useState("all");
@@ -1282,6 +1284,22 @@ export default function CrmAccountsPage() {
                       ) : null}
                       {t("crm.accounts.make_customer", "Make customer")}
                     </Button>
+                  ) : null}
+                  {canLinkCustomer && !detail.sales_customer_id && bridge?.sales?.available ? (
+                    <>
+                      <Button size="sm" variant="outline" onClick={() => setLinkExistingOpen(true)}>
+                        {t("crm.accounts.link_existing", "Link existing customer")}
+                      </Button>
+                      <LinkExistingCustomerDialog
+                        open={linkExistingOpen}
+                        onOpenChange={setLinkExistingOpen}
+                        account={{ id: detail.id, name: detail.name }}
+                        onLinked={() => {
+                          invalidate();
+                          detailQuery.refetch();
+                        }}
+                      />
+                    </>
                   ) : null}
                   {detail.sales_customer_id ? (
                     <Button asChild size="sm" variant="outline">

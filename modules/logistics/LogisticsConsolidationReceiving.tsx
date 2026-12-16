@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { usePermissions } from "@/hooks/use-permissions";
 import { logisticsApi } from "@/modules/logistics/api";
 import type { ConsolidationMember } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
@@ -33,9 +34,11 @@ export function LogisticsConsolidationReceiving({
 }) {
   const { t } = useTranslation();
   const cache = useQueryClient();
+  const { hasAnyPermission } = usePermissions();
   const [error, setError] = React.useState("");
   const [targetStatuses, setTargetStatuses] = React.useState<Record<number, string>>({});
   const editable = canUpdate && ["draft", "building", "ready"].includes(consolidationStatus);
+  const canDeconsolidate = hasAnyPermission(["deconsolidate_logistics_consolidations", "manage_logistics"]);
   const canUpdateExceptions = canUpdate && !["completed", "cancelled"].includes(consolidationStatus);
   const canApply = ["draft", "building", "ready"].includes(consolidationStatus);
   const record = useMutation({
@@ -76,6 +79,19 @@ export function LogisticsConsolidationReceiving({
           t("logistics.errors.action"),
       ),
   });
+  const updateDestinationStatus = useMutation({
+    mutationFn: ({ memberId, status }: { memberId: number; status: string }) =>
+      logisticsApi.updateConsolidationMember(consolidationId, memberId, { status }),
+    onSuccess: async () => {
+      setError("");
+      await cache.invalidateQueries({ queryKey: ["logistics", "consolidation", consolidationId] });
+    },
+    onError: (value) =>
+      setError(
+        (value as { response?: { data?: { message?: string } } }).response?.data?.message ??
+          t("logistics.errors.action"),
+      ),
+  });
   const received = members.filter((member) => member.origin && member.origin.status !== "expected").length;
   const mismatches = members.filter((member) => {
     return member.origin?.exceptions?.some((exception) => exception.status === "open") ?? false;
@@ -92,6 +108,14 @@ export function LogisticsConsolidationReceiving({
           </Badge>
         ) : null}
       </p>
+      {consolidationStatus === "deconsolidating" ? (
+        <DestinationHandling
+          members={members}
+          canUpdate={canDeconsolidate}
+          busy={updateDestinationStatus.isPending}
+          onAdvance={(memberId, status) => updateDestinationStatus.mutate({ memberId, status })}
+        />
+      ) : null}
       <div aria-live="polite">
         {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
       </div>
@@ -277,6 +301,63 @@ export function LogisticsConsolidationReceiving({
         );
       })}
     </div>
+  );
+}
+
+function DestinationHandling({
+  members,
+  canUpdate,
+  busy,
+  onAdvance,
+}: {
+  members: ConsolidationMember[];
+  canUpdate: boolean;
+  busy: boolean;
+  onAdvance: (memberId: number, status: string) => void;
+}) {
+  const { t } = useTranslation();
+  const complete = members.length > 0 && members.every((member) => ["deconsolidated", "released"].includes(member.status));
+
+  return (
+    <section className="space-y-3 rounded-xl border bg-muted/20 p-4" aria-labelledby="destination-handling-title">
+      <div>
+        <h3 id="destination-handling-title" className="font-semibold">{t("logistics.consolidations.destination_handling")}</h3>
+        <p className="mt-1 text-sm text-muted-foreground">{t("logistics.consolidations.destination_handling_description")}</p>
+      </div>
+      <ul className="grid gap-3 md:grid-cols-2">
+        {members.map((member) => {
+          const next = member.status === "allocated"
+            ? { status: "received", label: "mark_received" }
+            : member.status === "received"
+              ? { status: "deconsolidated", label: "mark_deconsolidated" }
+              : member.status === "deconsolidated"
+                ? { status: "released", label: "release_to_consignee" }
+                : null;
+          const final = ["deconsolidated", "released"].includes(member.status);
+
+          return (
+            <li key={member.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background p-3">
+              <div>
+                <p className="font-semibold">{member.job?.job_number ?? member.house_reference ?? member.id}</p>
+                <Badge className="mt-1" variant={final ? "default" : "secondary"}>
+                  {t(`logistics.consolidations.member_status.${member.status}`, member.status)}
+                </Badge>
+              </div>
+              {canUpdate && next ? (
+                <Button type="button" variant="outline" disabled={busy} onClick={() => onAdvance(member.id, next.status)}>
+                  {t(`logistics.consolidations.${next.label}`)}
+                </Button>
+              ) : final ? (
+                <span className="text-sm text-muted-foreground">{t("logistics.consolidations.final_destination_state")}</span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      <p role="status" className={complete ? "text-sm font-medium text-primary" : "text-sm text-muted-foreground"}>
+        {t(complete ? "logistics.consolidations.destination_complete" : "logistics.consolidations.destination_incomplete")}
+      </p>
+    </section>
   );
 }
 

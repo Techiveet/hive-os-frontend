@@ -23,6 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useTenantModuleAccess } from "@/hooks/use-tenant-module-access";
 import { hrFetch, type Employee as HrEmployee, type Paginated as HrPaginated } from "@/modules/humanresources/api";
 import { crmApi } from "@/modules/crm/api";
 import type {
@@ -130,10 +131,13 @@ export default function CrmPipelinePage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { hasAnyPermission } = usePermissions();
+  const { hasModule } = useTenantModuleAccess();
 
   const canManageDeals = hasAnyPermission(["manage_crm_opportunities", "manage_crm"]);
   const canReopen = hasAnyPermission(["reopen_crm_opportunities", "manage_crm"]);
   const canQuote = hasAnyPermission(["convert_crm_to_sales", "manage_crm"]);
+  // Freight quotations belong to Logistics: offered only to tenants that have it and users who may create them.
+  const canStartFreightQuote = hasModule("logistics_freight_forwarding") && hasAnyPermission(["create_logistics_quotations", "manage_logistics"]);
   const canManagePipelines = hasAnyPermission(["manage_crm_pipelines", "manage_crm"]);
 
   const [pipelineId, setPipelineId] = React.useState<number | null>(null);
@@ -1165,6 +1169,27 @@ export default function CrmPipelinePage() {
                         onClick={() => quote.mutate(detail.id)}
                       >
                         {t("crm.pipeline.raise_quote", "Raise quote")}
+                      </Button>
+                    )
+                  ) : null}
+                  {detail.status === "open" && canStartFreightQuote ? (
+                    detail.account?.sales_customer_id ? (
+                      <Button asChild size="sm" variant="outline">
+                        <Link href={`/dashboard/logistics/quotations/create?crm_opportunity_id=${detail.id}`}>
+                          {t("crm.pipeline.create_freight_quote", "Create freight quotation")}
+                        </Link>
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled
+                        title={t(
+                          "crm.pipeline.freight_quote_needs_customer",
+                          "Link this account to a Sales customer before quoting freight.",
+                        )}
+                      >
+                        {t("crm.pipeline.create_freight_quote", "Create freight quotation")}
                       </Button>
                     )
                   ) : null}

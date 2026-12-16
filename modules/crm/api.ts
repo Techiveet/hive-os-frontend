@@ -47,6 +47,8 @@ export const crmApi = {
     }),
   reopenOpportunity: (id: number) => http.post(`${BASE_URL}/opportunities/${id}/reopen`, {}),
   createQuotation: (id: number) => http.post(`${BASE_URL}/opportunities/${id}/quotation`, {}),
+  /** Whether a freight quotation can be started from this opportunity, and with which Sales customer and contact. */
+  freightQuotationContext: (id: number) => http.get(`${BASE_URL}/opportunities/${id}/freight-quotation`),
 
   // --------------------------------------------------------------- accounts
   listAccounts: (params?: Params) => http.get(`${BASE_URL}/accounts`, { params }),
@@ -54,7 +56,11 @@ export const crmApi = {
   createAccount: (data: Payload) => http.post(`${BASE_URL}/accounts`, data),
   updateAccount: (id: number, data: Payload) => http.put(`${BASE_URL}/accounts/${id}`, data),
   deleteAccount: (id: number) => http.delete(`${BASE_URL}/accounts/${id}`),
-  linkCustomer: (id: number) => http.post(`${BASE_URL}/accounts/${id}/customer`, {}),
+  /** Without `salesCustomerId` this promotes the account (matching a same-named customer or creating one); with it, the account is linked to that existing customer. */
+  linkCustomer: (id: number, salesCustomerId?: number) =>
+    http.post(`${BASE_URL}/accounts/${id}/customer`, salesCustomerId ? { sales_customer_id: salesCustomerId } : {}),
+  /** Sales customers an account can be linked to, flagged when another account already holds one. */
+  salesCustomerCandidates: (params?: Params) => http.get(`${BASE_URL}/accounts/sales-customers`, { params }),
 
   // --------------------------------------------------------------- contacts
   listContacts: (params?: Params) => http.get(`${BASE_URL}/contacts`, { params }),

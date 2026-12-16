@@ -85,7 +85,7 @@ export default function LogisticsRateSheetsPage() {
           <Field><FieldLabel htmlFor="rate-expiry">{t("logistics.fields.expiry_date")}</FieldLabel><Input id="rate-expiry" name="expiry_date" type="date" /></Field>
         </FieldGroup></FieldSet>
         <FieldSet><FieldLegend>{t("logistics.rates.charge_lines", "Charge lines")}</FieldLegend>
-          <RateLinesEditor lines={lines} onChange={setLines} chargeCodes={refs?.charge_codes ?? []} canSeeBuy />
+          <RateLinesEditor lines={lines} onChange={setLines} chargeCodes={refs?.charge_codes ?? []} taxRates={refs?.tax_rates ?? []} canSeeBuy />
         </FieldSet>
         <div className="flex justify-end"><Button type="submit" disabled={createRate.isPending || refsQuery.isLoading || !canSeeBuy}>{createRate.isPending ? <Spinner data-icon="inline-start" /> : <Plus data-icon="inline-start" aria-hidden="true" />}{createRate.isPending ? t("common.saving") : t("logistics.actions.create_rate")}</Button></div>
       </form></CardContent>

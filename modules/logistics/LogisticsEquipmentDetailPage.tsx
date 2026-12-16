@@ -14,6 +14,16 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +39,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
 import { usePermissions } from "@/hooks/use-permissions";
 import { logisticsApi } from "@/modules/logistics/api";
+import { toUtcTimestamp } from "@/modules/logistics/constants";
 import type {
   Equipment,
   EquipmentAssignment,
@@ -46,6 +57,13 @@ const STARTING_EVENT_TYPES = [
   "loaded",
   "damage_detected",
   "corrected",
+];
+
+const EVENT_TRIGGERED_FREE_TIME_STARTS = [
+  "discharged",
+  "available",
+  "gate_out",
+  "pickup",
 ];
 
 function formatEquipmentSpec(value: string | null | undefined, unit: string) {
@@ -206,6 +224,12 @@ export default function LogisticsEquipmentDetailPage({
         <AlertDescription>{t("logistics.errors.equipment")}</AlertDescription>
       </Alert>
     );
+  const activeAssignments = (equipment.assignments ?? []).filter(
+    (assignment) =>
+      assignment.status !== "empty_returned" &&
+      assignment.job?.status !== "closed" &&
+      assignment.job?.status !== "cancelled",
+  );
   return (
     <main className="space-y-6">
       <header>
@@ -310,57 +334,108 @@ export default function LogisticsEquipmentDetailPage({
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Link2 aria-hidden="true" />
-              {t("logistics.actions.assign_equipment")}
+              {activeAssignments.length
+                ? t("logistics.equipment.currently_assigned", "Currently assigned")
+                : t("logistics.actions.assign_equipment")}
             </CardTitle>
             <CardDescription>
-              {t("logistics.equipment.journeys")}
+              {activeAssignments.length
+                ? t(
+                    "logistics.equipment.assignment_locked_hint",
+                    "This equipment can be assigned to another job after it is returned empty, or its current job is closed or cancelled.",
+                  )
+                : t("logistics.equipment.journeys")}
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form
-              className="grid gap-4 md:grid-cols-[1fr_1fr_auto]"
-              onSubmit={(formEvent) => {
-                formEvent.preventDefault();
-                const data = new FormData(formEvent.currentTarget);
-                assign.mutate({
-                  forwarding_job_id: Number(data.get("forwarding_job_id")),
-                  current_node_id: data.get("current_node_id")
-                    ? Number(data.get("current_node_id"))
-                    : null,
-                  status: "assigned",
-                });
-              }}
-            >
-              <Field>
-                <FieldLabel htmlFor="assignment-job">
-                  {t("logistics.fields.job")}
-                </FieldLabel>
-                <RecordPicker
-                  id="assignment-job"
-                  name="forwarding_job_id"
-                  type="jobs"
-                  required
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="assignment-node">
-                  {t("logistics.fields.current_node")}
-                </FieldLabel>
-                <RecordPicker
-                  id="assignment-node"
-                  name="current_node_id"
-                  type="nodes"
-                  emptyLabel={t("logistics.optional.none")}
-                />
-              </Field>
-              <Button
-                className="min-h-11 self-end"
-                type="submit"
-                disabled={assign.isPending}
+            {activeAssignments.length ? (
+              <div className="space-y-3">
+                {activeAssignments.map((assignment) => (
+                  <div key={assignment.id} className="rounded-lg border p-4">
+                    <dl className="grid gap-4 sm:grid-cols-3">
+                      <div>
+                        <dt className="text-xs uppercase text-muted-foreground">
+                          {t("logistics.fields.job", "Job")}
+                        </dt>
+                        <dd className="mt-1 font-semibold">
+                          {assignment.job?.job_number ?? `#${assignment.forwarding_job_id}`}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs uppercase text-muted-foreground">
+                          {t("logistics.fields.current_node", "Current node")}
+                        </dt>
+                        <dd className="mt-1 font-semibold">
+                          {assignment.current_node
+                            ? [assignment.current_node.code, assignment.current_node.name]
+                                .filter(Boolean)
+                                .join(" — ")
+                            : t("logistics.optional.none", "Not set")}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs uppercase text-muted-foreground">
+                          {t("logistics.fields.status", "Status")}
+                        </dt>
+                        <dd className="mt-1">
+                          <Badge variant="secondary">
+                            {t(
+                              `logistics.status.${assignment.status}`,
+                              assignment.status.replaceAll("_", " "),
+                            )}
+                          </Badge>
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <form
+                className="grid gap-4 md:grid-cols-[1fr_1fr_auto]"
+                onSubmit={(formEvent) => {
+                  formEvent.preventDefault();
+                  const data = new FormData(formEvent.currentTarget);
+                  assign.mutate({
+                    forwarding_job_id: Number(data.get("forwarding_job_id")),
+                    current_node_id: data.get("current_node_id")
+                      ? Number(data.get("current_node_id"))
+                      : null,
+                    status: "assigned",
+                  });
+                }}
               >
-                {t("logistics.actions.assign_equipment")}
-              </Button>
-            </form>
+                <Field>
+                  <FieldLabel htmlFor="assignment-job">
+                    {t("logistics.fields.job")}
+                  </FieldLabel>
+                  <RecordPicker
+                    id="assignment-job"
+                    name="forwarding_job_id"
+                    type="jobs"
+                    required
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="assignment-node">
+                    {t("logistics.fields.current_node")}
+                  </FieldLabel>
+                  <RecordPicker
+                    id="assignment-node"
+                    name="current_node_id"
+                    type="nodes"
+                    emptyLabel={t("logistics.optional.none")}
+                  />
+                </Field>
+                <Button
+                  className="min-h-11 self-end"
+                  type="submit"
+                  disabled={assign.isPending}
+                >
+                  {t("logistics.actions.assign_equipment")}
+                </Button>
+              </form>
+            )}
           </CardContent>
         </Card>
       ) : null}
@@ -454,9 +529,50 @@ function AssignmentCard({
   const [selectedFreeTimeRuleId, setSelectedFreeTimeRuleId] = React.useState(
     String(assignment.free_time_rule_id ?? ""),
   );
+  const [showFreeTimeEditor, setShowFreeTimeEditor] = React.useState(false);
+  const [confirmFreeTimeOpen, setConfirmFreeTimeOpen] = React.useState(false);
+  const [pendingFreeTimePayload, setPendingFreeTimePayload] =
+    React.useState<Record<string, unknown> | null>(null);
   React.useEffect(() => {
     setSelectedFreeTimeRuleId(String(assignment.free_time_rule_id ?? ""));
   }, [assignment.free_time_rule_id]);
+  const hasFreeTimeRule = assignment.free_time_rule_id !== null
+    && assignment.free_time_rule_id !== undefined;
+  const attachedRule = assignment.free_time_rule
+    ?? freeTimeRules.find((rule) => rule.id === assignment.free_time_rule_id)
+    ?? null;
+  const selectedRule = freeTimeRules.find(
+    (rule) => rule.id === Number(selectedFreeTimeRuleId),
+  ) ?? attachedRule;
+  const selectedStartEvent = selectedRule?.start_event ?? null;
+  const isEventTriggeredRule = selectedStartEvent !== null
+    && EVENT_TRIGGERED_FREE_TIME_STARTS.includes(selectedStartEvent);
+  const startTriggerEventType = selectedStartEvent === "pickup"
+    ? "empty_picked_up"
+    : selectedStartEvent;
+  const hasRecordedStartTrigger = Boolean(startTriggerEventType)
+    && assignment.events?.some((item) =>
+      item.event_type === startTriggerEventType
+      && (!item.time_kind || item.time_kind === "actual"),
+    );
+  const showManualStartDate = selectedRule !== null
+    && (!isEventTriggeredRule || (hasRecordedStartTrigger && !assignment.free_time_start_at));
+  const demurrageTiers = (assignment.rate_tiers ?? []).filter(
+    (tier) => tier.charge_type === "demurrage",
+  );
+  const demurrageRate = demurrageTiers.length
+    ? demurrageTiers.map((tier) =>
+        `${tier.from_day}${tier.to_day === null ? "+" : `-${tier.to_day}`}: ${tier.daily_rate}/day`,
+      ).join(" · ")
+    : attachedRule?.demurrage_daily_rate != null
+      ? `${attachedRule.demurrage_daily_rate}/day`
+      : t("logistics.free_time_rules.rate_not_set", "Not specified");
+  const startEventLabel = attachedRule?.start_event
+    ? t(
+        `logistics.free_time_rules.start.${attachedRule.start_event}`,
+        attachedRule.start_event.replaceAll("_", " "),
+      )
+    : t("logistics.free_time_rules.configured_event", "configured trigger");
   const openPhoto = async () => {
     const response = await logisticsApi.equipmentDamagePhoto(assignment.id);
     const url = URL.createObjectURL(response.data as Blob);
@@ -470,6 +586,37 @@ function AssignmentCard({
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     callback(Object.fromEntries(data.entries()));
+  };
+  const submitFreeTime = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const payload = Object.fromEntries(new FormData(event.currentTarget).entries());
+    if (typeof payload.start_at === "string" && payload.start_at !== "") {
+      const startAt = toUtcTimestamp(payload.start_at);
+      if (startAt === null) {
+        delete payload.start_at;
+      } else {
+        payload.start_at = startAt;
+      }
+    } else {
+      delete payload.start_at;
+    }
+    if (hasFreeTimeRule) {
+      setPendingFreeTimePayload(payload);
+      setConfirmFreeTimeOpen(true);
+      return;
+    }
+
+    onFreeTime(payload);
+  };
+  const confirmFreeTimeChange = () => {
+    if (!pendingFreeTimePayload) {
+      return;
+    }
+
+    onFreeTime(pendingFreeTimePayload);
+    setPendingFreeTimePayload(null);
+    setConfirmFreeTimeOpen(false);
+    setShowFreeTimeEditor(false);
   };
   return (
     <Card>
@@ -578,11 +725,108 @@ function AssignmentCard({
           </dl>
         ) : null}
         <LogisticsReeferPanel assignment={assignment} canUpdate={canEvent} />
+        {hasFreeTimeRule ? (
+          <section className="space-y-3 rounded-xl border p-4" aria-labelledby={`free-time-summary-${assignment.id}`}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 id={`free-time-summary-${assignment.id}`} className="font-bold">
+                  {t("logistics.free_time_rules.applied_rule", "Applied free-time rule")}
+                </h3>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {t(
+                    "logistics.free_time_rules.application_source_unknown",
+                    "A rule is attached to this assignment. The application source is not recorded.",
+                  )}
+                </p>
+              </div>
+              <Badge variant="secondary">
+                {t("logistics.free_time_rules.rule_attached", "Rule attached")}
+              </Badge>
+            </div>
+            <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div>
+                <dt className="text-xs uppercase text-muted-foreground">
+                  {t("logistics.free_time_rules.name", "Rule")}
+                </dt>
+                <dd className="mt-1 font-semibold">
+                  {attachedRule?.name ?? `#${assignment.free_time_rule_id}`}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase text-muted-foreground">
+                  {t("logistics.fields.free_days", "Free days")}
+                </dt>
+                <dd className="mt-1 font-semibold">
+                  {assignment.free_days_snapshot ?? attachedRule?.free_days ?? "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase text-muted-foreground">
+                  {t("logistics.free_time_rules.demurrage_rate", "Daily demurrage rate")}
+                </dt>
+                <dd className="mt-1 font-semibold">{demurrageRate}</dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase text-muted-foreground">
+                  {t("logistics.free_time_rules.currency", "Currency")}
+                </dt>
+                <dd className="mt-1 font-semibold">
+                  {attachedRule?.currency ?? assignment.free_time.currency ?? "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase text-muted-foreground">
+                  {t("logistics.free_time_rules.start_event", "Clock-start event")}
+                </dt>
+                <dd className="mt-1 font-semibold">{startEventLabel}</dd>
+              </div>
+            </dl>
+            <p className="text-sm text-muted-foreground">
+              {assignment.free_time_start_at ? (
+                <>
+                  {t("logistics.free_time_rules.clock_started", "Clock started")}:{" "}
+                  {new Date(assignment.free_time_start_at).toLocaleString()}
+                </>
+              ) : (
+                <>
+                  {t(
+                    "logistics.free_time_rules.clock_waiting_prefix",
+                    "The free-time clock has not started. It starts only when an actual",
+                  )}{" "}
+                  <strong className="font-semibold text-foreground">{startEventLabel}</strong>{" "}
+                  {t("logistics.free_time_rules.clock_waiting_suffix", "event is recorded.")}
+                </>
+              )}
+            </p>
+            {canOverrideFreeTime && !showFreeTimeEditor ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setSelectedFreeTimeRuleId(String(assignment.free_time_rule_id));
+                  setShowFreeTimeEditor(true);
+                }}
+              >
+                {t(
+                  "logistics.free_time_rules.change_or_manually_apply",
+                  "Change / manually apply rule",
+                )}
+              </Button>
+            ) : null}
+          </section>
+        ) : null}
         <div className="grid gap-4 xl:grid-cols-4">
           {canEvent ? (
             <form
               className="rounded-xl border p-4"
-              onSubmit={(event) => submit(event, onEvent)}
+              onSubmit={(event) =>
+                submit(event, (payload) =>
+                  onEvent({
+                    ...payload,
+                    event_at: toUtcTimestamp(String(payload.event_at ?? "")),
+                  }),
+                )
+              }
             >
               <h3 className="flex items-center gap-2 font-bold">
                 <History aria-hidden="true" />
@@ -629,11 +873,9 @@ function AssignmentCard({
                   name="transport_leg_id"
                 >
                   <option value="">{t("logistics.optional.none")}</option>
-                  {assignment.legs?.map((link) => (
-                    <option key={link.id} value={link.transport_leg_id}>
-                      {link.leg
-                        ? `${link.sequence}. ${link.leg.origin_node?.name ?? "—"} → ${link.leg.destination_node?.name ?? "—"}`
-                        : `${link.sequence}`}
+                  {assignment.job_legs?.map((leg) => (
+                    <option key={leg.id} value={leg.id}>
+                      {`${leg.sequence}. ${leg.origin_node?.name ?? "—"} → ${leg.destination_node?.name ?? "—"}`}
                     </option>
                   ))}
                 </NativeSelect>
@@ -809,14 +1051,19 @@ function AssignmentCard({
               </Button>
             </form>
           ) : null}
-          {canOverrideFreeTime ? (
+          {canOverrideFreeTime && (!hasFreeTimeRule || showFreeTimeEditor) ? (
             <form
               className="rounded-xl border p-4"
-              onSubmit={(event) => submit(event, onFreeTime)}
+              onSubmit={submitFreeTime}
             >
               <h3 className="flex items-center gap-2 font-bold">
                 <Box aria-hidden="true" />
-                {t("logistics.actions.apply_free_time")}
+                {hasFreeTimeRule
+                  ? t(
+                      "logistics.free_time_rules.change_or_manually_apply",
+                      "Change / manually apply rule",
+                    )
+                  : t("logistics.actions.apply_free_time")}
               </h3>
               <Field className="mt-3">
                 <FieldLabel htmlFor={`free-rule-${assignment.id}`}>
@@ -862,78 +1109,298 @@ function AssignmentCard({
                   })}
                 </NativeSelect>
               </Field>
-              <Field className="mt-3">
-                <FieldLabel htmlFor={`free-start-${assignment.id}`}>
-                  {t("logistics.fields.free_time_start")}
-                </FieldLabel>
-                <Input
-                  id={`free-start-${assignment.id}`}
-                  name="start_at"
-                  type="datetime-local"
-                  required
-                />
-              </Field>
-              <Button
-                className="mt-3 min-h-11 w-full"
-                variant="outline"
-                disabled={pending}
-              >
-                {t("logistics.actions.apply_free_time")}
-              </Button>
+              {showManualStartDate ? (
+                <Field className="mt-3">
+                  <FieldLabel htmlFor={`free-start-${assignment.id}`}>
+                    {t("logistics.fields.free_time_start")}
+                  </FieldLabel>
+                  <Input
+                    id={`free-start-${assignment.id}`}
+                    name="start_at"
+                    type="datetime-local"
+                    required={!isEventTriggeredRule}
+                  />
+                </Field>
+              ) : null}
+              {selectedRule && isEventTriggeredRule && !assignment.free_time_start_at ? (
+                <p className="mt-3 text-sm text-muted-foreground">
+                  {hasRecordedStartTrigger
+                    ? t(
+                        "logistics.free_time_rules.clock_trigger_already_recorded",
+                        "The actual start event is already recorded. Enter its time only if applying the rule retroactively.",
+                      )
+                    : (
+                      <>
+                        {t(
+                          "logistics.free_time_rules.clock_waiting_prefix",
+                          "The free-time clock has not started. It starts only when an actual",
+                        )}{" "}
+                        <strong className="font-semibold text-foreground">
+                          {t(
+                            `logistics.free_time_rules.start.${selectedRule.start_event}`,
+                            selectedRule.start_event.replaceAll("_", " "),
+                          )}
+                        </strong>{" "}
+                        {t("logistics.free_time_rules.clock_waiting_suffix", "event is recorded.")}
+                      </>
+                    )}
+                </p>
+              ) : null}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  className="min-h-11 flex-1"
+                  variant="outline"
+                  disabled={pending}
+                >
+                  {hasFreeTimeRule
+                    ? t("logistics.free_time_rules.review_change", "Review rule change")
+                    : t("logistics.actions.apply_free_time")}
+                </Button>
+                {hasFreeTimeRule ? (
+                  <Button
+                    className="min-h-11"
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      setSelectedFreeTimeRuleId(String(assignment.free_time_rule_id));
+                      setShowFreeTimeEditor(false);
+                    }}
+                  >
+                    {t("common.cancel", "Cancel")}
+                  </Button>
+                ) : null}
+              </div>
             </form>
           ) : null}
         </div>
         <div className="grid gap-4 lg:grid-cols-3">
           <HistoryList
             title={t("logistics.equipment.events")}
-            empty={t("logistics.empty.events")}
-            items={[...(assignment.events ?? [])]
-              .sort((a, b) => new Date(b.event_at).getTime() - new Date(a.event_at).getTime())
-              .map(
-              (item) =>
-                `${t(`logistics.status.${item.event_type}`, item.event_type.replaceAll("_", " "))} · ${new Date(item.event_at).toLocaleString()}`,
+            icon={<History aria-hidden="true" className="size-5" />}
+            emptyTitle={t(
+              "logistics.empty.movement_events_title",
+              "No movement events yet",
             )}
+            emptyDescription={t(
+              "logistics.empty.movement_events_description",
+              "Gate, loading, departure, discharge, and delivery activity will appear here.",
+            )}
+            items={[...(assignment.events ?? [])]
+              .sort(
+                (a, b) =>
+                  new Date(b.event_at).getTime() -
+                  new Date(a.event_at).getTime(),
+              )
+              .map((item) => ({
+                id: item.id,
+                content: (
+                  <>
+                    <p className="font-semibold">
+                      {t(
+                        `logistics.status.${item.event_type}`,
+                        item.event_type.replaceAll("_", " "),
+                      )}
+                    </p>
+                    <time
+                      className="mt-1 block text-xs text-muted-foreground"
+                      dateTime={item.event_at}
+                    >
+                      {new Date(item.event_at).toLocaleString()}
+                      {item.node?.name ? ` · ${item.node.name}` : ""}
+                    </time>
+                    {item.notes ? (
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        {item.notes}
+                      </p>
+                    ) : null}
+                  </>
+                ),
+              }))}
           />
           <HistoryList
             title={t("logistics.equipment.seals")}
-            empty={t("logistics.empty.events")}
-            items={assignment.seals?.map(
-              (item) => `${item.seal_number} · ${item.seal_type}`,
+            icon={<ShieldCheck aria-hidden="true" className="size-5" />}
+            emptyTitle={t(
+              "logistics.empty.seal_history_title",
+              "No seal history yet",
             )}
+            emptyDescription={t(
+              "logistics.empty.seal_history_description",
+              "Applied and removed seals for this equipment will appear here.",
+            )}
+            items={(assignment.seals ?? []).map((item) => ({
+              id: item.id,
+              content: (
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="break-all font-semibold">{item.seal_number}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {t(
+                        `logistics.seal_type.${item.seal_type}`,
+                        item.seal_type.replaceAll("_", " "),
+                      )}
+                    </p>
+                    <time
+                      className="mt-2 block text-xs text-muted-foreground"
+                      dateTime={item.applied_at}
+                    >
+                      {new Date(item.applied_at).toLocaleString()}
+                    </time>
+                    {item.change_reason ? (
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        {item.change_reason}
+                      </p>
+                    ) : null}
+                  </div>
+                  <Badge variant={item.removed_at ? "outline" : "secondary"}>
+                    {item.removed_at
+                      ? t("logistics.equipment.seal_removed", "Removed")
+                      : t("logistics.equipment.seal_active", "Active")}
+                  </Badge>
+                </div>
+              ),
+            }))}
           />
           <HistoryList
             title={t("logistics.equipment.vgm")}
-            empty={t("logistics.empty.events")}
-            items={assignment.vgms?.map(
-              (item) => `${item.weight_kg} kg · ${item.method} · ${t(`logistics.vgm_status.${item.status}`, item.status)}`,
+            icon={<Scale aria-hidden="true" className="size-5" />}
+            emptyTitle={t("logistics.empty.vgm_title", "No VGM records yet")}
+            emptyDescription={t(
+              "logistics.empty.vgm_description",
+              "Recorded gross-mass declarations will appear here.",
             )}
+            items={(assignment.vgms ?? []).map((item) => ({
+              id: item.id,
+              content: (
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-lg font-semibold tabular-nums">
+                      {formatEquipmentSpec(item.weight_kg, "kg")}
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {t(
+                        `logistics.vgm_method.${item.method}`,
+                        item.method.replaceAll("_", " "),
+                      )}
+                    </p>
+                    {item.verified_at ? (
+                      <time
+                        className="mt-2 block text-xs text-muted-foreground"
+                        dateTime={item.verified_at}
+                      >
+                        {new Date(item.verified_at).toLocaleString()}
+                        {item.verified_by_name
+                          ? ` · ${item.verified_by_name}`
+                          : ""}
+                      </time>
+                    ) : null}
+                  </div>
+                  <Badge
+                    variant={
+                      item.status === "verified"
+                        ? "secondary"
+                        : item.status === "rejected"
+                          ? "destructive"
+                          : "outline"
+                    }
+                  >
+                    {t(
+                      `logistics.vgm_status.${item.status}`,
+                      item.status.replaceAll("_", " "),
+                    )}
+                  </Badge>
+                </div>
+              ),
+            }))}
           />
         </div>
       </CardContent>
+      <AlertDialog
+        open={confirmFreeTimeOpen}
+        onOpenChange={(open) => {
+          setConfirmFreeTimeOpen(open);
+          if (!open) {
+            setPendingFreeTimePayload(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("logistics.free_time_rules.confirm_replace_title", "Replace the applied free-time rule?")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t(
+                "logistics.free_time_rules.confirm_replace_description",
+                "The selected rule will replace the attached rule and reset the clock to the start time you entered. Continue?",
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>
+              {t("common.cancel", "Cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={pending}
+              onClick={confirmFreeTimeChange}
+            >
+              {t("logistics.free_time_rules.confirm_replace", "Replace rule")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   );
 }
 
 function HistoryList({
   title,
-  empty,
+  icon,
+  emptyTitle,
+  emptyDescription,
   items,
 }: {
   title: string;
-  empty: string;
-  items?: string[];
+  icon: React.ReactNode;
+  emptyTitle: string;
+  emptyDescription: string;
+  items: Array<{ id: number; content: React.ReactNode }>;
 }) {
   return (
-    <section aria-label={title} className="rounded-xl bg-muted/40 p-4">
-      <h3 className="font-bold">{title}</h3>
-      {items?.length ? (
-        <ul className="mt-2 space-y-2 text-sm">
-          {items.map((item, index) => (
-            <li key={`${item}-${index}`}>{item}</li>
+    <section
+      aria-label={title}
+      className="flex min-h-56 flex-col rounded-xl border bg-card p-4 shadow-sm"
+    >
+      <header className="flex items-center gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+          {icon}
+        </span>
+        <h3 className="min-w-0 flex-1 font-bold">{title}</h3>
+        <Badge variant="secondary">{items.length}</Badge>
+      </header>
+      {items.length ? (
+        <ol className="mt-4 space-y-3">
+          {items.map((item) => (
+            <li
+              key={item.id}
+              className="rounded-lg border bg-background p-3 text-sm"
+            >
+              {item.content}
+            </li>
           ))}
-        </ul>
+        </ol>
       ) : (
-        <p className="mt-2 text-sm text-muted-foreground">{empty}</p>
+        <div className="mt-4 flex flex-1 items-center gap-3 rounded-lg border border-dashed bg-muted/20 p-4">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-background text-muted-foreground">
+            {icon}
+          </span>
+          <div>
+            <p className="font-medium">{emptyTitle}</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {emptyDescription}
+            </p>
+          </div>
+        </div>
       )}
     </section>
   );

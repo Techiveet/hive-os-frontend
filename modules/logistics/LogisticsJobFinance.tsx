@@ -197,4 +197,5 @@ function Metric({ label, value, detail }: { label: string; value: string; detail
 export type JobFinanceActions = Record<string, {
   mutate: (payload: Record<string, unknown>) => void;
   isPending: boolean;
+  variables?: Record<string, unknown>;
 }>;
