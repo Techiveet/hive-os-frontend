@@ -110,14 +110,14 @@ export function ExceptionCustomerNoticePanel({ item, canEdit }: { item: Logistic
     onSuccess: () => action.done(t("logistics.exceptions.notice_sent")),
     onError: action.fail,
   });
-  const closed = ["closed", "cancelled"].includes(item.status);
+  const cancelled = item.status === "cancelled";
   return (
     <div className="space-y-3">
       <Feedback error={action.error} notice={action.notice} />
       <p className="text-sm text-muted-foreground">
         {item.customer_notified_at ? `${t("logistics.exceptions.customer_notified")} ${new Date(item.customer_notified_at).toLocaleString()}` : t("logistics.exceptions.customer_not_notified")}
       </p>
-      {canEdit && !closed ? (
+      {canEdit && !cancelled ? (
         <form
           className="grid gap-3"
           onSubmit={(event) => {

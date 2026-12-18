@@ -31,6 +31,7 @@ import {
   warehouseApi
 } from "@/modules/warehouse/api";
 import type { Warehouse } from "@/modules/warehouse/types";
+import { WarehouseZonesBins } from "@/modules/warehouse/pages/WarehouseZonesBins";
 
 type TableQueryState = {
   page: number;
@@ -143,7 +144,7 @@ export function WarehousesPage() {
     mutationFn: async () => {
       const payload = {
         name: form.name.trim(),
-        code: form.code.trim() || undefined,
+        code: form.code.trim(),
         is_active: form.is_active,
         address: form.location.trim() || undefined,
       };
@@ -354,6 +355,9 @@ export function WarehousesPage() {
           <p className="text-sm text-muted-foreground">
             {t("inventory.warehouses.subtitle", "Warehouse setup with location metadata and export-ready datatable workflows.")}
           </p>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+            {t("warehouse.records.notice", "These are the warehouse records used by stock, shelves, and logistics. Inventory does not keep a separate warehouse list.")}
+          </p>
         </div>
         <Button className="rounded-full px-5" onClick={openCreate}>
           <Plus className="mr-2 h-4 w-4" />
@@ -370,7 +374,12 @@ export function WarehousesPage() {
         pageIndex={tableQuery.page}
         pageSize={tableQuery.pageSize}
         enableRowSelection
-        renderSubComponent={({ row }) => <WarehouseShelvesList warehouse={row} />}
+        renderSubComponent={({ row }) => (
+          <div className="space-y-4">
+            <WarehouseShelvesList warehouse={row} />
+            <WarehouseZonesBins warehouse={row} />
+          </div>
+        )}
         selectedRowIds={selectedRowIds}
         onSelectionChange={(payload) => setSelectedRowIds(payload.selectedRowIds as RowSelectionState)}
         onDeleteRows={async (rows) => {
@@ -416,7 +425,7 @@ export function WarehousesPage() {
 
           <div className="grid gap-4 px-6 py-5">
             <div className="space-y-2">
-              <Label htmlFor="warehouse-name">{t("inventory.warehouses.name_label", "Warehouse Name")}</Label>
+              <Label htmlFor="warehouse-name">{t("inventory.warehouses.name_label", "Warehouse Name")} <span className="text-destructive">*</span></Label>
               <Input
                 id="warehouse-name"
                 value={form.name}
@@ -426,10 +435,11 @@ export function WarehousesPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="warehouse-code">{t("inventory.common.code", "Code")}</Label>
+              <Label htmlFor="warehouse-code">{t("inventory.common.code", "Code")} <span className="text-destructive">*</span></Label>
               <Input
                 id="warehouse-code"
                 value={form.code}
+                required
                 onChange={(event) => setForm((prev) => ({ ...prev, code: event.target.value }))}
                 placeholder="WH-MAIN"
               />
@@ -467,6 +477,10 @@ export function WarehousesPage() {
               onClick={() => {
                 if (!form.name.trim()) {
                   toast.error(t("inventory.warehouses.name_required", "Warehouse name is required."));
+                  return;
+                }
+                if (!form.code.trim()) {
+                  toast.error(t("inventory.warehouses.code_required", "Warehouse code is required."));
                   return;
                 }
                 saveMutation.mutate();

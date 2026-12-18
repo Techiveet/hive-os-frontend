@@ -5,13 +5,14 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowRight, CircleHelp, Clock3, RadioTower, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useTour } from "@/components/providers/tour-provider";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { LogisticsPagination } from "@/modules/logistics/LogisticsPagination";
 import { RecordPicker } from "@/modules/logistics/RecordPicker";
 import { logisticsApi } from "@/modules/logistics/api";
-import type { ControlTowerJob, LogisticsReferences } from "@/modules/logistics/types";
+import type { CommandCenterMetrics, ControlTowerJob, LogisticsReferences } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
 import { useLogisticsOperationsRealtime } from "@/modules/logistics/use-logistics-operations-realtime";
 
@@ -25,6 +26,8 @@ const displayDate = (value: string | null) => value ? new Intl.DateTimeFormat(un
 
 export default function LogisticsControlTowerPage() {
   const { t } = useTranslation();
+  const { hasAnyPermission, isLoaded } = usePermissions();
+  const canSeeStats = isLoaded && hasAnyPermission(["view_logistics_command_center", "manage_logistics"]);
   const { startTour } = useTour();
   const [search, setSearch] = useState("");
   const [focus, setFocus] = useState("attention");
@@ -43,6 +46,7 @@ export default function LogisticsControlTowerPage() {
     else if (linkedStatus) setFocus("");
     setReady(true);
   }, []);
+  const stats = useQuery({ queryKey: ["logistics", "command-center"], queryFn: () => logisticsApi.commandCenter().then((response) => response.data.data as CommandCenterMetrics), enabled: canSeeStats, refetchInterval: 60_000 });
   const refs = useQuery({ queryKey: ["logistics", "references"], queryFn: () => logisticsApi.references().then((response) => response.data.data as LogisticsReferences), staleTime: 300_000 });
   const query = useQuery({
     queryKey: ["logistics", "control-tower", search, focus, status, modeId, customerId, page],
@@ -73,9 +77,17 @@ export default function LogisticsControlTowerPage() {
       <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={startControlTowerTour}><CircleHelp aria-hidden="true" />{t("logistics.actions.start_control_tower_tour", "Control Tower tour")}</Button><Button asChild variant="outline"><Link data-tour="logistics-command-center-link" href="/dashboard/logistics/command-center">{t("logistics.actions.open_command_center", "Open Command Center")}<ArrowRight aria-hidden="true" /></Link></Button></div>
     </header>
 
+    {stats.data ? <section aria-labelledby="tower-statistics" className="space-y-3"><h2 id="tower-statistics" className="text-lg font-bold">{t("logistics.jobs.statistics", "Job statistics")}</h2><div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">{[
+      { key: "active_jobs", value: stats.data.active_jobs, apply: () => { setFocus(""); setStatus(""); } },
+      { key: "delayed_jobs", value: stats.data.delayed_jobs, apply: () => { setFocus("delayed"); setStatus(""); } },
+      { key: "arriving_today", value: stats.data.arriving_today, apply: () => { setFocus("arriving_today"); setStatus(""); } },
+      { key: "stale_tracking_jobs", value: stats.data.stale_tracking_jobs, apply: () => { setFocus("stale"); setStatus(""); } },
+      { key: "open_exceptions", value: stats.data.open_exceptions, apply: () => { setFocus("exceptions"); setStatus(""); } },
+      { key: "active_alerts", value: stats.data.active_alerts, apply: () => { setFocus("alerts"); setStatus(""); } },
+    ].map((item) => <button key={item.key} type="button" onClick={() => reset(item.apply)} className="rounded-2xl border bg-card p-4 text-left shadow-sm hover:border-teal-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><p className="text-2xl font-black tabular-nums">{item.value}</p><p className="mt-1 text-sm text-muted-foreground">{t(`logistics.command_center.${item.key}`, item.key.replaceAll("_", " "))}</p></button>)}</div></section> : null}
     <section aria-labelledby="tower-filters" data-tour="logistics-control-tower-filters" className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
       <h2 id="tower-filters" className="sr-only">{t("logistics.control_tower.filters", "Control Tower filters")}</h2>
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+      <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-5">
         <label className="text-sm font-medium xl:col-span-2" htmlFor="tower-search">{t("logistics.fields.search", "Search jobs")}<span className="relative mt-1 block"><Search aria-hidden="true" className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><Input id="tower-search" className="min-h-11 pl-9" value={search} onChange={(event) => reset(() => setSearch(event.target.value))} placeholder={t("logistics.control_tower.search_placeholder", "Job number or external reference")} /></span></label>
         <label className="text-sm font-medium" htmlFor="tower-focus">{t("logistics.control_tower.focus")}<NativeSelect id="tower-focus" className="mt-1" value={focus} onChange={(event) => reset(() => setFocus(event.target.value))}><option value="">{t("logistics.control_tower.focus_all")}</option>{["attention", "delayed", "stale", "arriving_today", "arriving_48h", "departing_today", "exceptions", "milestones", "alerts"].map((value) => <option key={value} value={value}>{t(`logistics.control_tower.focus_${value}`)}</option>)}</NativeSelect></label>
         <label className="text-sm font-medium" htmlFor="tower-status">{t("logistics.fields.status")}<NativeSelect id="tower-status" className="mt-1" value={status} onChange={(event) => reset(() => setStatus(event.target.value))}><option value="">{t("logistics.control_tower.status_active")}</option><option value="all">{t("logistics.control_tower.status_everything")}</option>{["draft", "booking_pending", "booked", "planned", "in_transit", "arrived", "customs_clearance", "ready_for_delivery", "delivered", "closed", "cancelled", "exception"].map((value) => <option key={value} value={value}>{t(`logistics.status.${value}`, value.replaceAll("_", " "))}</option>)}</NativeSelect></label>

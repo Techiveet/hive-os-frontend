@@ -16,6 +16,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { usePermissions } from "@/hooks/use-permissions";
 import { logisticsApi } from "@/modules/logistics/api";
+import { LogisticsCustomerPortalPanel } from "@/modules/logistics/LogisticsCustomerPortalPanel";
 import { apiError } from "@/modules/logistics/constants";
 import { LogisticsPagination } from "@/modules/logistics/LogisticsPagination";
 import type { LogisticsCustomer } from "@/modules/logistics/types";
@@ -35,6 +36,7 @@ export default function LogisticsCustomersPage() {
   const { hasAnyPermission, isLoaded } = usePermissions();
   const canView = isLoaded && hasAnyPermission(["view_logistics_customers", "manage_logistics_customers", "manage_logistics"]);
   const canManage = isLoaded && hasAnyPermission(["manage_logistics_customers", "manage_logistics"]);
+  const canManagePortal = isLoaded && hasAnyPermission(["manage_logistics_customer_portal", "manage_logistics"]);
   const [search, setSearch] = React.useState("");
   const [debounced, setDebounced] = React.useState("");
   const [status, setStatus] = React.useState("");
@@ -119,6 +121,7 @@ export default function LogisticsCustomersPage() {
       </CardContent>
     </Card>
 
+    {canManagePortal ? <LogisticsCustomerPortalPanel /> : null}
     {canManage && editing ? <Card>
       <CardHeader><CardTitle>{editing === "new" ? t("logistics.customers.add", "New customer") : t("logistics.customers.edit_title", "Edit customer")}</CardTitle></CardHeader>
       <CardContent>

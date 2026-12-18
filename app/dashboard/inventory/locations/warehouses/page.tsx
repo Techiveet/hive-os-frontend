@@ -1,2 +1,5 @@
-export { default } from "@/modules/inventory/pages/warehouses-page";
+import { redirect } from "next/navigation";
 
+export default function Page() {
+  redirect("/dashboard/warehouse/warehouses");
+}

@@ -229,7 +229,19 @@ export interface WarehouseHandoff {
   free_storage_days?: number | null; storage_daily_rate?: string | null; storage_rate_currency?: string | null;
   storage?: { days: number; free_days: number; chargeable_days: number; released: boolean; daily_rate: string | null; currency: string | null; amount: string | null } | null;
   lines?: Array<{ id: number; expected_quantity: string; actual_quantity: string | null; uom: string; condition: string | null; condition_notes?: string | null; stock_movement_id: number | null; cargo_id?: number | null; good_id?: number | null; batch_number?: string | null; cargo?: { id: number; description: string } | null;
-    actual_weight_kg?: string | null; actual_cbm?: string | null; pallets?: number | null; dimensions?: string | null; photo_file_entry_id?: number | null }>;
+    actual_weight_kg?: string | null; actual_cbm?: string | null; pallets?: number | null; dimensions?: string | null; photo_file_entry_id?: number | null;
+    stock?: {
+      affects_stock: boolean;
+      good: { id: number; name: string; sku?: string | null; uom?: string | null; purchase_uom?: string | null } | null;
+      location: { id: number; code?: string | null; name?: string | null } | null;
+      available: string | null;
+      requested_quantity: string;
+      inventory_quantity: string | null;
+      inventory_uom?: string | null;
+      unit_mismatch: boolean;
+      insufficient: boolean;
+    } | null }>;
+  financials?: Array<{ id: number; kind: "charge" | "cost"; description?: string | null; status?: string | null; currency?: string | null; quantity?: string | null; unit_rate?: string | null; amount?: string | null; source_type?: string | null }>;
   discrepancies?: Array<{ id: number; discrepancy_type: string; description: string; status: string; severity?: string; resolution?: string | null; resolution_type?: string | null; claim_reference?: string | null; expected_quantity?: string | null; actual_quantity?: string | null }>;
 }
 export interface RateLine {

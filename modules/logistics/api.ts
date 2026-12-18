@@ -7,6 +7,9 @@ export const logisticsApi = {
   references: () => http.get(`${BASE}/reference-data`),
   // Customers are managed under the Logistics licence alone; they are the same records Sales uses.
   customers: (params?: Record<string, unknown>) => http.get(`${BASE}/customers`, { params }),
+  portalAccess: (params?: Record<string, unknown>) => http.get(`${BASE}/portal-access`, { params }),
+  createPortalAccess: (payload: Payload) => http.post(`${BASE}/portal-access`, payload),
+  updatePortalAccess: (id: number | string, payload: Payload) => http.patch(`${BASE}/portal-access/${id}`, payload),
   createCustomer: (payload: Payload) => http.post(`${BASE}/customers`, payload),
   updateCustomer: (id: number | string, payload: Payload) => http.put(`${BASE}/customers/${id}`, payload),
   selector: (type: string, search = "", page = 1, ids?: number[], extra?: Record<string, unknown>) =>
@@ -269,6 +272,7 @@ export const logisticsApi = {
   sla: () => http.get(`${BASE}/sla`),
   predictionLab: () => http.get(`${BASE}/prediction-lab`),
   evaluatePrediction: (payload: Payload) => http.post(`${BASE}/prediction-lab/evaluate`, payload),
+  transportModes: () => http.get(`${BASE}/transport-modes`),
   advancedAnalytics: (params?: Record<string, unknown>) => http.get(`${BASE}/advanced-analytics`, { params }),
   automationRules: () => http.get(`${BASE}/automation-rules`),
   runAutomation: () => http.post(`${BASE}/automation-rules/run`),
