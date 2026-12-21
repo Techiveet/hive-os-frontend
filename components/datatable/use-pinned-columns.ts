@@ -22,11 +22,18 @@ export function usePinnedColumns(
   React.useLayoutEffect(() => {
     const viewport = container.current;
     const table = viewport?.querySelector(":scope > table");
-    const head = table?.querySelector(":scope > thead");
+    const head = table?.querySelector<HTMLTableSectionElement>(":scope > thead");
     if (!viewport || !table || !head) return;
 
     const cells = Array.from(head.querySelectorAll<HTMLElement>("th[data-pin-side]"));
-    const measure = () => {
+    // Opening animations can scale getBoundingClientRect() without a resize.
+    // Sticky offsets must use the untransformed border box, including fractions.
+    const widths = new Map<Element, number>();
+    const measure = (entries: ResizeObserverEntry[] = []) => {
+      for (const entry of entries) {
+        const box = entry.borderBoxSize?.[0];
+        if (box) widths.set(entry.target, box.inlineSize);
+      }
       const next = new Map<string, Pin>();
       const width = viewport.clientWidth;
       // Keep room for the next column, even on a phone or in a split panel.
@@ -37,7 +44,7 @@ export function usePinnedColumns(
         if (side === "right") group.reverse();
         let last: Pin | undefined;
         for (const cell of group) {
-          const size = cell.getBoundingClientRect().width;
+          const size = widths.get(cell) ?? cell.offsetWidth;
           if (size > budget || !size) break;
           last = { side, offset: offsets[side], edge: false };
           next.set(cell.dataset.columnId!, last);
@@ -49,7 +56,7 @@ export function usePinnedColumns(
 
       viewport.style.scrollPaddingLeft = offsets.left + "px";
       viewport.style.scrollPaddingRight = offsets.right + "px";
-      viewport.style.scrollPaddingTop = head.getBoundingClientRect().height + "px";
+      viewport.style.scrollPaddingTop = head.offsetHeight + "px";
       updateEdges(viewport);
       setPins((prev) => {
         if (prev.size !== next.size) return next;
@@ -63,7 +70,9 @@ export function usePinnedColumns(
 
     measure();
     const observer = new ResizeObserver(measure);
-    for (const element of [viewport, table, head, ...cells]) observer.observe(element);
+    for (const element of [viewport, table, head, ...cells]) {
+      observer.observe(element, { box: "border-box" });
+    }
     return () => observer.disconnect();
   }, [container, headerKey, updateEdges]);
 
