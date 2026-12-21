@@ -548,34 +548,36 @@ Calculation standard: Ethiopian Income Tax Proclamation 979/2016`;
                   exit={{ opacity: 0, height: 0 }}
                   className="mt-2 overflow-hidden rounded-xl border border-border/70 bg-card/60"
                 >
-                  <table className="w-full text-left font-mono text-[11px]">
-                    <thead className="border-b border-border/70 bg-muted/40 text-muted-foreground">
-                      <tr>
-                        <th className="px-3 py-2 font-bold">Salary Tier</th>
-                        <th className="px-3 py-2 font-bold">Rate</th>
-                        <th className="px-3 py-2 font-bold">Taxable Chunk</th>
-                        <th className="px-3 py-2 text-right font-bold">Tax</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/40">
-                      {bracketBreakdown.map(({ bracket, amountInBracket, taxForBracket }, idx) => (
-                        <tr key={idx} className="hover:bg-muted/20">
-                          <td className="px-3 py-1.5 text-foreground">{bracket.label.split(" (")[0]}</td>
-                          <td className="px-3 py-1.5 font-bold text-primary">{(bracket.rate * 100).toFixed(0)}%</td>
-                          <td className="px-3 py-1.5 text-muted-foreground tabular-nums">{formatETB(amountInBracket)} ETB</td>
-                          <td className="px-3 py-1.5 text-right font-bold text-foreground tabular-nums">{formatETB(taxForBracket)} ETB</td>
+                  <div className="min-w-0 overflow-x-auto" tabIndex={0}>
+                    <table className="w-full text-left font-mono text-[11px]">
+                      <thead className="border-b border-border/70 bg-muted/40 text-muted-foreground">
+                        <tr>
+                          <th className="px-3 py-2 font-bold">Salary Tier</th>
+                          <th className="px-3 py-2 font-bold">Rate</th>
+                          <th className="px-3 py-2 font-bold">Taxable Chunk</th>
+                          <th className="px-3 py-2 text-right font-bold">Tax</th>
                         </tr>
-                      ))}
-                      <tr className="bg-primary/5 font-bold text-foreground">
-                        <td colSpan={3} className="px-3 py-2">
-                          Total ERCA Income Tax
-                        </td>
-                        <td className="px-3 py-2 text-right text-primary tabular-nums">
-                          {formatETB(incomeTax)} ETB
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-border/40">
+                        {bracketBreakdown.map(({ bracket, amountInBracket, taxForBracket }, idx) => (
+                          <tr key={idx} className="hover:bg-muted/20">
+                            <td className="px-3 py-1.5 text-foreground">{bracket.label.split(" (")[0]}</td>
+                            <td className="px-3 py-1.5 font-bold text-primary">{(bracket.rate * 100).toFixed(0)}%</td>
+                            <td className="px-3 py-1.5 text-muted-foreground tabular-nums">{formatETB(amountInBracket)} ETB</td>
+                            <td className="px-3 py-1.5 text-right font-bold text-foreground tabular-nums">{formatETB(taxForBracket)} ETB</td>
+                          </tr>
+                        ))}
+                        <tr className="bg-primary/5 font-bold text-foreground">
+                          <td colSpan={3} className="px-3 py-2">
+                            Total ERCA Income Tax
+                          </td>
+                          <td className="px-3 py-2 text-right text-primary tabular-nums">
+                            {formatETB(incomeTax)} ETB
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
                 </motion.div>
               )}
             </AnimatePresence>

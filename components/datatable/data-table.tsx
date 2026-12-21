@@ -3,7 +3,11 @@
 import * as React from "react";
 import {
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
+  ChevronLeft,
+  ChevronRight,
   ChevronsUpDown,
   Copy,
   Download,
@@ -64,6 +68,7 @@ import { Separator } from "@/components/ui/separator";
 import api from "@/lib/api";
 import { getBackendStorageUrl } from "@/lib/runtime-context";
 import { cn } from "@/lib/utils";
+import { usePinnedColumns } from "./use-pinned-columns";
 import { toast } from "sonner";
 
 /* -------------------- Types -------------------- */
@@ -74,7 +79,6 @@ declare module "@tanstack/react-table" {
     exportValue?: (row: TData, index: number) => unknown;
     align?: "left" | "center" | "right";
     sticky?: "left" | "right";
-    stickyOffset?: number | string;
     className?: string;
   }
 }
@@ -161,7 +165,7 @@ function useDebouncedValue<T>(value: T, delay = 350) {
 }
 
 function getPaginationRange(currentPage: number, totalPages: number) {
-  const delta = 2;
+  const delta = 1;
   const range: number[] = [];
   const rangeWithDots: (number | string)[] = [];
   let l: number | undefined;
@@ -611,38 +615,20 @@ function DataTableInner<TData, TValue>({
     React.useState<VisibilityState>({});
   const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({});
   const [expanded, setExpanded] = React.useState<ExpandedState>({});
-  const [isScrolledLeft, setIsScrolledLeft] = React.useState(false);
   const tableContainerRef = React.useRef<HTMLDivElement>(null);
-
-  const handleContainerScroll = React.useCallback(
-    (e: React.UIEvent<HTMLDivElement>) => {
-      const scrolled = e.currentTarget.scrollLeft > 2;
-      setIsScrolledLeft(scrolled);
-    },
-    [],
-  );
-
-  // Scroll changes are handled by handleContainerScroll (the Table's
-  // onContainerScroll prop); this only syncs the initial position, so there
-  // is a single scroll listener per table.
-  React.useEffect(() => {
-    const el = tableContainerRef.current;
-    if (!el) return;
-    setIsScrolledLeft(el.scrollLeft > 2);
-  }, []);
-
   const effectiveRowSelection = selectedRowIds ?? rowSelection;
-  const debouncedSearch = useDebouncedValue(
-    searchValue,
-    serverSearchDebounceMs,
-  );
+  const debouncedSearch = useDebouncedValue(searchValue, serverSearchDebounceMs);
+
+  React.useLayoutEffect(() => {
+    if (tableContainerRef.current) tableContainerRef.current.scrollTop = 0;
+  }, [effectivePageIndex, effectivePageSize, sorting, debouncedSearch]);
 
   const pageCount = Math.max(
     1,
     Math.ceil((totalEntries || 0) / effectivePageSize),
   );
   const pageIndex0 = Math.max(0, effectivePageIndex - 1);
-  const selectedCount = Object.keys(effectiveRowSelection).length;
+  const selectedCount = Object.values(effectiveRowSelection).filter(Boolean).length;
   const hasSelection = enableRowSelection && selectedCount > 0;
   const hasExportEndpoint = Boolean(exportEndpoint);
   const allowCopy = canCopy ?? hasExportEndpoint;
@@ -657,12 +643,6 @@ function DataTableInner<TData, TValue>({
   const showSelectionExport = hasSelection && allowExport;
   const showSelectionPrint = hasSelection && allowPrint;
   const showSelectionDelete = hasSelection && Boolean(onDeleteRows);
-  const showSelectionToolbar =
-    showSelectionCopy ||
-    showSelectionExport ||
-    showSelectionPrint ||
-    showSelectionDelete;
-
   const updateUrl = React.useCallback(
     (updates: Record<string, string | number | null | undefined>) => {
       if (!syncWithUrl) return;
@@ -712,12 +692,13 @@ function DataTableInner<TData, TValue>({
       size: 48,
       meta: {
         sticky: "left",
-        stickyOffset: 0,
         className: "w-[48px] min-w-[48px] max-w-[48px] px-0 text-center",
       },
       header: ({ table }) => (
         <div className="flex items-center justify-center w-full h-full">
           <Checkbox
+            className="size-[18px] border-muted-foreground/70"
+            disabled={!table.getRowModel().rows.length}
             checked={
               table.getIsAllPageRowsSelected()
                 ? true
@@ -733,6 +714,7 @@ function DataTableInner<TData, TValue>({
       cell: ({ row }) => (
         <div className="flex items-center justify-center w-full h-full">
           <Checkbox
+            className="size-[18px] border-muted-foreground/70"
             checked={row.getIsSelected()}
             onCheckedChange={(v) => row.toggleSelected(!!v)}
             aria-label="Select row"
@@ -801,72 +783,48 @@ function DataTableInner<TData, TValue>({
     pageCount,
   });
 
-  const stickyColInfo = React.useMemo(() => {
-    let accumulatedLeft = 0;
-    const map = new Map<
-      string,
-      {
-        sticky?: "left" | "right";
-        offset: number | string;
-        isLastLeftSticky: boolean;
-      }
-    >();
+  const visibleColumns = table.getVisibleLeafColumns();
+  const { pins, edges, scrollColumns, onScroll } = usePinnedColumns(
+    tableContainerRef,
+    JSON.stringify(visibleColumns.map((col) => [col.id, col.columnDef.meta?.sticky])),
+  );
 
-    const visibleCols = mergedColumns.filter(
-      (c) =>
-        c.id === "select" ||
-        columnVisibility[c.id ?? (c as any).accessorKey] !== false,
-    );
+  function columnProps(column: Column<TData, unknown>) {
+    const { meta, size } = column.columnDef;
+    const pin = pins.get(column.id);
+    return {
+      "data-pinned": pin?.side,
+      "data-edge": pin?.edge ? pin.side : undefined,
+      style: {
+        ...(meta?.sticky === "left" && size ? { width: size, minWidth: size } : {}),
+        ...(pin ? { [pin.side]: pin.offset } : {}),
+      },
+      className: cn(
+        meta?.align === "center" && "text-center",
+        meta?.align === "right" && "text-right",
+        meta?.className,
+      ),
+    };
+  }
 
-    let lastLeftStickyIndex = -1;
-    visibleCols.forEach((col, idx) => {
-      const meta = col.meta;
-      const isStickyLeft =
-        meta?.sticky === "left" ||
-        (enableRowSelection && col.id === "select");
-      if (isStickyLeft) {
-        lastLeftStickyIndex = idx;
-      }
-    });
-
-    visibleCols.forEach((col, idx) => {
-      const id = (col.id ?? (col as any).accessorKey) as string | undefined;
-      if (!id) return;
-      const meta = col.meta;
-      const isStickyLeft =
-        meta?.sticky === "left" ||
-        (enableRowSelection && col.id === "select");
-      const isStickyRight = meta?.sticky === "right";
-
-      if (isStickyLeft) {
-        const offset =
-          meta?.stickyOffset !== undefined
-            ? meta.stickyOffset
-            : accumulatedLeft;
-        map.set(id, {
-          sticky: "left",
-          offset,
-          isLastLeftSticky: idx === lastLeftStickyIndex,
-        });
-        const width = col.size || (col.id === "select" ? 48 : 280);
-        accumulatedLeft =
-          (typeof offset === "number" ? offset : accumulatedLeft) + width;
-      } else if (isStickyRight) {
-        map.set(id, {
-          sticky: "right",
-          offset: meta?.stickyOffset ?? 0,
-          isLastLeftSticky: false,
-        });
-      }
-    });
-
-    return map;
-  }, [mergedColumns, columnVisibility, enableRowSelection]);
+  const changePage = (page: number, limit = effectivePageSize) => {
+    if (syncWithUrl) {
+      updateUrl({ page, ...(limit !== effectivePageSize ? { limit } : {}) });
+    } else {
+      onQueryChange({
+        page,
+        pageSize: limit,
+        search: debouncedSearch,
+        sortCol: sorting[0]?.id ?? null,
+        sortDir: sorting.length ? (sorting[0].desc ? "desc" : "asc") : null,
+      });
+    }
+  };
 
   const handleResetAndReload = () => {
     setSearchValue("");
     setSorting([]);
-    setRowSelection({});
+    table.resetRowSelection(true);
     if (syncWithUrl)
       updateUrl({ search: "", page: 1, sortCol: null, sortDir: null });
     if (onResetFilters) onResetFilters();
@@ -985,7 +943,7 @@ function DataTableInner<TData, TValue>({
       loading: `Processing ${targetCount} ${resourceName}...`,
       success: (successMessage) => {
         if (fromSelection && ["copy", "print"].includes(type))
-          setRowSelection({});
+          table.resetRowSelection(true);
         return successMessage as string;
       },
       error: async (err) => {
@@ -1001,12 +959,12 @@ function DataTableInner<TData, TValue>({
   };
 
   return (
-    <div className={cn("w-full space-y-4", className)}>
-      <div className="rounded-2xl border border-border/60 bg-card/50 backdrop-blur-xl shadow-sm overflow-hidden">
-        <div className="flex flex-col sm:flex-row gap-4 p-4 sm:items-center justify-between border-b border-border/50">
+    <div className={cn("min-w-0 w-full max-w-full", className)}>
+      <div className="@container min-w-0 overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b p-3 @2xl:px-4">
           <div
             id="tour-datatable-search"
-            className="relative w-full sm:w-[280px]"
+            className="relative min-w-0 grow basis-36 @2xl:basis-56 @2xl:max-w-sm"
           >
             <label htmlFor={searchInputId} className="sr-only">
               Search {resourceName}
@@ -1020,7 +978,7 @@ function DataTableInner<TData, TValue>({
               placeholder={searchPlaceholder}
               value={searchValue}
               onChange={(e) => setSearchValue(e.target.value)}
-              className="h-11 pl-9 pr-12 bg-background/50 rounded-lg"
+              className={cn("h-11 rounded-xl bg-muted/30 pl-9 focus-visible:bg-card", searchValue ? "pr-14" : "pr-3")}
             />
             <div className="absolute right-2 top-2.5 flex items-center gap-1">
               {(loading || searchValue !== debouncedSearch) && (
@@ -1042,7 +1000,173 @@ function DataTableInner<TData, TValue>({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          {(edges.left || edges.right) && (
+            <div role="group" aria-label="Scroll columns" className="flex shrink-0 divide-x overflow-hidden rounded-xl border bg-card">
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="size-[42px] rounded-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+                aria-label="Scroll columns left"
+                title="Scroll columns left"
+                disabled={!edges.left}
+                onClick={() => scrollColumns(-1)}
+              >
+                <ArrowLeft aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="size-[42px] rounded-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+                aria-label="Scroll columns right"
+                title="Scroll columns right"
+                disabled={!edges.right}
+                onClick={() => scrollColumns(1)}
+              >
+                <ArrowRight aria-hidden="true" />
+              </Button>
+            </div>
+          )}
+          {hasSelection && (
+            <div className="ml-auto flex flex-wrap items-center justify-center gap-1 rounded-xl border border-primary/25 bg-primary/5 p-1">
+              <span role="status" className="mr-auto px-2 text-sm font-semibold tabular-nums">
+                {selectedCount} selected
+              </span>
+              <div className="flex flex-wrap items-center justify-center gap-1">
+                {showSelectionCopy && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-11 w-11 text-muted-foreground hover:text-foreground"
+                    onClick={() => handleExportAPI("copy", true)}
+                    aria-label="Copy selected rows"
+                  >
+                    <Copy aria-hidden="true" className="h-4 w-4" />
+                  </Button>
+                )}
+
+                {showSelectionExport && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-11 w-11 text-muted-foreground hover:text-foreground"
+                        aria-label="Export selected rows"
+                      >
+                        <Download aria-hidden="true" className="h-4 w-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="center"
+                      side="top"
+                      sideOffset={10}
+                      className="rounded-xl shadow-xl border-border/50 bg-background/95 backdrop-blur-md mb-2"
+                    >
+                      <DropdownMenuItem
+                        className="cursor-pointer font-medium"
+                        onClick={() => handleExportAPI("csv", true)}
+                      >
+                        <FileSpreadsheet className="mr-2 h-4 w-4 text-green-600" />{" "}
+                        Export to CSV
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="cursor-pointer font-medium"
+                        onClick={() => handleExportAPI("xlsx", true)}
+                      >
+                        <FileSpreadsheet className="mr-2 h-4 w-4 text-emerald-600" />{" "}
+                        Export to Excel
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="cursor-pointer font-medium"
+                        onClick={() => handleExportAPI("pdf", true)}
+                      >
+                        <FileText className="mr-2 h-4 w-4 text-red-600" /> Export to
+                        PDF
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+
+                {showSelectionPrint && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-11 w-11 text-muted-foreground hover:text-foreground"
+                    onClick={() => handleExportAPI("print", true)}
+                    aria-label="Print selected rows"
+                  >
+                    <Printer aria-hidden="true" className="h-4 w-4" />
+                  </Button>
+                )}
+
+                {showSelectionDelete && (
+                  <>
+                    <Separator
+                      orientation="vertical"
+                      className="hidden h-5 border-border @lg:block"
+                    />
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label="Purge selected rows"
+                          className="h-11 text-red-500 hover:bg-red-500/10 hover:text-red-600 font-bold"
+                        >
+                          <Trash2 className="mr-2 h-4 w-4" />{" "}
+                          <span className="hidden @3xl:inline-block">Purge</span>
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent className="rounded-[2rem] border-border/60 bg-background/95 backdrop-blur-xl">
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>
+                            Purge Selected Records?
+                          </AlertDialogTitle>
+                          <AlertDialogDescription>
+                            This action cannot be undone. This will permanently
+                            delete the selected entries from our servers.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel className="rounded-xl">
+                            Cancel
+                          </AlertDialogCancel>
+                          <AlertDialogAction
+                            className="rounded-xl bg-red-600 hover:bg-red-700"
+                            onClick={async () => {
+                              const deleteRows = onDeleteRows;
+                              if (!deleteRows) return;
+                              await deleteRows(
+                                table
+                                  .getSelectedRowModel()
+                                  .rows.map((r) => r.original as TData),
+                              );
+                              table.resetRowSelection(true);
+                            }}
+                          >
+                            Confirm Purge
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  </>
+                )}
+
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-11 rounded-lg bg-muted/50 text-muted-foreground hover:text-foreground"
+                  onClick={() => table.resetRowSelection(true)}
+                  aria-label="Clear selected rows"
+                >
+                  <X aria-hidden="true" className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          )}
+          <div className="ml-auto flex flex-wrap items-center gap-1.5 empty:hidden">
             {showToolbarActions && (
               <>
                 {allowCopy && (
@@ -1050,9 +1174,10 @@ function DataTableInner<TData, TValue>({
                     id="tour-datatable-copy"
                     variant="outline"
                     size="icon"
-                    className="h-11 w-11 rounded-lg"
+                    className="size-11 rounded-xl"
                     onClick={() => handleExportAPI("copy")}
                     disabled={loading || busy}
+                    title="Copy"
                     aria-label={`Copy ${resourceName}`}
                   >
                     <Copy aria-hidden="true" className="h-4 w-4" />
@@ -1066,8 +1191,9 @@ function DataTableInner<TData, TValue>({
                         id="tour-datatable-export"
                         variant="outline"
                         size="icon"
-                        className="h-11 w-11 rounded-lg"
+                        className="size-11 rounded-xl"
                         disabled={loading || busy}
+                        title="Export"
                         aria-label={`Export ${resourceName}`}
                       >
                         <Download aria-hidden="true" className="h-4 w-4" />
@@ -1107,9 +1233,10 @@ function DataTableInner<TData, TValue>({
                     id="tour-datatable-print"
                     variant="outline"
                     size="icon"
-                    className="h-11 w-11 rounded-lg"
+                    className="size-11 rounded-xl"
                     onClick={() => handleExportAPI("print")}
                     disabled={loading || busy}
+                    title="Print"
                     aria-label={`Print ${resourceName}`}
                   >
                     <Printer aria-hidden="true" className="h-4 w-4" />
@@ -1118,14 +1245,15 @@ function DataTableInner<TData, TValue>({
               </>
             )}
 
-            {allowRefresh && (
+            {allowRefresh && !hasSelection && (
               <Button
                 id="tour-datatable-refresh"
                 variant="outline"
                 size="icon"
-                className="h-11 w-11 border-dashed rounded-lg"
+                className="size-11 rounded-xl"
                 onClick={handleResetAndReload}
                 disabled={loading || busy}
+                title="Refresh and reset filters"
                 aria-label={`Refresh ${resourceName}`}
               >
                 <RotateCcw
@@ -1137,7 +1265,7 @@ function DataTableInner<TData, TValue>({
           </div>
         </div>
 
-        <div className="relative min-h-[300px]">
+        <div className="relative isolate">
           {loading && data.length > 0 && (
             <div className="absolute inset-0 z-40 flex items-center justify-center bg-background/30 backdrop-blur-[1px] transition-all">
               <Loader2 className="h-8 w-8 animate-spin text-primary opacity-50" />
@@ -1146,31 +1274,29 @@ function DataTableInner<TData, TValue>({
 
           <Table
             containerRef={tableContainerRef}
-            onContainerScroll={handleContainerScroll}
+            containerLabel={title || resourceName}
+            onContainerScroll={onScroll}
+            aria-busy={loading}
             className={cn("min-w-full", tableClassName)}
           >
-            <TableCaption className="sr-only">
+            <TableCaption className="sr-only p-0">
               {caption ?? description ?? `${title ?? resourceName} data table.`}
             </TableCaption>
-            <TableHeader className="bg-muted/30">
+            <TableHeader>
               {table.getHeaderGroups().map((hg) => (
                 <TableRow
                   key={hg.id}
-                  className="border-border/50 hover:bg-transparent"
+                  className="border-border/50"
                 >
                   {hg.headers.map((h) => {
-                    const meta = h.column.columnDef.meta;
-                    const stickyInfo = stickyColInfo.get(h.column.id);
-                    const isSticky = Boolean(stickyInfo?.sticky);
-                    const isStickyRight = stickyInfo?.sticky === "right";
-                    const stickyOffset = stickyInfo?.offset ?? 0;
-                    const isLastLeftSticky = Boolean(stickyInfo?.isLastLeftSticky);
-                    const stickySize = h.column.columnDef.size;
-
                     return (
                       <TableHead
                         key={h.id}
-                        scope="col"
+                        colSpan={h.colSpan}
+                        scope={h.colSpan > 1 ? "colgroup" : "col"}
+                        data-column-id={h.column.id}
+                        data-pin-side={h.subHeaders.length ? undefined : h.column.columnDef.meta?.sticky}
+                        {...columnProps(h.column)}
                         aria-sort={
                           h.column.getIsSorted() === "asc"
                             ? "ascending"
@@ -1180,48 +1306,16 @@ function DataTableInner<TData, TValue>({
                                 ? "none"
                                 : undefined
                         }
-                        style={{
-                          ...(isSticky
-                            ? {
-                                position: "sticky",
-                                [isStickyRight ? "right" : "left"]:
-                                  typeof stickyOffset === "number"
-                                    ? `${stickyOffset}px`
-                                    : stickyOffset,
-                                zIndex: 30,
-                                ...(stickySize && !isStickyRight
-                                  ? {
-                                      width: `${stickySize}px`,
-                                      minWidth: `${stickySize}px`,
-                                      maxWidth: `${stickySize}px`,
-                                    }
-                                  : {}),
-                              }
-                            : {}),
-                        }}
-                        className={cn(
-                          "h-11 px-4 text-xs font-bold text-muted-foreground uppercase tracking-wider",
-                          meta?.align === "center" && "text-center",
-                          meta?.align === "right" && "text-right",
-                          isSticky && "sticky bg-muted dark:bg-[#15161e] z-30 transition-[box-shadow,border-color] duration-200",
-                          isStickyRight && "border-l border-border/50 shadow-[-8px_0_16px_-6px_rgba(0,0,0,0.18)]",
-                          isLastLeftSticky && (
-                            isScrolledLeft
-                              ? "border-r-2 border-border/80 shadow-[8px_0_16px_-4px_rgba(0,0,0,0.16)] dark:shadow-[10px_0_24px_-2px_rgba(0,0,0,0.65)]"
-                              : "border-r border-transparent shadow-none"
-                          ),
-                          meta?.className,
-                        )}
                       >
                         {h.isPlaceholder ? null : h.column.getCanSort() ? (
                           <button
                             type="button"
                             className={cn(
-                              "flex w-full items-center gap-2 rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary",
+                              "flex min-h-10 w-full items-center gap-1.5 rounded-sm text-left outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-primary",
                               h.column.columnDef.meta?.align === "center" &&
                                 "justify-center",
                               h.column.columnDef.meta?.align === "right" &&
-                                "justify-end",
+                                "justify-end [&>svg]:order-first",
                             )}
                             onClick={h.column.getToggleSortingHandler()}
                           >
@@ -1233,19 +1327,19 @@ function DataTableInner<TData, TValue>({
                               asc: (
                                 <ArrowUp
                                   aria-hidden="true"
-                                  className="h-3 w-3 text-primary"
+                                  className="size-3.5 shrink-0 text-primary"
                                 />
                               ),
                               desc: (
                                 <ArrowDown
                                   aria-hidden="true"
-                                  className="h-3 w-3 text-primary"
+                                  className="size-3.5 shrink-0 text-primary"
                                 />
                               ),
                             }[h.column.getIsSorted() as string] ?? (
                               <ChevronsUpDown
                                 aria-hidden="true"
-                                className="h-3 w-3 opacity-50"
+                                className="size-3.5 shrink-0 opacity-60"
                               />
                             )}
                           </button>
@@ -1273,119 +1367,30 @@ function DataTableInner<TData, TValue>({
             </TableHeader>
             <TableBody>
               {loading && data.length === 0 ? (
-                Array.from({ length: effectivePageSize }).map((_, idx) => (
-                  <TableRow
-                    key={`skel-${idx}`}
-                    className="border-b border-border/40"
-                  >
-                    {mergedColumns.map((col, cIdx) => {
-                      const colId = (col.id ?? (col as any).accessorKey) as string;
-                      const meta = col.meta;
-                      const stickyInfo = stickyColInfo.get(colId);
-                      const isSticky = Boolean(stickyInfo?.sticky);
-                      const isStickyRight = stickyInfo?.sticky === "right";
-                      const stickyOffset = stickyInfo?.offset ?? 0;
-                      const isLastLeftSticky = Boolean(stickyInfo?.isLastLeftSticky);
-
-                      return (
-                        <TableCell
-                          key={`skel-${idx}-${cIdx}`}
-                          style={{
-                            ...(isSticky
-                              ? {
-                                  position: "sticky",
-                                  [isStickyRight ? "right" : "left"]:
-                                    typeof stickyOffset === "number"
-                                      ? `${stickyOffset}px`
-                                      : stickyOffset,
-                                  zIndex: 20,
-                                }
-                              : {}),
-                          }}
-                          className={cn(
-                            "px-4 py-4",
-                            isSticky && "sticky bg-card dark:bg-[#0c0d12] z-20 transition-[box-shadow,border-color] duration-200",
-                            isLastLeftSticky && (
-                              isScrolledLeft
-                                ? "border-r-2 border-border/80 shadow-[8px_0_16px_-4px_rgba(0,0,0,0.16)] dark:shadow-[10px_0_24px_-2px_rgba(0,0,0,0.65)]"
-                                : "border-r border-transparent shadow-none"
-                            ),
-                            meta?.className,
-                          )}
-                        >
-                          <div
-                            className={cn(
-                              "h-4 bg-muted rounded animate-pulse",
-                              cIdx === 0 ? "w-6" : cIdx === 1 ? "w-32" : "w-24",
-                            )}
-                          />
-                        </TableCell>
-                      );
-                    })}
+                Array.from({ length: Math.min(effectivePageSize, 14) }, (_, idx) => (
+                  <TableRow key={idx} aria-hidden="true">
+                    {visibleColumns.map((col, index) => (
+                      <TableCell key={col.id} {...columnProps(col)}>
+                        <div className={cn(
+                          "h-4 max-w-full rounded bg-muted motion-safe:animate-pulse",
+                          col.id === "select" ? "mx-auto w-4" : index % 3 === 1 ? "w-28" : "w-16",
+                        )} />
+                      </TableCell>
+                    ))}
                   </TableRow>
                 ))
               ) : table.getRowModel().rows.length ? (
                 table.getRowModel().rows.map((row) => (
                   <React.Fragment key={row.id}>
                     <TableRow
-                      className={cn(
-                        "border-b border-border/40 hover:bg-muted/20 transition-colors group",
-                        row.getIsSelected() && "bg-primary/5",
-                      )}
-                      data-state={row.getIsSelected() && "selected"}
+                      className="group"
+                      data-state={row.getIsSelected() ? "selected" : undefined}
                     >
-                      {row.getVisibleCells().map((cell) => {
-                        const meta = cell.column.columnDef.meta;
-                        const stickyInfo = stickyColInfo.get(cell.column.id);
-                        const isSticky = Boolean(stickyInfo?.sticky);
-                        const isStickyRight = stickyInfo?.sticky === "right";
-                        const stickyOffset = stickyInfo?.offset ?? 0;
-                        const isLastLeftSticky = Boolean(stickyInfo?.isLastLeftSticky);
-                        const stickySize = cell.column.columnDef.size;
-
-                        return (
-                          <TableCell
-                            key={cell.id}
-                            style={{
-                              ...(isSticky
-                                ? {
-                                    position: "sticky",
-                                    [isStickyRight ? "right" : "left"]:
-                                      typeof stickyOffset === "number"
-                                        ? `${stickyOffset}px`
-                                        : stickyOffset,
-                                    zIndex: 20,
-                                    ...(stickySize && !isStickyRight
-                                      ? {
-                                          width: `${stickySize}px`,
-                                          minWidth: `${stickySize}px`,
-                                          maxWidth: `${stickySize}px`,
-                                        }
-                                      : {}),
-                                  }
-                                : {}),
-                            }}
-                            className={cn(
-                              "px-4 py-3 align-middle",
-                              meta?.align === "center" && "text-center",
-                              meta?.align === "right" && "text-right",
-                              isSticky && "sticky bg-card dark:bg-[#0c0d12] group-hover:bg-muted dark:group-hover:bg-[#1a1b23] group-data-[state=selected]:bg-muted dark:group-data-[state=selected]:bg-[#1a1b23] z-20 transition-[background-color,box-shadow,border-color] duration-200",
-                              isStickyRight && "border-l border-border/40 shadow-[-8px_0_16px_-6px_rgba(0,0,0,0.14)]",
-                              isLastLeftSticky && (
-                                isScrolledLeft
-                                  ? "border-r-2 border-border/80 shadow-[8px_0_16px_-4px_rgba(0,0,0,0.16)] dark:shadow-[10px_0_24px_-2px_rgba(0,0,0,0.65)]"
-                                  : "border-r border-transparent shadow-none"
-                              ),
-                              meta?.className,
-                            )}
-                          >
-                            {flexRender(
-                              cell.column.columnDef.cell,
-                              cell.getContext(),
-                            )}
-                          </TableCell>
-                        );
-                      })}
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell key={cell.id} {...columnProps(cell.column)}>
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </TableCell>
+                      ))}
                     </TableRow>
                     {row.getIsExpanded() && renderSubComponent && (
                       <TableRow>
@@ -1402,10 +1407,12 @@ function DataTableInner<TData, TValue>({
               ) : (
                 <TableRow>
                   <TableCell
-                    colSpan={mergedColumns.length}
-                    className="h-40 text-center text-muted-foreground font-medium"
+                    colSpan={visibleColumns.length}
+                    className="h-40 p-0 text-center text-muted-foreground whitespace-normal"
                   >
-                    {emptyMessage ?? "No records found matching your filters."}
+                    <div role="status" className="sticky left-0 w-[100cqi] max-w-full px-6 py-8">
+                      {emptyMessage ?? (searchValue ? "No matching records. Try a different search." : "No records to display.")}
+                    </div>
                   </TableCell>
                 </TableRow>
               )}
@@ -1413,295 +1420,76 @@ function DataTableInner<TData, TValue>({
           </Table>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 border-t border-border/50 bg-muted/10">
-          <div className="flex items-center gap-4">
-            <span className="text-sm text-muted-foreground">
-              Showing{" "}
-              <span className="font-bold text-foreground">
-                {totalEntries > 0
-                  ? (effectivePageIndex - 1) * effectivePageSize + 1
-                  : 0}
-              </span>{" "}
-              to{" "}
-              <span className="font-bold text-foreground">
-                {Math.min(effectivePageIndex * effectivePageSize, totalEntries)}
-              </span>{" "}
-              of{" "}
-              <span className="font-bold text-foreground">{totalEntries}</span>{" "}
-              entries
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t bg-muted/15 px-3 py-2.5 text-xs tabular-nums @2xl:justify-between @2xl:px-4">
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <span className="text-muted-foreground" role="status">
+              <strong className="font-semibold text-foreground">
+                {totalEntries > 0 ? pageIndex0 * effectivePageSize + 1 : 0}–{Math.min(effectivePageIndex * effectivePageSize, totalEntries)}
+              </strong>{" "}
+              of {totalEntries}
             </span>
-            <label htmlFor={pageSizeInputId} className="sr-only">
-              Rows per page
-            </label>
+            <label htmlFor={pageSizeInputId} className="sr-only">Rows per page</label>
             <select
               id={pageSizeInputId}
-              className="h-11 rounded-lg border border-input bg-background px-3 text-xs font-medium cursor-pointer focus:ring-primary hidden sm:block"
+              className="h-10 rounded-lg border bg-card px-2 font-medium focus-visible:outline-2 focus-visible:outline-ring"
               value={effectivePageSize}
-              onChange={(e) => {
-                if (syncWithUrl) updateUrl({ limit: e.target.value, page: 1 });
-                else
-                  onQueryChange({
-                    pageSize: Number(e.target.value),
-                    page: 1,
-                    search: debouncedSearch,
-                  });
-              }}
+              disabled={loading || busy}
+              onChange={(e) => changePage(1, Number(e.target.value))}
             >
-              {pageSizeOptions.map((n) => (
-                <option key={n} value={n}>
-                  {n} Rows
-                </option>
+              {Array.from(new Set([...pageSizeOptions, effectivePageSize])).sort((a, b) => a - b).map((n) => (
+                <option key={n} value={n}>{n} rows</option>
               ))}
             </select>
           </div>
-
-          <div className="flex items-center justify-center sm:justify-end gap-1.5">
+          <nav aria-label={`${title || resourceName} pagination`} className="flex items-center gap-1">
             <Button
+              type="button"
               variant="outline"
-              className="min-h-11 px-3 text-xs font-medium rounded-lg"
-              onClick={() =>
-                syncWithUrl
-                  ? updateUrl({ page: effectivePageIndex - 1 })
-                  : onQueryChange({
-                      page: effectivePageIndex - 1,
-                      pageSize: effectivePageSize,
-                      search: debouncedSearch,
-                      sortCol: sorting[0]?.id ?? null,
-                      sortDir: sorting[0]
-                        ? sorting[0].desc
-                          ? "desc"
-                          : "asc"
-                        : null,
-                    })
-              }
+              size="icon"
+              className="size-10 rounded-lg"
+              aria-label="Previous page"
+              onClick={() => changePage(effectivePageIndex - 1)}
               disabled={effectivePageIndex <= 1 || loading || busy}
             >
-              Previous
+              <ChevronLeft aria-hidden="true" />
             </Button>
-
-            <div className="flex items-center gap-1 hidden sm:flex">
-              {getPaginationRange(effectivePageIndex, pageCount).map(
-                (pageNumber, idx) => {
-                  if (pageNumber === "...")
-                    return (
-                      <div
-                        key={`dots-${idx}`}
-                        className="h-9 w-9 flex items-center justify-center text-sm text-muted-foreground select-none"
-                      >
-                        ...
-                      </div>
-                    );
-                  const isCurrent = pageNumber === effectivePageIndex;
-                  return (
-                    <Button
-                      key={pageNumber}
-                      variant={isCurrent ? "default" : "outline"}
-                      className={cn(
-                        "h-11 w-11 p-0 text-sm font-medium transition-all rounded-lg",
-                        isCurrent
-                          ? "bg-primary text-primary-foreground shadow-md"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                      onClick={() =>
-                        syncWithUrl
-                          ? updateUrl({ page: Number(pageNumber) })
-                          : onQueryChange({
-                              page: Number(pageNumber),
-                              pageSize: effectivePageSize,
-                              search: debouncedSearch,
-                              sortCol: sorting[0]?.id ?? null,
-                              sortDir: sorting[0]
-                                ? sorting[0].desc
-                                  ? "desc"
-                                  : "asc"
-                                : null,
-                            })
-                      }
-                      disabled={loading || busy}
-                    >
-                      {pageNumber}
-                    </Button>
-                  );
-                },
+            <span className="px-2 font-medium @3xl:hidden">
+              Page {effectivePageIndex} of {pageCount}
+            </span>
+            <div className="hidden items-center gap-1 @3xl:flex">
+              {getPaginationRange(effectivePageIndex, pageCount).map((page, idx) =>
+                typeof page === "string" ? (
+                  <span key={`gap-${idx}`} aria-hidden="true" className="px-1 text-muted-foreground">…</span>
+                ) : (
+                  <Button
+                    type="button"
+                    key={page}
+                    aria-label={`Page ${page}`}
+                    aria-current={page === effectivePageIndex ? "page" : undefined}
+                    variant={page === effectivePageIndex ? "default" : "ghost"}
+                    className="h-10 min-w-10 rounded-lg px-2 text-xs font-semibold"
+                    onClick={() => changePage(page)}
+                    disabled={loading || busy}
+                  >
+                    {page}
+                  </Button>
+                ),
               )}
             </div>
-
             <Button
+              type="button"
               variant="outline"
-              className="min-h-11 px-3 text-xs font-medium rounded-lg"
-              onClick={() =>
-                syncWithUrl
-                  ? updateUrl({ page: effectivePageIndex + 1 })
-                  : onQueryChange({
-                      page: effectivePageIndex + 1,
-                      pageSize: effectivePageSize,
-                      search: debouncedSearch,
-                      sortCol: sorting[0]?.id ?? null,
-                      sortDir: sorting[0]
-                        ? sorting[0].desc
-                          ? "desc"
-                          : "asc"
-                        : null,
-                    })
-              }
+              size="icon"
+              className="size-10 rounded-lg"
+              aria-label="Next page"
+              onClick={() => changePage(effectivePageIndex + 1)}
               disabled={effectivePageIndex >= pageCount || loading || busy}
             >
-              Next
+              <ChevronRight aria-hidden="true" />
             </Button>
-          </div>
+          </nav>
         </div>
       </div>
-
-      {showSelectionToolbar && (
-        <div className="fixed bottom-8 left-1/2 z-[100] -translate-x-1/2 animate-in slide-in-from-bottom-5">
-          <div className="flex items-center gap-2 sm:gap-3 rounded-full border border-border/50 bg-background/90 backdrop-blur-xl p-2 px-4 sm:px-5 shadow-[0_20px_50px_rgba(0,0,0,0.3)]">
-            <span className="flex items-center justify-center h-6 min-w-[1.5rem] rounded-full bg-primary text-xs font-bold text-primary-foreground">
-              {selectedCount}
-            </span>
-            <span className="text-sm font-medium text-foreground hidden sm:inline-block">
-              Selected
-            </span>
-            {(showSelectionCopy ||
-              showSelectionExport ||
-              showSelectionPrint ||
-              showSelectionDelete) && (
-              <Separator
-                orientation="vertical"
-                className="h-5 mx-1 border-border"
-              />
-            )}
-
-            {showSelectionCopy && (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-11 w-11 text-muted-foreground hover:text-foreground"
-                onClick={() => handleExportAPI("copy", true)}
-                aria-label="Copy selected rows"
-              >
-                <Copy aria-hidden="true" className="h-4 w-4" />
-              </Button>
-            )}
-
-            {showSelectionExport && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-11 w-11 text-muted-foreground hover:text-foreground"
-                    aria-label="Export selected rows"
-                  >
-                    <Download aria-hidden="true" className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="center"
-                  side="top"
-                  sideOffset={10}
-                  className="rounded-xl shadow-xl border-border/50 bg-background/95 backdrop-blur-md mb-2"
-                >
-                  <DropdownMenuItem
-                    className="cursor-pointer font-medium"
-                    onClick={() => handleExportAPI("csv", true)}
-                  >
-                    <FileSpreadsheet className="mr-2 h-4 w-4 text-green-600" />{" "}
-                    Export to CSV
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    className="cursor-pointer font-medium"
-                    onClick={() => handleExportAPI("xlsx", true)}
-                  >
-                    <FileSpreadsheet className="mr-2 h-4 w-4 text-emerald-600" />{" "}
-                    Export to Excel
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    className="cursor-pointer font-medium"
-                    onClick={() => handleExportAPI("pdf", true)}
-                  >
-                    <FileText className="mr-2 h-4 w-4 text-red-600" /> Export to
-                    PDF
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-
-            {showSelectionPrint && (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-11 w-11 text-muted-foreground hover:text-foreground"
-                onClick={() => handleExportAPI("print", true)}
-                aria-label="Print selected rows"
-              >
-                <Printer aria-hidden="true" className="h-4 w-4" />
-              </Button>
-            )}
-
-            {showSelectionDelete && (
-              <>
-                <Separator
-                  orientation="vertical"
-                  className="h-5 mx-1 border-border"
-                />
-                <AlertDialog>
-                  <AlertDialogTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 text-red-500 hover:bg-red-500/10 hover:text-red-600 font-bold"
-                    >
-                      <Trash2 className="mr-2 h-4 w-4" />{" "}
-                      <span className="hidden sm:inline-block">Purge</span>
-                    </Button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent className="rounded-[2rem] border-border/60 bg-background/95 backdrop-blur-xl">
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>
-                        Purge Selected Records?
-                      </AlertDialogTitle>
-                      <AlertDialogDescription>
-                        This action cannot be undone. This will permanently
-                        delete the selected entries from our servers.
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel className="rounded-xl">
-                        Cancel
-                      </AlertDialogCancel>
-                      <AlertDialogAction
-                        className="rounded-xl bg-red-600 hover:bg-red-700"
-                        onClick={async () => {
-                          const deleteRows = onDeleteRows;
-                          if (!deleteRows) return;
-                          await deleteRows(
-                            table
-                              .getSelectedRowModel()
-                              .rows.map((r) => r.original as TData),
-                          );
-                          setRowSelection({});
-                        }}
-                      >
-                        Confirm Purge
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-              </>
-            )}
-
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-11 w-11 rounded-full ml-1 bg-muted/50 text-muted-foreground hover:text-foreground"
-              onClick={() => setRowSelection({})}
-              aria-label="Clear selected rows"
-            >
-              <X aria-hidden="true" className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

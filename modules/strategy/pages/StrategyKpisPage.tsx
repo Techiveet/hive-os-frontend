@@ -1582,54 +1582,56 @@ export default function StrategyKpisPage() {
                 ) : null}
               </div>
             ) : (
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="text-left uppercase tracking-wide text-muted-foreground">
-                    <th className="pb-2 pr-3">{t("strategy.kpis.period", "Period")}</th>
-                    <th className="pb-2 pr-3">{t("strategy.kpis.actual", "Actual")}</th>
-                    <th className="pb-2 pr-3">{t("strategy.kpis.recorded_on", "Recorded")}</th>
-                    <th className="pb-2 pr-3">{t("strategy.kpis.recorded_by", "By")}</th>
-                    <th className="pb-2 pr-3">{t("strategy.kpis.note", "Note")}</th>
-                    <th className="pb-2 text-right">{t("strategy.common.actions", "Actions")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {readings.map((reading) => (
-                    <tr key={reading.id} className="border-t border-border/40">
-                      <td className="py-2 pr-3">{reading.period_label}</td>
-                      <td className="py-2 pr-3 tabular-nums">{n(reading.actual_value)}</td>
-                      <td className="py-2 pr-3 text-muted-foreground">
-                        {reading.recorded_on ? String(reading.recorded_on).slice(0, 10) : "—"}
-                      </td>
-                      <td className="py-2 pr-3 text-muted-foreground">{reading.recorded_by_name ?? "—"}</td>
-                      <td className="py-2 pr-3 text-muted-foreground">{reading.note ?? "—"}</td>
-                      <td className="py-2 text-right">
-                        {canRecord && historyKpi?.is_active ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 text-[11px]"
-                            onClick={() => {
-                              const kpi = historyKpi;
-                              setHistoryKpi(null);
-                              openRecord(kpi, {
-                                period_label: reading.period_label,
-                                period_start: String(reading.period_start).slice(0, 10),
-                                period_end: String(reading.period_end).slice(0, 10),
-                                actual_value: String(n(reading.actual_value)),
-                                note: reading.note ?? "",
-                                recorded_by_name: reading.recorded_by_name ?? "",
-                              });
-                            }}
-                          >
-                            {t("strategy.kpis.record_again", "Update")}
-                          </Button>
-                        ) : null}
-                      </td>
+              <div className="min-w-0 overflow-x-auto" tabIndex={0}>
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-left uppercase tracking-wide text-muted-foreground">
+                      <th className="pb-2 pr-3">{t("strategy.kpis.period", "Period")}</th>
+                      <th className="pb-2 pr-3">{t("strategy.kpis.actual", "Actual")}</th>
+                      <th className="pb-2 pr-3">{t("strategy.kpis.recorded_on", "Recorded")}</th>
+                      <th className="pb-2 pr-3">{t("strategy.kpis.recorded_by", "By")}</th>
+                      <th className="pb-2 pr-3">{t("strategy.kpis.note", "Note")}</th>
+                      <th className="pb-2 text-right">{t("strategy.common.actions", "Actions")}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {readings.map((reading) => (
+                      <tr key={reading.id} className="border-t border-border/40">
+                        <td className="py-2 pr-3">{reading.period_label}</td>
+                        <td className="py-2 pr-3 tabular-nums">{n(reading.actual_value)}</td>
+                        <td className="py-2 pr-3 text-muted-foreground">
+                          {reading.recorded_on ? String(reading.recorded_on).slice(0, 10) : "—"}
+                        </td>
+                        <td className="py-2 pr-3 text-muted-foreground">{reading.recorded_by_name ?? "—"}</td>
+                        <td className="py-2 pr-3 text-muted-foreground">{reading.note ?? "—"}</td>
+                        <td className="py-2 text-right">
+                          {canRecord && historyKpi?.is_active ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 text-[11px]"
+                              onClick={() => {
+                                const kpi = historyKpi;
+                                setHistoryKpi(null);
+                                openRecord(kpi, {
+                                  period_label: reading.period_label,
+                                  period_start: String(reading.period_start).slice(0, 10),
+                                  period_end: String(reading.period_end).slice(0, 10),
+                                  actual_value: String(n(reading.actual_value)),
+                                  note: reading.note ?? "",
+                                  recorded_by_name: reading.recorded_by_name ?? "",
+                                });
+                              }}
+                            >
+                              {t("strategy.kpis.record_again", "Update")}
+                            </Button>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </DialogContent>

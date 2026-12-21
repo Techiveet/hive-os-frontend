@@ -247,20 +247,22 @@ export function DocumentSharePanel({ item }: { item: FreightDocument }) {
         <p className="text-sm text-muted-foreground">{t("logistics.documents.share_locked")}</p>
       )}
       {(item.shares ?? []).length > 0 ? (
-        <table className="w-full text-sm">
-          <caption className="sr-only">{t("logistics.documents.share_log")}</caption>
-          <thead><tr className="text-left text-xs uppercase text-muted-foreground"><th scope="col" className="py-2 pr-3">{t("logistics.documents.share_to")}</th><th scope="col" className="py-2 pr-3">{t("logistics.fields.version")}</th><th scope="col" className="py-2 pr-3">{t("logistics.fields.status")}</th><th scope="col" className="py-2">{t("logistics.documents.sent_at")}</th></tr></thead>
-          <tbody>
-            {(item.shares ?? []).map((row) => (
-              <tr key={row.id} className="border-t">
-                <td className="py-2 pr-3">{row.recipient_email}</td>
-                <td className="py-2 pr-3">{row.version}</td>
-                <td className="py-2 pr-3"><Badge variant={row.status === "sent" ? "default" : "destructive"}>{t(`logistics.documents.share_${row.status}`)}</Badge></td>
-                <td className="py-2">{row.sent_at ? new Date(row.sent_at).toLocaleString() : "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="min-w-0 overflow-x-auto" tabIndex={0}>
+          <table className="w-full text-sm">
+            <caption className="sr-only">{t("logistics.documents.share_log")}</caption>
+            <thead><tr className="text-left text-xs uppercase text-muted-foreground"><th scope="col" className="py-2 pr-3">{t("logistics.documents.share_to")}</th><th scope="col" className="py-2 pr-3">{t("logistics.fields.version")}</th><th scope="col" className="py-2 pr-3">{t("logistics.fields.status")}</th><th scope="col" className="py-2">{t("logistics.documents.sent_at")}</th></tr></thead>
+            <tbody>
+              {(item.shares ?? []).map((row) => (
+                <tr key={row.id} className="border-t">
+                  <td className="py-2 pr-3">{row.recipient_email}</td>
+                  <td className="py-2 pr-3">{row.version}</td>
+                  <td className="py-2 pr-3"><Badge variant={row.status === "sent" ? "default" : "destructive"}>{t(`logistics.documents.share_${row.status}`)}</Badge></td>
+                  <td className="py-2">{row.sent_at ? new Date(row.sent_at).toLocaleString() : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : null}
     </div>
   );

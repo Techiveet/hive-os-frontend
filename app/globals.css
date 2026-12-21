@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./tables.css";
 @plugin "tailwindcss-animate";
 @custom-variant dark (&:where(.dark, .dark *));
 

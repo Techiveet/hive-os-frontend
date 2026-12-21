@@ -378,7 +378,6 @@ export function RolesTabClient({
       size: 60,
       meta: {
         sticky: "left" as const,
-        stickyOffset: canDelete ? 48 : 0,
         className: "w-[60px] min-w-[60px] max-w-[60px]",
         align: "center",
         exportable: false,
@@ -398,7 +397,6 @@ export function RolesTabClient({
       size: 230,
       meta: {
         sticky: "left" as const,
-        stickyOffset: canDelete ? 108 : 60,
         className: "w-[230px] min-w-[230px] max-w-[230px] overflow-hidden",
       },
       cell: ({ row }) => {
@@ -492,7 +490,6 @@ export function RolesTabClient({
       id: "actions", header: t('roles.col_actions', "Actions"), enableSorting: false, size: 140,
       meta: {
         sticky: "right" as const,
-        stickyOffset: 0,
         align: "right" as const,
         className: "w-[140px] min-w-[140px]",
       },

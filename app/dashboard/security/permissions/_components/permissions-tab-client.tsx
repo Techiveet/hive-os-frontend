@@ -211,7 +211,6 @@ export function PermissionsTabClient({ tenantId }: { tenantId: string | null }) 
       size: 72,
       meta: {
         sticky: "left" as const,
-        stickyOffset: 0,
         className: "w-[72px] min-w-[72px] max-w-[72px]",
         align: "center",
         exportable: false,
@@ -231,7 +230,6 @@ export function PermissionsTabClient({ tenantId }: { tenantId: string | null }) 
       size: 280,
       meta: {
         sticky: "left" as const,
-        stickyOffset: 72,
         className: "w-[280px] min-w-[280px] max-w-[280px] overflow-hidden",
       },
       cell: ({ row }) => {

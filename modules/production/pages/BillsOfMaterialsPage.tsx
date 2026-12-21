@@ -723,38 +723,40 @@ export default function BillsOfMaterialsPage() {
 
               <div className="rounded-xl border p-3">
                 <p className="mb-2 text-sm font-semibold">{t("production.boms.components", "Components")}</p>
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b text-left text-xs uppercase tracking-widest text-muted-foreground">
-                      <th className="py-2 pr-2 font-semibold">{t("production.trace.component", "Component")}</th>
-                      <th className="py-2 pr-2 font-semibold">{t("production.boms.qty_per_unit", "Qty / unit")}</th>
-                      <th className="py-2 pr-2 font-semibold">{t("production.boms.effective_qty", "With scrap")}</th>
-                      <th className="py-2 font-semibold">{t("production.boms.scrap", "Scrap %")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(inspectBom.items ?? []).map((item) => (
-                      <tr key={item.id} className="border-b border-border/30">
-                        <td className="py-2 pr-2">
-                          <p className="font-medium">{componentLabel(item)}</p>
-                          <p className="text-[11px] text-muted-foreground">{item.component_type}</p>
-                          {item.is_critical ? (
-                            <Badge variant="secondary" className="mt-1 text-[10px] font-bold">
-                              {t("production.boms.critical", "Critical")}
-                            </Badge>
-                          ) : null}
-                        </td>
-                        <td className="py-2 pr-2 tabular-nums">
-                          {Number(item.quantity_per_unit).toLocaleString()} {item.uom}
-                        </td>
-                        <td className="py-2 pr-2 tabular-nums font-semibold">
-                          {effectiveQuantityPerUnit(item).toFixed(4)} {item.uom}
-                        </td>
-                        <td className="py-2 tabular-nums">{Number(item.scrap_percent).toFixed(2)}%</td>
+                <div className="min-w-0 overflow-x-auto" tabIndex={0}>
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b text-left text-xs uppercase tracking-widest text-muted-foreground">
+                        <th className="py-2 pr-2 font-semibold">{t("production.trace.component", "Component")}</th>
+                        <th className="py-2 pr-2 font-semibold">{t("production.boms.qty_per_unit", "Qty / unit")}</th>
+                        <th className="py-2 pr-2 font-semibold">{t("production.boms.effective_qty", "With scrap")}</th>
+                        <th className="py-2 font-semibold">{t("production.boms.scrap", "Scrap %")}</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {(inspectBom.items ?? []).map((item) => (
+                        <tr key={item.id} className="border-b border-border/30">
+                          <td className="py-2 pr-2">
+                            <p className="font-medium">{componentLabel(item)}</p>
+                            <p className="text-[11px] text-muted-foreground">{item.component_type}</p>
+                            {item.is_critical ? (
+                              <Badge variant="secondary" className="mt-1 text-[10px] font-bold">
+                                {t("production.boms.critical", "Critical")}
+                              </Badge>
+                            ) : null}
+                          </td>
+                          <td className="py-2 pr-2 tabular-nums">
+                            {Number(item.quantity_per_unit).toLocaleString()} {item.uom}
+                          </td>
+                          <td className="py-2 pr-2 tabular-nums font-semibold">
+                            {effectiveQuantityPerUnit(item).toFixed(4)} {item.uom}
+                          </td>
+                          <td className="py-2 tabular-nums">{Number(item.scrap_percent).toFixed(2)}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
               <DialogFooter className="gap-2 sm:justify-start">

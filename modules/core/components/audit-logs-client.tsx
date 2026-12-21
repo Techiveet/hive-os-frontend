@@ -401,7 +401,6 @@ export function AuditLogsClient() {
       enableSorting: false,
       meta: {
         sticky: "right",
-        stickyOffset: 0,
         align: "center",
         className: "w-[96px] min-w-[96px]",
       },

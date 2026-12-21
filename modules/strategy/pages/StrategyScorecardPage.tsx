@@ -529,78 +529,80 @@ export default function StrategyScorecardPage() {
   const refetching = scorecardQuery.isFetching && !scorecardQuery.isLoading;
 
   const renderKpiTable = (objective: ScoredObjective) => (
-    <table className="w-full text-xs">
-      <thead>
-        <tr className="text-left uppercase tracking-wide text-muted-foreground">
-          <th className="pb-1.5 pr-3 font-semibold">Measure</th>
-          <th className="pb-1.5 pr-3 font-semibold">Baseline → target</th>
-          <th className="pb-1.5 pr-3 font-semibold">Latest</th>
-          <th className="pb-1.5 pr-3 text-right font-semibold">Achieved</th>
-          <th className="pb-1.5 pr-3 text-right font-semibold">Score</th>
-          <th className="pb-1.5 text-right font-semibold">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {objective.kpis.map((kpi: ScoredKpi) => (
-          <tr key={kpi.kpi_id} className="border-t border-border/30">
-            <td className="py-1.5 pr-3">
-              <Link href={`/dashboard/strategy/kpis?kpi_id=${kpi.kpi_id}`} className="hover:underline">
-                {kpi.name}
-              </Link>
-              <span className="ml-1.5 text-[10px] text-muted-foreground">{kpi.code}</span>
-              {kpi.is_stale ? (
-                <span className="ml-1.5 text-[10px] font-semibold uppercase tracking-widest text-amber-600">
-                  stale
-                </span>
-              ) : null}
-            </td>
-            <td className="py-1.5 pr-3 tabular-nums text-muted-foreground">
-              {kpi.baseline} → {kpi.target}
-              {kpi.unit ? ` ${kpi.unit}` : ""}
-            </td>
-            <td className="py-1.5 pr-3 tabular-nums">{kpi.latest === null ? "—" : kpi.latest}</td>
-            <td className="py-1.5 pr-3 text-right">
-              <span className="block font-semibold tabular-nums">
-                {kpi.achievement_percent === null ? "—" : `${kpi.achievement_percent.toFixed(1)}%`}
-              </span>
-              <Badge
-                variant="outline"
-                className={`border-transparent text-[9px] font-black uppercase tracking-widest ${BAND_TONE[kpi.status]}`}
-              >
-                {kpi.status.replace(/_/g, " ")}
-              </Badge>
-            </td>
-            <td className="py-1.5 pr-3 text-right tabular-nums font-semibold">
-              {kpi.score === null ? "—" : `${kpi.score.toFixed(1)}%`}
-            </td>
-            <td className="py-1.5 text-right">
-              <div className="flex justify-end gap-1">
-                <Button asChild size="sm" variant="ghost" className="h-6 px-1.5 text-[10px]">
-                  <Link href={`/dashboard/strategy/kpis?kpi_id=${kpi.kpi_id}&history=1`}>
-                    <History className="mr-1 h-3 w-3" />
-                    History
-                  </Link>
-                </Button>
-                {canManageKpis ? (
-                  <Button asChild size="sm" variant="ghost" className="h-6 px-1.5 text-[10px]">
-                    <Link href={`/dashboard/strategy/kpis?kpi_id=${kpi.kpi_id}&edit=1`}>Edit</Link>
-                  </Button>
+    <div className="min-w-0 overflow-x-auto" tabIndex={0}>
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="text-left uppercase tracking-wide text-muted-foreground">
+            <th className="pb-1.5 pr-3 font-semibold">Measure</th>
+            <th className="pb-1.5 pr-3 font-semibold">Baseline → target</th>
+            <th className="pb-1.5 pr-3 font-semibold">Latest</th>
+            <th className="pb-1.5 pr-3 text-right font-semibold">Achieved</th>
+            <th className="pb-1.5 pr-3 text-right font-semibold">Score</th>
+            <th className="pb-1.5 text-right font-semibold">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {objective.kpis.map((kpi: ScoredKpi) => (
+            <tr key={kpi.kpi_id} className="border-t border-border/30">
+              <td className="py-1.5 pr-3">
+                <Link href={`/dashboard/strategy/kpis?kpi_id=${kpi.kpi_id}`} className="hover:underline">
+                  {kpi.name}
+                </Link>
+                <span className="ml-1.5 text-[10px] text-muted-foreground">{kpi.code}</span>
+                {kpi.is_stale ? (
+                  <span className="ml-1.5 text-[10px] font-semibold uppercase tracking-widest text-amber-600">
+                    stale
+                  </span>
                 ) : null}
-                {canRecord && (kpi.latest === null || kpi.is_stale) ? (
-                  <Button asChild size="sm" variant="link" className="h-6 px-1 text-[10px]">
-                    <Link
-                      href={`/dashboard/strategy/kpis?objective_id=${objective.objective_id}&kpi_id=${kpi.kpi_id}&record=1`}
-                    >
-                      Record
+              </td>
+              <td className="py-1.5 pr-3 tabular-nums text-muted-foreground">
+                {kpi.baseline} → {kpi.target}
+                {kpi.unit ? ` ${kpi.unit}` : ""}
+              </td>
+              <td className="py-1.5 pr-3 tabular-nums">{kpi.latest === null ? "—" : kpi.latest}</td>
+              <td className="py-1.5 pr-3 text-right">
+                <span className="block font-semibold tabular-nums">
+                  {kpi.achievement_percent === null ? "—" : `${kpi.achievement_percent.toFixed(1)}%`}
+                </span>
+                <Badge
+                  variant="outline"
+                  className={`border-transparent text-[9px] font-black uppercase tracking-widest ${BAND_TONE[kpi.status]}`}
+                >
+                  {kpi.status.replace(/_/g, " ")}
+                </Badge>
+              </td>
+              <td className="py-1.5 pr-3 text-right tabular-nums font-semibold">
+                {kpi.score === null ? "—" : `${kpi.score.toFixed(1)}%`}
+              </td>
+              <td className="py-1.5 text-right">
+                <div className="flex justify-end gap-1">
+                  <Button asChild size="sm" variant="ghost" className="h-6 px-1.5 text-[10px]">
+                    <Link href={`/dashboard/strategy/kpis?kpi_id=${kpi.kpi_id}&history=1`}>
+                      <History className="mr-1 h-3 w-3" />
+                      History
                     </Link>
                   </Button>
-                ) : null}
-              </div>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+                  {canManageKpis ? (
+                    <Button asChild size="sm" variant="ghost" className="h-6 px-1.5 text-[10px]">
+                      <Link href={`/dashboard/strategy/kpis?kpi_id=${kpi.kpi_id}&edit=1`}>Edit</Link>
+                    </Button>
+                  ) : null}
+                  {canRecord && (kpi.latest === null || kpi.is_stale) ? (
+                    <Button asChild size="sm" variant="link" className="h-6 px-1 text-[10px]">
+                      <Link
+                        href={`/dashboard/strategy/kpis?objective_id=${objective.objective_id}&kpi_id=${kpi.kpi_id}&record=1`}
+                      >
+                        Record
+                      </Link>
+                    </Button>
+                  ) : null}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 
   const renderObjective = (objective: ScoredObjective, depth = 0, allScored: ScoredObjective[]) => {

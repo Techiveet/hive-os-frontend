@@ -120,26 +120,28 @@ export default function LearningAnalyticsPage() {
             {data.courses.length === 0 ? (
               <p className="px-7 py-6" style={{ color: LMS_TOKENS.muted }}>No published courses yet.</p>
             ) : (
-              <table className="w-full text-left text-[15px]">
-                <thead>
-                  <tr className="text-xs uppercase tracking-wide" style={{ color: LMS_TOKENS.muted }}>
-                    <th className="px-7 py-3">Course</th><th className="px-3 py-3">Enrolled</th><th className="px-3 py-3">Completed</th>
-                    <th className="px-3 py-3">Completion</th><th className="px-3 py-3">Avg score</th><th className="px-3 py-3">Seats left</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.courses.map((course) => (
-                    <tr key={course.id} className="cursor-pointer border-t hover:bg-[#F7F8FB]" style={{ borderColor: "#E9EAF3" }} onClick={() => setCourseId(course.id)}>
-                      <td className="px-7 py-3 font-semibold" style={{ color: LMS_TOKENS.navy }}>{course.title}</td>
-                      <td className="px-3 py-3">{course.enrollments}</td>
-                      <td className="px-3 py-3">{course.completed}</td>
-                      <td className="px-3 py-3"><div className="flex items-center gap-2"><PercentBar value={course.completion_rate} />{course.completion_rate}%</div></td>
-                      <td className="px-3 py-3">{course.average_score !== null ? `${course.average_score}%` : "—"}</td>
-                      <td className="px-3 py-3">{course.seats_left !== null ? course.seats_left : "—"}</td>
+              <div className="min-w-0 overflow-x-auto" tabIndex={0}>
+                <table className="w-full text-left text-[15px]">
+                  <thead>
+                    <tr className="text-xs uppercase tracking-wide" style={{ color: LMS_TOKENS.muted }}>
+                      <th className="px-7 py-3">Course</th><th className="px-3 py-3">Enrolled</th><th className="px-3 py-3">Completed</th>
+                      <th className="px-3 py-3">Completion</th><th className="px-3 py-3">Avg score</th><th className="px-3 py-3">Seats left</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {data.courses.map((course) => (
+                      <tr key={course.id} className="cursor-pointer border-t hover:bg-[#F7F8FB]" style={{ borderColor: "#E9EAF3" }} onClick={() => setCourseId(course.id)}>
+                        <td className="px-7 py-3 font-semibold" style={{ color: LMS_TOKENS.navy }}>{course.title}</td>
+                        <td className="px-3 py-3">{course.enrollments}</td>
+                        <td className="px-3 py-3">{course.completed}</td>
+                        <td className="px-3 py-3"><div className="flex items-center gap-2"><PercentBar value={course.completion_rate} />{course.completion_rate}%</div></td>
+                        <td className="px-3 py-3">{course.average_score !== null ? `${course.average_score}%` : "—"}</td>
+                        <td className="px-3 py-3">{course.seats_left !== null ? course.seats_left : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </LmsPanel>
 
@@ -171,23 +173,25 @@ export default function LearningAnalyticsPage() {
             {data.quizzes.length === 0 ? (
               <p className="px-7 py-6" style={{ color: LMS_TOKENS.muted }}>No published quizzes yet.</p>
             ) : (
-              <table className="w-full text-left text-[15px]">
-                <thead>
-                  <tr className="text-xs uppercase tracking-wide" style={{ color: LMS_TOKENS.muted }}>
-                    <th className="px-7 py-3">Quiz</th><th className="px-3 py-3">Graded attempts</th><th className="px-3 py-3">Pass rate</th><th className="px-3 py-3">Average</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.quizzes.map((quiz) => (
-                    <tr key={quiz.id} className="border-t" style={{ borderColor: "#E9EAF3" }}>
-                      <td className="px-7 py-3 font-semibold" style={{ color: LMS_TOKENS.navy }}>{quiz.title}</td>
-                      <td className="px-3 py-3">{quiz.attempts}</td>
-                      <td className="px-3 py-3">{quiz.pass_rate !== null ? `${quiz.pass_rate}%` : "—"}</td>
-                      <td className="px-3 py-3">{quiz.average_percent !== null ? `${quiz.average_percent}%` : "—"}</td>
+              <div className="min-w-0 overflow-x-auto" tabIndex={0}>
+                <table className="w-full text-left text-[15px]">
+                  <thead>
+                    <tr className="text-xs uppercase tracking-wide" style={{ color: LMS_TOKENS.muted }}>
+                      <th className="px-7 py-3">Quiz</th><th className="px-3 py-3">Graded attempts</th><th className="px-3 py-3">Pass rate</th><th className="px-3 py-3">Average</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {data.quizzes.map((quiz) => (
+                      <tr key={quiz.id} className="border-t" style={{ borderColor: "#E9EAF3" }}>
+                        <td className="px-7 py-3 font-semibold" style={{ color: LMS_TOKENS.navy }}>{quiz.title}</td>
+                        <td className="px-3 py-3">{quiz.attempts}</td>
+                        <td className="px-3 py-3">{quiz.pass_rate !== null ? `${quiz.pass_rate}%` : "—"}</td>
+                        <td className="px-3 py-3">{quiz.average_percent !== null ? `${quiz.average_percent}%` : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </LmsPanel>
         </div>

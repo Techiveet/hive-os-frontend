@@ -158,24 +158,26 @@ export function LogisticsConsolidationCosts({
                 {t(`logistics.allocation.${revision.allocation_method}`)} · {revision.master_amount}
               </summary>
               {revision.reason ? <p className="mt-2 text-sm text-muted-foreground">{revision.reason}</p> : null}
-              <table className="mt-2 w-full text-sm">
-                <thead>
-                  <tr className="text-left text-xs uppercase text-muted-foreground">
-                    <th scope="col" className="py-1 pr-3">{t("logistics.fields.house_job")}</th>
-                    <th scope="col" className="py-1 pr-3">%</th>
-                    <th scope="col" className="py-1">{t("logistics.fields.amount")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {revision.allocations.map((row) => (
-                    <tr key={row.id} className="border-t">
-                      <td className="py-1 pr-3">{nameOf(row.id)}</td>
-                      <td className="py-1 pr-3">{row.allocation_percentage}</td>
-                      <td className="py-1">{row.allocated_amount}</td>
+              <div className="min-w-0 overflow-x-auto" tabIndex={0}>
+                <table className="mt-2 w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs uppercase text-muted-foreground">
+                      <th scope="col" className="py-1 pr-3">{t("logistics.fields.house_job")}</th>
+                      <th scope="col" className="py-1 pr-3">%</th>
+                      <th scope="col" className="py-1">{t("logistics.fields.amount")}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {revision.allocations.map((row) => (
+                      <tr key={row.id} className="border-t">
+                        <td className="py-1 pr-3">{nameOf(row.id)}</td>
+                        <td className="py-1 pr-3">{row.allocation_percentage}</td>
+                        <td className="py-1">{row.allocated_amount}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </details>
           ))}
         </div>
