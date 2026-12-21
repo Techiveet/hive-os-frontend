@@ -111,11 +111,16 @@ async function run() {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.setContent('<!doctype html><div id="root"></div>');
+    // Simulate the Security tab mounting inside a zoom-in animation.
+    await page.locator("#root").evaluate(root => { root.style.transform = "scale(0.95)"; });
     await page.addStyleTag({ path: output + "/tables.css" });
     await page.addScriptTag({ path: output + "/tables.js" });
     const grid = page.getByRole("region", { name: "Inventory" });
     const views = page.locator("main div:has(> table > thead)");
     await expect(views).toHaveCount(3);
+    await expect(grid.locator('thead [data-pinned="left"]')).toHaveCount(3);
+    await page.locator("#root").evaluate(root => { root.style.transform = ""; });
+    await checkGeometry(views.first());
     for (const width of [1440, 1024, 768, 375, 320]) {
       await page.setViewportSize({ width, height: 850 });
       await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), width === 768 || width === 320);

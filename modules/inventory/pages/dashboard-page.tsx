@@ -122,7 +122,7 @@ function ChartCard({
   return (
     <div
       className={cn(
-        "flex min-h-[340px] flex-col rounded-[2rem] border border-border/40 bg-card/30 p-6 shadow-sm backdrop-blur-md transition hover:border-border/70",
+        "flex min-h-[340px] min-w-0 flex-col rounded-[2rem] border border-border/40 bg-card/30 p-6 shadow-sm backdrop-blur-md transition hover:border-border/70",
         className
       )}
     >
