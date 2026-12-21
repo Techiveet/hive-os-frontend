@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils"
 interface TableProps extends React.ComponentProps<"table"> {
   containerRef?: React.Ref<HTMLDivElement>
   containerClassName?: string
+  containerLabel?: string
   onContainerScroll?: (e: React.UIEvent<HTMLDivElement>) => void
 }
 
@@ -14,6 +15,7 @@ function Table({
   className,
   containerRef,
   containerClassName,
+  containerLabel,
   onContainerScroll,
   ...props
 }: TableProps) {
@@ -21,7 +23,10 @@ function Table({
     <div
       ref={containerRef}
       data-slot="table-container"
-      className={cn("relative w-full overflow-x-auto", containerClassName)}
+      className={cn("relative w-full min-w-0 overflow-auto", containerClassName)}
+      role={containerLabel ? "region" : undefined}
+      aria-label={containerLabel}
+      tabIndex={0}
       onScroll={onContainerScroll}
     >
       <table
@@ -40,7 +45,7 @@ function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
   return (
     <thead
       data-slot="table-header"
-      className={cn("[&_tr]:border-b", className)}
+      className={className}
       {...props}
     />
   )
@@ -74,7 +79,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "hover:bg-muted/50 data-[state=selected]:bg-muted border-b transition-colors",
+        "border-b motion-safe:transition-colors",
         className
       )}
       {...props}
@@ -86,8 +91,9 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
   return (
     <th
       data-slot="table-head"
+      scope="col"
       className={cn(
-        "text-foreground h-11 px-4 text-left align-middle font-medium whitespace-nowrap border-b border-border/50 [&:has([role=checkbox])]:px-0 [&:has([role=checkbox])]:text-center [&>[role=checkbox]]:translate-y-[2px]",
+        "h-11 px-4 text-left align-middle text-xs font-semibold whitespace-nowrap [&:has([role=checkbox])]:px-0 [&:has([role=checkbox])]:text-center",
         className
       )}
       {...props}
@@ -100,7 +106,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "p-4 align-middle whitespace-nowrap border-b border-border/40 [&:has([role=checkbox])]:px-0 [&:has([role=checkbox])]:text-center [&>[role=checkbox]]:translate-y-[2px]",
+        "px-4 py-3 align-middle whitespace-nowrap border-b border-border/60 [&:has([role=checkbox])]:px-0 [&:has([role=checkbox])]:text-center",
         className
       )}
       {...props}
@@ -115,7 +121,7 @@ function TableCaption({
   return (
     <caption
       data-slot="table-caption"
-      className={cn("text-muted-foreground mt-4 text-sm", className)}
+      className={cn("text-muted-foreground px-4 py-3 text-left text-xs", className)}
       {...props}
     />
   )

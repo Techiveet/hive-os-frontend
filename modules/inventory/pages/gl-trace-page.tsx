@@ -174,24 +174,26 @@ export default function GlTracePage() {
                     Dr {result.gl_journal.debit_total} · Cr {result.gl_journal.credit_total}
                   </span>
                 </div>
-                <table className="w-full text-sm">
-                  <thead className="text-left text-xs uppercase text-muted-foreground">
-                    <tr className="border-b border-border/60">
-                      <th className="py-1.5">{t("inventory.gltrace.account", "Account")}</th>
-                      <th className="py-1.5 text-right">{t("inventory.gltrace.debit", "Debit")}</th>
-                      <th className="py-1.5 text-right">{t("inventory.gltrace.credit", "Credit")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {result.gl_journal.lines.map((line, i) => (
-                      <tr key={i} className="border-b border-border/40">
-                        <td className="py-1.5 font-mono">#{line.account_id}{line.description ? <span className="ml-2 text-xs text-muted-foreground">{line.description}</span> : null}</td>
-                        <td className="py-1.5 text-right font-mono">{line.debit}</td>
-                        <td className="py-1.5 text-right font-mono">{line.credit}</td>
+                <div className="min-w-0 overflow-x-auto" tabIndex={0}>
+                  <table className="w-full text-sm">
+                    <thead className="text-left text-xs uppercase text-muted-foreground">
+                      <tr className="border-b border-border/60">
+                        <th className="py-1.5">{t("inventory.gltrace.account", "Account")}</th>
+                        <th className="py-1.5 text-right">{t("inventory.gltrace.debit", "Debit")}</th>
+                        <th className="py-1.5 text-right">{t("inventory.gltrace.credit", "Credit")}</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {result.gl_journal.lines.map((line, i) => (
+                        <tr key={i} className="border-b border-border/40">
+                          <td className="py-1.5 font-mono">#{line.account_id}{line.description ? <span className="ml-2 text-xs text-muted-foreground">{line.description}</span> : null}</td>
+                          <td className="py-1.5 text-right font-mono">{line.debit}</td>
+                          <td className="py-1.5 text-right font-mono">{line.credit}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">{t("inventory.gltrace.no_journal", "No GL journal linked (Finance may not be posted).")}</p>

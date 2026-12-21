@@ -1121,28 +1121,30 @@ export default function VantageMetricsPage() {
                     <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
                       {t("vantage.metrics.reported_history", "Reported snapshots")}
                     </p>
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="text-left text-muted-foreground">
-                          <th className="pb-2 pr-3">{t("vantage.metrics.period", "Period")}</th>
-                          <th className="pb-2 pr-3">{t("vantage.metrics.value", "Value")}</th>
-                          <th className="pb-2">{t("vantage.metrics.captured", "Captured")}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {evaluation.reported.map((row) => (
-                          <tr key={`${row.label}-${row.captured_on}`} className="border-t border-border/40">
-                            <td className="py-2 pr-3">{row.label}</td>
-                            <td className="py-2 pr-3 tabular-nums">
-                              {formatMetricValue(row.value, inspectFormat, inspectUnit)}
-                            </td>
-                            <td className="py-2 text-muted-foreground">
-                              {row.captured_on ? String(row.captured_on).slice(0, 10) : "—"}
-                            </td>
+                    <div className="min-w-0 overflow-x-auto" tabIndex={0}>
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="text-left text-muted-foreground">
+                            <th className="pb-2 pr-3">{t("vantage.metrics.period", "Period")}</th>
+                            <th className="pb-2 pr-3">{t("vantage.metrics.value", "Value")}</th>
+                            <th className="pb-2">{t("vantage.metrics.captured", "Captured")}</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody>
+                          {evaluation.reported.map((row) => (
+                            <tr key={`${row.label}-${row.captured_on}`} className="border-t border-border/40">
+                              <td className="py-2 pr-3">{row.label}</td>
+                              <td className="py-2 pr-3 tabular-nums">
+                                {formatMetricValue(row.value, inspectFormat, inspectUnit)}
+                              </td>
+                              <td className="py-2 text-muted-foreground">
+                                {row.captured_on ? String(row.captured_on).slice(0, 10) : "—"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 ) : null}
 

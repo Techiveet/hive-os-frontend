@@ -75,26 +75,28 @@ export default function InvoicePage({ id }: { id?: string }) {
           </div>
         </div>
 
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-y bg-gray-50 text-left">
-              <th className="py-2 pl-2">Item</th>
-              <th className="py-2 text-right">Qty</th>
-              <th className="py-2 text-right">Unit</th>
-              <th className="py-2 pr-2 text-right">Amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            {inv.items?.map((it, i) => (
-              <tr key={i} className="border-b">
-                <td className="py-2 pl-2">{it.name}</td>
-                <td className="py-2 text-right">{it.quantity}</td>
-                <td className="py-2 text-right">{money(it.unit_price)}</td>
-                <td className="py-2 pr-2 text-right">{money(it.line_total)}</td>
+        <div className="min-w-0 overflow-x-auto" tabIndex={0}>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-y bg-gray-50 text-left">
+                <th className="py-2 pl-2">Item</th>
+                <th className="py-2 text-right">Qty</th>
+                <th className="py-2 text-right">Unit</th>
+                <th className="py-2 pr-2 text-right">Amount</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {inv.items?.map((it, i) => (
+                <tr key={i} className="border-b">
+                  <td className="py-2 pl-2">{it.name}</td>
+                  <td className="py-2 text-right">{it.quantity}</td>
+                  <td className="py-2 text-right">{money(it.unit_price)}</td>
+                  <td className="py-2 pr-2 text-right">{money(it.line_total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         <div className="ml-auto mt-4 w-64 text-sm">
           <div className="flex justify-between py-1"><span className="text-gray-500">Subtotal</span><span className="font-semibold">{money(inv.subtotal)}</span></div>

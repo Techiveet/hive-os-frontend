@@ -956,7 +956,6 @@ export function UsersTabClient(props: Props) {
       size: 60,
       meta: {
         sticky: "left" as const,
-        stickyOffset: canDelete ? 48 : 0,
         className: "w-[60px] min-w-[60px] max-w-[60px]",
         align: "center",
         exportable: false,
@@ -976,7 +975,6 @@ export function UsersTabClient(props: Props) {
       size: 225,
       meta: {
         sticky: "left" as const,
-        stickyOffset: canDelete ? 108 : 60,
         className: "w-[225px] min-w-[225px] max-w-[225px] overflow-hidden",
       },
       cell: ({ row }) => {
@@ -1050,7 +1048,6 @@ export function UsersTabClient(props: Props) {
       size: 168,
       meta: {
         sticky: "right" as const,
-        stickyOffset: 0,
         align: "right" as const,
         className: "w-[168px] min-w-[168px]",
       },
@@ -1148,7 +1145,7 @@ export function UsersTabClient(props: Props) {
           )}
         </div>
 
-        <div className="flex w-full items-stretch gap-3 sm:w-auto">
+        <div className="flex w-full flex-wrap items-stretch gap-3 sm:w-auto">
           <div className="min-w-32 rounded-2xl border border-primary/30 bg-primary/10 px-4 py-2.5">
             {/* Sits inside a bg-primary/10 card — hardcoded amber here dated from
                 when --primary was amber and clashed once it became emerald. */}
@@ -1164,11 +1161,11 @@ export function UsersTabClient(props: Props) {
           {canCreate && (
             <div
               id="tour-users-provision"
-              className="flex flex-1 justify-end sm:flex-none"
+              className="flex min-w-0 grow basis-48 justify-end sm:flex-none"
             >
               <Button
                 onClick={openCreate}
-                className="h-11 rounded-xl px-6 font-bold tracking-wide shadow-lg shadow-primary/20"
+                className="h-auto min-h-11 w-full whitespace-normal rounded-xl px-4 font-bold tracking-wide shadow-lg shadow-primary/20 sm:w-auto"
               >
                 <PlusCircle
                   aria-hidden="true"

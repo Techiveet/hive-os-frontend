@@ -192,30 +192,32 @@ export default function InvoiceDialog({ order, isOpen, onOpenChange }: InvoiceDi
               </div>
 
               {/* Table */}
-              <table className="w-full text-xs text-left border-collapse mt-4">
-                <thead>
-                  <tr className="border-b-2 border-slate-900 text-[11px] font-black uppercase text-slate-600">
-                    <th className="py-1.5 w-8">No.<br/>ተ.ቁ</th>
-                    <th className="py-1.5">Description<br/>ዝርዝር</th>
-                    <th className="py-1.5 text-center w-12">Unit<br/>መለኪያ</th>
-                    <th className="py-1.5 text-right w-10">Qty<br/>መጠን</th>
-                    <th className="py-1.5 text-right w-20">Unit Price<br/>ያንዱ ዋጋ</th>
-                    <th className="py-1.5 text-right w-20">Total Price<br/>ጠቅላላ ዋጋ</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {order.items?.map((item, index) => (
-                    <tr key={item.id || index} className="border-b border-slate-200">
-                      <td className="py-2 text-slate-500">{index + 1}</td>
-                      <td className="py-2 font-bold text-slate-900">{item.item_name}</td>
-                      <td className="py-2 text-center text-slate-500">Pcs</td>
-                      <td className="py-2 text-right font-bold text-slate-900">{Number(item.quantity)}</td>
-                      <td className="py-2 text-right text-slate-600">{Number(item.unit_price).toFixed(2)}</td>
-                      <td className="py-2 text-right font-black text-slate-950">{Number(item.total_price).toFixed(2)}</td>
+              <div className="min-w-0 overflow-x-auto" tabIndex={0}>
+                <table className="w-full text-xs text-left border-collapse mt-4">
+                  <thead>
+                    <tr className="border-b-2 border-slate-900 text-[11px] font-black uppercase text-slate-600">
+                      <th className="py-1.5 w-8">No.<br/>ተ.ቁ</th>
+                      <th className="py-1.5">Description<br/>ዝርዝር</th>
+                      <th className="py-1.5 text-center w-12">Unit<br/>መለኪያ</th>
+                      <th className="py-1.5 text-right w-10">Qty<br/>መጠን</th>
+                      <th className="py-1.5 text-right w-20">Unit Price<br/>ያንዱ ዋጋ</th>
+                      <th className="py-1.5 text-right w-20">Total Price<br/>ጠቅላላ ዋጋ</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {order.items?.map((item, index) => (
+                      <tr key={item.id || index} className="border-b border-slate-200">
+                        <td className="py-2 text-slate-500">{index + 1}</td>
+                        <td className="py-2 font-bold text-slate-900">{item.item_name}</td>
+                        <td className="py-2 text-center text-slate-500">Pcs</td>
+                        <td className="py-2 text-right font-bold text-slate-900">{Number(item.quantity)}</td>
+                        <td className="py-2 text-right text-slate-600">{Number(item.unit_price).toFixed(2)}</td>
+                        <td className="py-2 text-right font-black text-slate-950">{Number(item.total_price).toFixed(2)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
               {/* Totals */}
               <div className="mt-4 pt-3 border-t-2 border-slate-900 space-y-3">
