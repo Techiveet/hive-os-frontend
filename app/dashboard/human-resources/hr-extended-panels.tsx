@@ -856,6 +856,13 @@ export function HrFormsPanel() {
       ) => {
         if (!configuredUrl) return null;
         if (configuredUrl.startsWith("data:image/")) return configuredUrl;
+        // Default Hive logos ship with the frontend, outside tenant media storage.
+        if (
+          configuredUrl === "/branding/hive-os-logo-light-large-tight.png" ||
+          configuredUrl === "/branding/hive-os-logo-dark-large-tight.png"
+        ) {
+          return configuredUrl;
+        }
 
         try {
           const response = await fetch(`${getBackendApiRoot()}/settings/brand/assets/${asset}`, {
