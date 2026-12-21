@@ -82,7 +82,7 @@ function ChartCard({
     <div
       id={id}
       className={cn(
-        "flex min-h-[350px] flex-col rounded-[2rem] border border-border/40 bg-card/30 p-6 shadow-sm backdrop-blur-md transition hover:border-border/70",
+        "flex min-h-[350px] min-w-0 flex-col rounded-[2rem] border border-border/40 bg-card/30 p-6 shadow-sm backdrop-blur-md transition hover:border-border/70",
         className
       )}
     >
@@ -586,7 +586,7 @@ export default function WarehouseOverviewPage() {
           </div>
 
           {/* Filters scoping dashboard */}
-          <div id="tour-warehouse-filters" className="flex flex-wrap items-center gap-2.5">
+          <div id="tour-warehouse-filters" className="flex min-w-0 max-w-full flex-wrap items-center gap-2.5">
             <div className="flex rounded-full border border-border/60 bg-background/50 p-0.5">
               {PRESETS.map((days) => (
                 <button
@@ -606,9 +606,10 @@ export default function WarehouseOverviewPage() {
               ))}
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex w-full min-w-0 flex-col gap-1.5 sm:w-auto sm:flex-row sm:items-center">
               <Input
                 id="wh-from"
+                aria-label={t("warehouse.overview.from_date", "From date")}
                 type="date"
                 value={from}
                 max={to}
@@ -616,11 +617,12 @@ export default function WarehouseOverviewPage() {
                   setFrom(e.target.value);
                   setPreset(null);
                 }}
-                className="h-8 w-[8.8rem] rounded-full text-xs"
+                className="h-8 w-full rounded-full text-xs sm:w-[8.8rem]"
               />
-              <span className="text-xs text-muted-foreground">→</span>
+              <span aria-hidden="true" className="hidden text-xs text-muted-foreground sm:inline">→</span>
               <Input
                 id="wh-to"
+                aria-label={t("warehouse.overview.to_date", "To date")}
                 type="date"
                 value={to}
                 min={from}
@@ -628,7 +630,7 @@ export default function WarehouseOverviewPage() {
                   setTo(e.target.value);
                   setPreset(null);
                 }}
-                className="h-8 w-[8.8rem] rounded-full text-xs"
+                className="h-8 w-full rounded-full text-xs sm:w-[8.8rem]"
               />
             </div>
 

@@ -134,8 +134,8 @@ export function HrRecruitmentPanel() {
             Publish job openings, track candidate evaluation stages, and promote hired applicants to Employee Directory.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="flex rounded-lg border p-1 text-xs">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 [&>button]:grow">
+          <div className="flex w-full rounded-lg border p-1 text-xs sm:w-auto [&>button]:flex-1">
             <button
               className={`px-3 py-1 font-bold rounded-md ${activeTab === 'kanban' ? 'bg-amber-500 text-white' : ''}`}
               onClick={() => setActiveTab('kanban')}
