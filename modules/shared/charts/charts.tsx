@@ -118,13 +118,13 @@ function ChartFrame({
   tableLabel: string;
 }) {
   return (
-    <section className="rounded-2xl border border-border/60 bg-card p-5">
+    <section className="min-w-0 rounded-2xl border border-border/60 bg-card p-5">
       <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-black tracking-tight">{title}</h2>
           {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           {legend}
           <button
             type="button"
