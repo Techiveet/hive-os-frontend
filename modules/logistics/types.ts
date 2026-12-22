@@ -858,6 +858,7 @@ export interface JobCharge {
   tax_amount?: string; billed_amount?: string; credited_amount?: string; remaining_amount?: string;
   is_override: boolean; override_reason?: string | null;
   charge_code?: { id: number; code: string; name: string };
+  base_currency?: string; base_amount?: string; exchange_rate_snapshot?: string; exchange_rate_date?: string | null;
 }
 
 export interface JobCost {
@@ -868,12 +869,14 @@ export interface JobCost {
   variance_vs_expected?: string; supplier_invoice_reference?: string | null; is_override: boolean;
   charge_code?: { id: number; code: string; name: string };
   supplier?: { id: number; name: string } | null;
+  base_currency?: string; base_amount?: string; base_expected_amount?: string; exchange_rate_snapshot?: string; exchange_rate_date?: string | null;
 }
 
 export interface LogisticsFinanceDocumentLink { id: number; number: string; status: string; paid_amount: string; }
 export interface LogisticsBillingRequest {
   id: number; request_number: string; status: string; invoice_date: string; due_date?: string | null;
   currency?: string; subtotal?: string; tax_total?: string; total?: string;
+  exchange_rate_snapshot?: string; exchange_rate_date?: string | null; base_currency?: string | null; base_total?: string | null;
   lines?: Array<{ id: number; job_charge_id: number; description?: string; amount: string; tax_amount: string }>;
   finance_document?: LogisticsFinanceDocumentLink | null;
 }
@@ -901,6 +904,9 @@ export interface JobFinanceSummary {
   actual_margin_percentage?: string | null; projected_markup_percentage?: string | null;
   actual_markup_percentage?: string | null; customer_invoice_state?: string; vendor_bill_state?: string;
   failed_postings?: number;
+  currency_status?: "complete" | "incomplete";
+  unconverted_records?: { charges: number; costs: number; accruals: number; total: number };
+  currency_breakdown?: Array<{ currency: string; revenue_original?: string; revenue_base?: string; cost_original?: string; cost_base?: string; unconverted_records: number }>;
 }
 export interface JobFinancePayload {
   job: { id: number; job_number: string; financial_status: string };
@@ -909,6 +915,7 @@ export interface JobFinancePayload {
   accruals: LogisticsAccrual[]; closures: FinancialClosure[];
 }
 export interface JobFinanceReferences {
+  base_currency?: string; convertible_currencies?: string[];
   tax_rates: Array<{ id: number; code: string; name: string; rate: string; is_inclusive: boolean }>;
   periods: Array<{ id: number; name: string; starts_on: string; ends_on: string; status: string }>;
 }

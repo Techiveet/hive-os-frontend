@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { usePermissions } from "@/hooks/use-permissions";
 import { logisticsApi } from "@/modules/logistics/api";
 import { RecordPicker } from "@/modules/logistics/RecordPicker";
 import { useTranslation } from "@/store/use-translation";
@@ -41,10 +42,108 @@ function useSetupAction(queryRoot: string) {
 
 const text = (data: FormData, key: string) => (String(data.get(key) ?? "").trim() === "" ? null : String(data.get(key)).trim());
 
+const CREDENTIAL_NAME = /^[A-Za-z][A-Za-z0-9_]{0,59}$/;
+const COMMON_CREDENTIAL_NAMES = ["webhook_secret", "api_key", "api_secret", "client_id", "client_secret", "access_token", "refresh_token", "username", "password"];
+
+/**
+ * Add or rotate the secrets of one existing connection. Values are write-only: they are typed here, sent once and
+ * never read back, so only credential names are ever shown. They are kept out of the query cache (no useMutation)
+ * and out of the offline retry queue, and the inputs are emptied as soon as the request ends.
+ */
+function ConnectionCredentials({ connection, onSaved, onClose }: { connection: Row; onSaved: () => Promise<void>; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [rows, setRows] = React.useState<{ key: string; value: string }[]>([{ key: "", value: "" }]);
+  const [pending, setPending] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const [saved, setSaved] = React.useState(false);
+  const stored: string[] = Array.isArray(connection.credential_keys) ? connection.credential_keys : [];
+  const id = `int-cred-${connection.id}`;
+  const change = (index: number, patch: Partial<{ key: string; value: string }>) => {
+    setSaved(false);
+    setRows((current) => current.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  };
+  const replace = (name: string) => {
+    setSaved(false);
+    setRows((current) => {
+      if (current.some((item) => item.key.trim() === name)) return current;
+      const free = current.findIndex((item) => item.key.trim() === "" && item.value === "");
+      return free >= 0 ? current.map((item, i) => (i === free ? { ...item, key: name } : item)) : [...current, { key: name, value: "" }];
+    });
+  };
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const entries = rows.map((item) => ({ key: item.key.trim(), value: item.value })).filter((item) => item.key !== "" || item.value !== "");
+    if (entries.length === 0) return setError(t("logistics.setup.credentials_need_one"));
+    if (entries.some((item) => !CREDENTIAL_NAME.test(item.key))) return setError(t("logistics.setup.credentials_bad_name"));
+    if (entries.some((item) => item.value.trim() === "")) return setError(t("logistics.setup.credentials_needs_value"));
+    if (new Set(entries.map((item) => item.key)).size !== entries.length) return setError(t("logistics.setup.credentials_duplicate"));
+    setPending(true);
+    setError("");
+    setSaved(false);
+    try {
+      await logisticsApi.rotateIntegrationCredentials(connection.id, { credentials: Object.fromEntries(entries.map((item) => [item.key, item.value])) });
+    } catch (failure) {
+      // Only fixed texts and the server's validation message are shown; the request body is never echoed.
+      const response = (failure as { response?: { status?: number; data?: { errors?: { credentials?: string[] } } } }).response;
+      setError(
+        response?.status === 403 ? t("logistics.setup.credentials_forbidden")
+          : response?.status === 404 ? t("logistics.setup.credentials_not_found")
+            : response?.status === 422 && response.data?.errors?.credentials?.[0] ? response.data.errors.credentials[0]
+              : t("logistics.setup.credentials_failed"),
+      );
+      setPending(false);
+      return;
+    }
+    setRows([{ key: "", value: "" }]);
+    setPending(false);
+    setSaved(true);
+    await onSaved();
+  };
+
+  return (
+    <form aria-labelledby={`${id}-title`} autoComplete="off" className="mt-3 space-y-3 rounded-xl border bg-muted/30 p-4" onSubmit={submit}>
+      <h4 id={`${id}-title`} className="font-semibold">{t("logistics.setup.credentials_manage")} · {connection.name}</h4>
+      <Alert><AlertDescription>{t("logistics.setup.credentials_security_note")}</AlertDescription></Alert>
+      <div className="space-y-1 text-xs">
+        <p className="font-medium">{t("logistics.setup.credentials_stored")}</p>
+        {stored.length ? (
+          <div className="flex flex-wrap gap-2">
+            {stored.map((name) => <Button key={name} type="button" size="sm" variant="outline" onClick={() => replace(name)}>{t("logistics.setup.credentials_rotate")} {name}</Button>)}
+          </div>
+        ) : <p className="text-muted-foreground">{t("logistics.setup.credentials_none_stored")}</p>}
+      </div>
+      <datalist id={`${id}-names`}>{COMMON_CREDENTIAL_NAMES.map((name) => <option key={name} value={name} />)}</datalist>
+      <div className="space-y-2">
+        {rows.map((row, index) => (
+          <div key={index} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+            <Input aria-label={t("logistics.setup.credential_name")} placeholder={t("logistics.setup.credential_name")} list={`${id}-names`} maxLength={60} autoComplete="off" spellCheck={false} autoCapitalize="off" value={row.key} onChange={(event) => change(index, { key: event.target.value })} />
+            <Input aria-label={t("logistics.setup.credential_value")} placeholder={t("logistics.setup.credential_value")} type="password" maxLength={4096} autoComplete="new-password" spellCheck={false} value={row.value} onChange={(event) => change(index, { value: event.target.value })} />
+            <Button type="button" variant="outline" size="sm" onClick={() => setRows((current) => (current.length === 1 ? [{ key: "", value: "" }] : current.filter((_, i) => i !== index)))}>{t("logistics.customs.remove_line")}</Button>
+            {stored.includes(row.key.trim()) ? <p className="text-xs text-muted-foreground sm:col-span-3">{t("logistics.setup.credentials_replaces")}</p> : null}
+          </div>
+        ))}
+        <Button type="button" variant="outline" size="sm" onClick={() => setRows((current) => [...current, { key: "", value: "" }])}>{t("logistics.setup.add_credential")}</Button>
+      </div>
+      <div aria-live="polite" className="space-y-2">
+        {saved ? <Alert><AlertDescription>{t("logistics.setup.credentials_saved")}</AlertDescription></Alert> : null}
+        {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
+      </div>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="outline" onClick={onClose}>{t("logistics.setup.credentials_cancel")}</Button>
+        <Button type="submit" disabled={pending}>{t("logistics.setup.credentials_save")}</Button>
+      </div>
+    </form>
+  );
+}
+
 /** Create a connection, keep its secrets write-only, and map the carrier's references to jobs. */
 export function IntegrationSetup() {
   const { t } = useTranslation();
   const action = useSetupAction("integrations");
+  const cache = useQueryClient();
+  const { hasAnyPermission, isLoaded } = usePermissions();
+  const canManageCredentials = isLoaded && hasAnyPermission(["manage_logistics_integrations", "manage_logistics"]);
+  const [credentialsFor, setCredentialsFor] = React.useState<number | null>(null);
   const [providerId, setProviderId] = React.useState("");
   const [connectionId, setConnectionId] = React.useState("");
   const [credentialRows, setCredentialRows] = React.useState<{ key: string; value: string }[]>([{ key: "", value: "" }]);
@@ -139,12 +238,35 @@ export function IntegrationSetup() {
       <div className="space-y-2">
         <h3 className="font-bold">{t("logistics.setup.connections")}</h3>
         {(connections.data ?? []).map((row) => (
-          <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
-            <span><strong>{row.name}</strong> · {row.environment}</span>
-            <span className="flex items-center gap-2">
-              <Badge variant={row.enabled ? "default" : "outline"}>{row.enabled ? t("logistics.free_time_rules.active") : t("logistics.free_time_rules.inactive")}</Badge>
-              <Button type="button" size="sm" variant="outline" disabled={toggle.isPending} onClick={() => toggle.mutate(row)}>{row.enabled ? t("logistics.free_time_rules.deactivate") : t("logistics.free_time_rules.activate")}</Button>
-            </span>
+          <div key={row.id} className="rounded-xl border p-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong>{row.name}</strong> · {row.environment}
+                <span className="block text-xs text-muted-foreground">
+                  {row.credentials_configured
+                    ? `${t("logistics.setup.credentials_stored")}: ${(row.credential_keys ?? []).join(", ")}${row.credentials_updated_at ? ` · ${t("logistics.setup.credentials_last_updated")}: ${new Date(row.credentials_updated_at).toLocaleString()}` : ""}`
+                    : t("logistics.setup.credentials_none_stored")}
+                </span>
+              </span>
+              <span className="flex items-center gap-2">
+                <Badge variant={row.enabled ? "default" : "outline"}>{row.enabled ? t("logistics.free_time_rules.active") : t("logistics.free_time_rules.inactive")}</Badge>
+                {canManageCredentials ? (
+                  <Button type="button" size="sm" variant="outline" aria-expanded={credentialsFor === row.id} aria-label={`${t("logistics.setup.credentials_manage")} · ${row.name}`} onClick={() => setCredentialsFor(credentialsFor === row.id ? null : row.id)}>{t("logistics.setup.credentials_manage")}</Button>
+                ) : null}
+                <Button type="button" size="sm" variant="outline" disabled={toggle.isPending} onClick={() => toggle.mutate(row)}>{row.enabled ? t("logistics.free_time_rules.deactivate") : t("logistics.free_time_rules.activate")}</Button>
+              </span>
+            </div>
+            {canManageCredentials && credentialsFor === row.id ? (
+              <ConnectionCredentials
+                key={row.id}
+                connection={row}
+                onClose={() => setCredentialsFor(null)}
+                onSaved={async () => {
+                  await cache.invalidateQueries({ queryKey: ["logistics", "integrations"] });
+                  await cache.invalidateQueries({ queryKey: ["logistics", "run8"] });
+                }}
+              />
+            ) : null}
           </div>
         ))}
       </div>

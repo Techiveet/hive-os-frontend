@@ -37,6 +37,113 @@ type RunFn = (task: () => Promise<unknown>, label: string, busyKey: string) => v
 
 type HospitalitySyncResult = Awaited<ReturnType<typeof financeApi.syncHospitality>>;
 
+type MappingChoice = { value: string; label: string };
+
+type MappingSourceOption = MappingChoice & { events: MappingChoice[] };
+
+const MAPPING_SOURCES: MappingSourceOption[] = [
+  {
+    value: "human_resources",
+    label: "Human resources",
+    events: [{ value: "expense_claim_paid", label: "Expense claim paid" }],
+  },
+  {
+    value: "payroll",
+    label: "Payroll",
+    events: [
+      { value: "payslip_recognized", label: "Payslip recognized" },
+      { value: "payslip_paid", label: "Payslip paid" },
+    ],
+  },
+  {
+    value: "inventory",
+    label: "Inventory",
+    events: [
+      { value: "inventory_received", label: "Inventory received" },
+      { value: "inventory_issued", label: "Inventory issued" },
+      { value: "inventory_asset", label: "Inventory asset" },
+      { value: "inventory_grni", label: "Goods received not invoiced" },
+      { value: "inventory_cogs", label: "Cost of goods sold" },
+      { value: "inventory_variance", label: "Inventory variance" },
+      { value: "inventory_gain", label: "Inventory adjustment gain" },
+      { value: "inventory_ppv", label: "Purchase price variance" },
+    ],
+  },
+  {
+    value: "production",
+    label: "Production",
+    events: [{ value: "material_consumed", label: "Material consumed" }],
+  },
+  {
+    value: "warehouse",
+    label: "Warehouse",
+    events: [{ value: "stock_adjustment", label: "Stock adjustment" }],
+  },
+  {
+    value: "logistics",
+    label: "Logistics",
+    events: [
+      { value: "job_charge", label: "Job charge" },
+      { value: "job_cost", label: "Job cost" },
+      { value: "job_cost_accrual", label: "Job cost accrual" },
+      { value: "job_cost_accrual_reversal", label: "Job cost accrual reversal" },
+    ],
+  },
+  {
+    value: "property_management",
+    label: "Property management",
+    events: [
+      { value: "property_rental_income", label: "Rental income" },
+      { value: "property_service_charge_income", label: "Service charge income" },
+      { value: "property_penalty_income", label: "Penalty income" },
+      { value: "property_utility_recovery_income", label: "Utility recovery income" },
+      { value: "property_deposit_liability", label: "Deposit liability" },
+      { value: "property_turnover_rent_income", label: "Turnover rent income" },
+      { value: "property_advertising_income", label: "Advertising income" },
+    ],
+  },
+  {
+    value: "hospitality",
+    label: "Hospitality",
+    events: [
+      { value: "settlement", label: "Settlement" },
+      { value: "compensation", label: "Compensation" },
+      { value: "cost_of_goods_sold", label: "Cost of goods sold" },
+      { value: "wastage", label: "Wastage" },
+    ],
+  },
+];
+
+function mappingLabel(value: string) {
+  return value
+    .split(/[_:]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function mappingSourceOptions(rows: FinanceAccountMapping[]): MappingSourceOption[] {
+  const sources = new Map<string, MappingSourceOption>(
+    MAPPING_SOURCES.map((source) => [source.value, { ...source, events: source.events.map((event) => ({ ...event })) }]),
+  );
+
+  for (const row of rows) {
+    const source = sources.get(row.source_module) ?? {
+      value: row.source_module,
+      label: mappingLabel(row.source_module),
+      events: [],
+    };
+    if (!source.events.some((event) => event.value === row.event)) {
+      source.events.push({ value: row.event, label: mappingLabel(row.event) });
+    }
+    sources.set(row.source_module, source);
+  }
+
+  return [...sources.values()]
+    .map((source) => ({ ...source, events: [...source.events].sort((a, b) => a.label.localeCompare(b.label)) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
 function toastHospitalitySync(data: unknown) {
   if (!data || typeof data !== "object") {
     toast.success("Hospitality sync completed.");
@@ -96,8 +203,8 @@ export default function FinanceSettingsPage() {
   const costCenterSearch = useDebouncedValue(costCenterInput.trim().toLowerCase());
   const [periodStatusFilter, setPeriodStatusFilter] = useState("");
   const [unlockStatusFilter, setUnlockStatusFilter] = useState("");
-  const [mappingModuleInput, setMappingModuleInput] = useState("");
-  const mappingModuleSearch = useDebouncedValue(mappingModuleInput.trim().toLowerCase());
+  const [mappingSourceFilter, setMappingSourceFilter] = useState("");
+  const [mappingEventFilter, setMappingEventFilter] = useState("");
   const [mappingStatusFilter, setMappingStatusFilter] = useState("");
 
   const [showTaxForm, setShowTaxForm] = useState(false);
@@ -184,14 +291,33 @@ export default function FinanceSettingsPage() {
     return query.data.unlock_requests.filter((row) => !unlockStatusFilter || row.status === unlockStatusFilter);
   }, [query.data, unlockStatusFilter]);
 
+  const mappingSources = useMemo(
+    () => mappingSourceOptions(query.data?.account_mappings ?? []),
+    [query.data],
+  );
+
+  const mappingEventOptions = useMemo(() => {
+    const sources = mappingSourceFilter
+      ? mappingSources.filter((source) => source.value === mappingSourceFilter)
+      : mappingSources;
+    const events = new Map<string, MappingChoice>();
+    for (const source of sources) {
+      for (const event of source.events) {
+        if (!events.has(event.value)) events.set(event.value, event);
+      }
+    }
+    return [...events.values()].sort((a, b) => a.label.localeCompare(b.label));
+  }, [mappingSources, mappingSourceFilter]);
+
   const filteredMappings = useMemo(() => {
     if (!query.data) return [];
     return query.data.account_mappings.filter(
       (row) =>
         (!mappingStatusFilter || (mappingStatusFilter === "active" ? row.is_active : !row.is_active)) &&
-        (!mappingModuleSearch || row.source_module.toLowerCase().includes(mappingModuleSearch) || row.event.toLowerCase().includes(mappingModuleSearch)),
+        (!mappingSourceFilter || row.source_module === mappingSourceFilter) &&
+        (!mappingEventFilter || row.event === mappingEventFilter),
     );
-  }, [query.data, mappingStatusFilter, mappingModuleSearch]);
+  }, [query.data, mappingStatusFilter, mappingSourceFilter, mappingEventFilter]);
 
   const taxKinds = useMemo(() => {
     if (!query.data) return [];
@@ -204,15 +330,15 @@ export default function FinanceSettingsPage() {
       description="Configure VAT, cost centers, fiscal periods, source-module account mappings, unlock governance, and posting integrations without weakening ledger controls."
     >
     {query.isPending ? (
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid min-w-0 gap-6 xl:grid-cols-2">
         <FinanceTableSkeleton rows={5} cols={4} />
         <FinanceTableSkeleton rows={5} cols={4} />
       </div>
       ) : query.isError || !query.data ? (
       <FinanceError error={query.error} />
     ) : (
-      <div className="grid gap-6">
-        <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid min-w-0 max-w-full gap-6 *:min-w-0 [&_[data-slot=card]]:min-w-0 [&_[data-slot=card-content]]:min-w-0 [&_[data-slot=card-content]]:max-w-full">
+        <div className="grid min-w-0 gap-6 xl:grid-cols-2 *:min-w-0">
             <Card>
               <CardHeader>
                 <CardTitle><h2 className="text-base font-semibold">Tax rates</h2></CardTitle>
@@ -544,23 +670,44 @@ export default function FinanceSettingsPage() {
             </CardContent>
           </Card>
 
-        <div className="grid gap-6 xl:grid-cols-2">
+        <div className="grid min-w-0 gap-6 xl:grid-cols-2 *:min-w-0">
             <Card>
               <CardHeader>
                 <CardTitle><h2 className="text-base font-semibold">Source account mappings</h2></CardTitle>
                 <CardDescription>Map a source module event to default debit and credit accounts.</CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-4">
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 sm:grid-cols-3">
                   <Field>
-                    <FieldLabel htmlFor="mapping-module-search">Source module or event</FieldLabel>
-                    <Input
-                      id="mapping-module-search"
-                      type="search"
-                      value={mappingModuleInput}
-                      onChange={(e) => setMappingModuleInput(e.target.value)}
-                      placeholder="Filter by module or event"
-                    />
+                    <FieldLabel htmlFor="mapping-source-filter">Source</FieldLabel>
+                    <NativeSelect
+                      id="mapping-source-filter"
+                      value={mappingSourceFilter}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setMappingSourceFilter(next);
+                        if (mappingEventFilter) {
+                          const stillValid = mappingSources
+                            .filter((source) => !next || source.value === next)
+                            .some((source) => source.events.some((event) => event.value === mappingEventFilter));
+                          if (!stillValid) setMappingEventFilter("");
+                        }
+                      }}
+                    >
+                      <NativeSelectOption value="">All sources</NativeSelectOption>
+                      {mappingSources.map((source) => (
+                        <NativeSelectOption key={source.value} value={source.value}>{source.label}</NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="mapping-event-filter">Event</FieldLabel>
+                    <NativeSelect id="mapping-event-filter" value={mappingEventFilter} onChange={(e) => setMappingEventFilter(e.target.value)}>
+                      <NativeSelectOption value="">All events</NativeSelectOption>
+                      {mappingEventOptions.map((event) => (
+                        <NativeSelectOption key={event.value} value={event.value}>{event.label}</NativeSelectOption>
+                      ))}
+                    </NativeSelect>
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="mapping-status-filter">Status</FieldLabel>
@@ -642,6 +789,7 @@ export default function FinanceSettingsPage() {
                 ) : null}
                 {canIntegrate && showMappingForm ? (
                   <MappingForm
+                    sources={mappingSources}
                     accounts={query.data.system_accounts}
                     taxRates={query.data.tax_rates.filter((row) => row.is_active)}
                     anyBusy={anyBusy}
@@ -709,6 +857,7 @@ export default function FinanceSettingsPage() {
       <MappingEditDialog
         key={editMapping?.id ?? "mapping-none"}
         mapping={editMapping}
+        sources={mappingSources}
         accounts={query.data?.system_accounts ?? []}
         taxRates={query.data?.tax_rates.filter((row) => row.is_active) ?? []}
         anyBusy={anyBusy}
@@ -1104,30 +1253,38 @@ function PeriodForm({
 }
 
 function MappingForm({
+  sources,
   accounts,
   taxRates,
   anyBusy,
   loading,
   onSubmit,
 }: {
+  sources: MappingSourceOption[];
   accounts: Array<{ id: number; code: string; name: string }>;
   taxRates: FinanceTaxRate[];
   anyBusy: boolean;
   loading: boolean;
   onSubmit: (payload: Record<string, unknown>) => void;
 }) {
+  const [sourceModule, setSourceModule] = useState("");
+  const [eventName, setEventName] = useState("");
+  const events = sources.find((source) => source.value === sourceModule)?.events ?? [];
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     const taxRateId = values.get("tax_rate_id");
     onSubmit({
-      source_module: values.get("source_module"),
-      event: values.get("event"),
+      source_module: sourceModule,
+      event: eventName,
       debit_account_id: Number(values.get("debit_account_id")),
       credit_account_id: Number(values.get("credit_account_id")),
       tax_rate_id: taxRateId ? Number(taxRateId) : null,
       is_active: true,
     });
+    setSourceModule("");
+    setEventName("");
     event.currentTarget.reset();
   }
 
@@ -1136,12 +1293,41 @@ function MappingForm({
       <FieldGroup>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
-            <FieldLabel htmlFor="mapping-module">Source module (required)</FieldLabel>
-            <Input id="mapping-module" name="source_module" placeholder="Example: payroll" required disabled={anyBusy} />
+            <FieldLabel htmlFor="mapping-module">Source (required)</FieldLabel>
+            <NativeSelect
+              id="mapping-module"
+              name="source_module"
+              required
+              value={sourceModule}
+              disabled={anyBusy}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSourceModule(next);
+                const nextEvents = sources.find((source) => source.value === next)?.events ?? [];
+                if (!nextEvents.some((item) => item.value === eventName)) setEventName("");
+              }}
+            >
+              <NativeSelectOption value="" disabled>Select source</NativeSelectOption>
+              {sources.map((source) => (
+                <NativeSelectOption key={source.value} value={source.value}>{source.label}</NativeSelectOption>
+              ))}
+            </NativeSelect>
           </Field>
           <Field>
             <FieldLabel htmlFor="mapping-event">Event (required)</FieldLabel>
-            <Input id="mapping-event" name="event" placeholder="Example: payroll_posted" required disabled={anyBusy} />
+            <NativeSelect
+              id="mapping-event"
+              name="event"
+              required
+              value={eventName}
+              disabled={anyBusy || sourceModule === ""}
+              onChange={(e) => setEventName(e.target.value)}
+            >
+              <NativeSelectOption value="" disabled>{sourceModule ? "Select event" : "Select a source first"}</NativeSelectOption>
+              {events.map((item) => (
+                <NativeSelectOption key={item.value} value={item.value}>{item.label}</NativeSelectOption>
+              ))}
+            </NativeSelect>
           </Field>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -1183,6 +1369,7 @@ function MappingForm({
 
 function MappingEditDialog({
   mapping,
+  sources,
   accounts,
   taxRates,
   anyBusy,
@@ -1191,6 +1378,7 @@ function MappingEditDialog({
   onSubmit,
 }: {
   mapping: FinanceAccountMapping | null;
+  sources: MappingSourceOption[];
   accounts: Array<{ id: number; code: string; name: string }>;
   taxRates: FinanceTaxRate[];
   anyBusy: boolean;
@@ -1198,14 +1386,18 @@ function MappingEditDialog({
   onOpenChange: (open: boolean) => void;
   onSubmit: (payload: Record<string, unknown>) => void;
 }) {
+  const [sourceModule, setSourceModule] = useState(mapping?.source_module ?? "");
+  const [eventName, setEventName] = useState(mapping?.event ?? "");
+  const events = sources.find((source) => source.value === sourceModule)?.events ?? [];
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!mapping) return;
     const values = new FormData(event.currentTarget);
     const taxRateId = values.get("tax_rate_id");
     onSubmit({
-      source_module: mapping.source_module,
-      event: mapping.event,
+      source_module: sourceModule,
+      event: eventName,
       debit_account_id: Number(values.get("debit_account_id")),
       credit_account_id: Number(values.get("credit_account_id")),
       tax_rate_id: taxRateId ? Number(taxRateId) : null,
@@ -1219,12 +1411,47 @@ function MappingEditDialog({
         <form onSubmit={submit} className="flex flex-col gap-5">
           <DialogHeader>
             <DialogTitle>Edit account mapping</DialogTitle>
-            <DialogDescription>
-              {mapping ? `${mapping.source_module} · ${mapping.event}` : ""}
-            </DialogDescription>
+            <DialogDescription>Choose the source module and posting event, then the accounts this event should use.</DialogDescription>
           </DialogHeader>
           {mapping ? (
             <FieldGroup>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="edit-mapping-module">Source (required)</FieldLabel>
+                  <NativeSelect
+                    id="edit-mapping-module"
+                    required
+                    value={sourceModule}
+                    disabled={anyBusy}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setSourceModule(next);
+                      const nextEvents = sources.find((source) => source.value === next)?.events ?? [];
+                      if (!nextEvents.some((item) => item.value === eventName)) setEventName("");
+                    }}
+                  >
+                    <NativeSelectOption value="" disabled>Select source</NativeSelectOption>
+                    {sources.map((source) => (
+                      <NativeSelectOption key={source.value} value={source.value}>{source.label}</NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="edit-mapping-event">Event (required)</FieldLabel>
+                  <NativeSelect
+                    id="edit-mapping-event"
+                    required
+                    value={eventName}
+                    disabled={anyBusy || sourceModule === ""}
+                    onChange={(e) => setEventName(e.target.value)}
+                  >
+                    <NativeSelectOption value="" disabled>{sourceModule ? "Select event" : "Select a source first"}</NativeSelectOption>
+                    {events.map((item) => (
+                      <NativeSelectOption key={item.value} value={item.value}>{item.label}</NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </Field>
+              </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field>
                   <FieldLabel htmlFor="edit-mapping-debit">Debit account (required)</FieldLabel>
