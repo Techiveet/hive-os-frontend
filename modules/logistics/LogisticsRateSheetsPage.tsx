@@ -17,6 +17,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { usePermissions } from "@/hooks/use-permissions";
 import { logisticsApi } from "@/modules/logistics/api";
+import { CurrencySelect } from "@/modules/logistics/CurrencySelect";
 import { RATE_TYPES, SERVICE_TYPES, apiError } from "@/modules/logistics/constants";
 import { LogisticsPagination } from "@/modules/logistics/LogisticsPagination";
 import { RateLinesEditor, emptyRateLine, rateLinePayload, type RateLineDraft } from "@/modules/logistics/RateLinesEditor";
@@ -80,7 +81,7 @@ export default function LogisticsRateSheetsPage() {
           <Field><FieldLabel htmlFor="rate-destination">{t("logistics.fields.destination")}</FieldLabel><NativeSelect id="rate-destination" name="destination_node_id"><option value="">{t("logistics.optional.any_destination")}</option>{refs?.nodes.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}</NativeSelect></Field>
           <Field><FieldLabel htmlFor="rate-service">{t("logistics.fields.service")}</FieldLabel><NativeSelect id="rate-service" name="service_type"><option value="">{t("logistics.rates.all_services", "Any service")}</option>{SERVICE_TYPES.map((type) => <option key={type} value={type}>{t(`logistics.service_type.${type}`, type.replaceAll("_", " "))}</option>)}</NativeSelect></Field>
           <Field><FieldLabel htmlFor="rate-equipment">{t("logistics.fields.equipment_type", "Container / equipment type")}</FieldLabel><NativeSelect id="rate-equipment" name="equipment_type_id"><option value="">{t("logistics.rates.any_equipment", "Any / not container-specific")}</option>{refs?.equipment_types.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}</NativeSelect></Field>
-          <Field><FieldLabel htmlFor="rate-currency">{t("logistics.fields.currency")}</FieldLabel><Input id="rate-currency" name="currency" defaultValue="USD" required minLength={3} maxLength={3} /></Field>
+          <Field><FieldLabel htmlFor="rate-currency">{t("logistics.fields.currency")}</FieldLabel><CurrencySelect id="rate-currency" name="currency" defaultValue="USD" required /></Field>
           <Field><FieldLabel htmlFor="rate-effective">{t("logistics.fields.effective_date")}</FieldLabel><Input id="rate-effective" name="effective_date" type="date" required /></Field>
           <Field><FieldLabel htmlFor="rate-expiry">{t("logistics.fields.expiry_date")}</FieldLabel><Input id="rate-expiry" name="expiry_date" type="date" /></Field>
         </FieldGroup></FieldSet>

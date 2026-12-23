@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { logisticsApi } from "@/modules/logistics/api";
+import { CurrencySelect } from "@/modules/logistics/CurrencySelect";
 import { toUtcTimestamp } from "@/modules/logistics/constants";
 import type { CustomsCase } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
@@ -98,7 +99,7 @@ export function CustomsAssessmentsPanel({ item, canEdit }: { item: CustomsCase; 
           </Field>
           <Field>
             <FieldLabel htmlFor="assess-currency">{t("logistics.fields.currency")}</FieldLabel>
-            <Input id="assess-currency" name="currency" maxLength={3} minLength={3} required defaultValue={item.currency ?? "ETB"} className="uppercase" />
+            <CurrencySelect id="assess-currency" name="currency" required defaultValue={item.currency ?? "ETB"} />
           </Field>
           <Field>
             <FieldLabel htmlFor="assess-ref">{t("logistics.fields.reference")}</FieldLabel>
@@ -229,7 +230,7 @@ export function CustomsInspectionsPanel({ item, canEdit }: { item: CustomsCase; 
           </Field>
           <Field>
             <FieldLabel htmlFor="insp-fine-cur">{t("logistics.fields.currency")}</FieldLabel>
-            <Input id="insp-fine-cur" name="fine_currency" maxLength={3} className="uppercase" />
+            <CurrencySelect id="insp-fine-cur" name="fine_currency" allowEmpty />
           </Field>
           <Field className="md:col-span-2">
             <FieldLabel htmlFor="insp-photo">{t("logistics.customs.inspection_photo")}</FieldLabel>

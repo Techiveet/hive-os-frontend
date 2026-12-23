@@ -9,6 +9,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { logisticsApi } from "@/modules/logistics/api";
+import { CurrencySelect } from "@/modules/logistics/CurrencySelect";
 import { RecordPicker } from "@/modules/logistics/RecordPicker";
 import type { EquipmentFreeTimeRule, LogisticsOption, RateTier } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
@@ -133,7 +134,7 @@ export function LogisticsFreeTimeRules({ equipmentTypes }: { equipmentTypes: Log
         </Field>
         <Field>
           <FieldLabel htmlFor="rule-currency">{t("logistics.free_time_rules.currency")}</FieldLabel>
-          <Input id="rule-currency" name="currency" maxLength={3} minLength={3} placeholder="USD" />
+          <CurrencySelect id="rule-currency" name="currency" allowEmpty />
         </Field>
         <Field>
           <FieldLabel htmlFor="rule-type">{t("logistics.fields.equipment_type")}</FieldLabel>

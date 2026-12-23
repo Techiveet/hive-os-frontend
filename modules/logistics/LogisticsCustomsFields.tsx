@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { CurrencySelect } from "@/modules/logistics/CurrencySelect";
 import { RecordPicker } from "@/modules/logistics/RecordPicker";
 import { toLocalInput, toUtcTimestamp } from "@/modules/logistics/constants";
 import type { CustomsCase } from "@/modules/logistics/types";
@@ -111,13 +112,19 @@ export function LogisticsCustomsFields({
       {text("storage", "free_storage_until_at", t("logistics.customs.free_storage_until"), toLocalInput(values?.free_storage_until_at), "datetime-local")}
       {showValues ? (
         <>
-          {text("currency", "currency", t("logistics.fields.currency"), values?.currency ?? "USD", "text", { maxLength: 3, className: "uppercase" })}
+          <Field>
+            <FieldLabel htmlFor={`${prefix}-currency`}>{t("logistics.fields.currency")}</FieldLabel>
+            <CurrencySelect id={`${prefix}-currency`} name="currency" defaultValue={values?.currency ?? "USD"} />
+          </Field>
           {text("goods", "goods_value", t("logistics.customs.goods_value"), values?.goods_value, "number", { min: 0, step: "0.01" })}
           {text("freight", "freight_value", t("logistics.customs.freight_value"), values?.freight_value, "number", { min: 0, step: "0.01" })}
           {text("insurance", "insurance_value", t("logistics.customs.insurance_value"), values?.insurance_value, "number", { min: 0, step: "0.01" })}
           {text("other", "other_value", t("logistics.customs.other_value"), values?.other_value, "number", { min: 0, step: "0.01" })}
           {text("broker-fee", "broker_fee", t("logistics.customs.broker_fee"), values?.broker_fee, "number", { min: 0, step: "0.01" })}
-          {text("broker-cur", "broker_fee_currency", t("logistics.customs.broker_fee_currency"), values?.broker_fee_currency, "text", { maxLength: 3, className: "uppercase" })}
+          <Field>
+            <FieldLabel htmlFor={`${prefix}-broker-cur`}>{t("logistics.customs.broker_fee_currency")}</FieldLabel>
+            <CurrencySelect id={`${prefix}-broker-cur`} name="broker_fee_currency" allowEmpty defaultValue={values?.broker_fee_currency ?? ""} />
+          </Field>
         </>
       ) : null}
       <Field className="md:col-span-2 xl:col-span-4">

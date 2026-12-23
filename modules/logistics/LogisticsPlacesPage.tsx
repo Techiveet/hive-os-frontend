@@ -20,7 +20,7 @@ import { apiError } from "@/modules/logistics/constants";
 import type { TransportNode } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
 
-const NODE_TYPES = ["port", "airport", "rail_terminal", "road_terminal", "inland_depot", "warehouse", "city", "other"] as const;
+const NODE_TYPES = ["port", "airport", "rail_terminal", "road_terminal", "inland_depot", "dry_port", "border_post", "warehouse", "city", "other"] as const;
 
 /**
  * Places: the ports, airports, terminals, depots, warehouses and cities that quotations, bookings, jobs and rate

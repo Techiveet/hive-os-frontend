@@ -11,9 +11,11 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { usePermissions } from "@/hooks/use-permissions";
 import { logisticsApi } from "@/modules/logistics/api";
-import { JOB_STATUSES, LOAD_TYPES, LOAD_TYPE_LABELS, SERVICE_TYPES, SHIPMENT_DIRECTIONS, toLocalInput } from "@/modules/logistics/constants";
+import { CurrencySelect } from "@/modules/logistics/CurrencySelect";
+import { JOB_STATUSES, LOAD_TYPES, LOAD_TYPE_LABELS, SERVICE_TYPES, SHIPMENT_DIRECTIONS, toLocalInput, toUtcTimestamp } from "@/modules/logistics/constants";
 import { LogisticsJobFinance } from "@/modules/logistics/LogisticsJobFinance";
 import { LogisticsJobTracking } from "@/modules/logistics/LogisticsJobTracking";
+import LogisticsValueChainPanel from "@/modules/logistics/LogisticsValueChainPanel";
 import { LogisticsLegOperations } from "@/modules/logistics/LogisticsLegOperations";
 import type { ForwardingJob, LogisticsReferences } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
@@ -68,7 +70,7 @@ export default function LogisticsJobDetailPage({ jobId }: { jobId: string }) {
   const submitForm = (event: React.FormEvent<HTMLFormElement>, mutate: (payload: Record<string, unknown>) => void, fields: string[]) => {
     event.preventDefault(); setError(""); setNotice("");
     const data = new FormData(event.currentTarget); const payload: Record<string, unknown> = {};
-    fields.forEach((field) => { const value = data.get(field); payload[field] = field.endsWith("_id") || field === "pieces" || field === "quantity" ? (value ? Number(value) : null) : value; });
+    fields.forEach((field) => { const value = data.get(field); payload[field] = field.endsWith("_id") || field === "pieces" || field === "quantity" ? (value ? Number(value) : null) : field.endsWith("_at") ? toUtcTimestamp(value ? String(value) : null) : value; });
     mutate(payload);
   };
 
@@ -126,7 +128,7 @@ export default function LogisticsJobDetailPage({ jobId }: { jobId: string }) {
         <div><Label htmlFor="cargo-hs">{t("logistics.fields.hs_code", "HS code")}</Label><Input id="cargo-hs" name="hs_code" maxLength={40} className="mt-1 min-h-11" /></div>
         <div><Label htmlFor="cargo-origin">{t("logistics.fields.country_of_origin", "Country of origin (2-letter)")}</Label><Input id="cargo-origin" name="country_of_origin" minLength={2} maxLength={2} className="mt-1 min-h-11" /></div>
         <div><Label htmlFor="cargo-declared">{t("logistics.fields.declared_value", "Declared value")}</Label><Input id="cargo-declared" name="declared_value" type="number" min="0" step="0.01" className="mt-1 min-h-11" /></div>
-        <div><Label htmlFor="cargo-currency">{t("logistics.fields.currency", "Currency")}</Label><Input id="cargo-currency" name="currency" defaultValue="USD" minLength={3} maxLength={3} className="mt-1 min-h-11" /></div>
+        <div><Label htmlFor="cargo-currency">{t("logistics.fields.currency", "Currency")}</Label><CurrencySelect id="cargo-currency" name="currency" defaultValue="USD" className="mt-1 min-h-11 w-full" /></div>
         <div className="sm:col-span-2 lg:col-span-4"><Label htmlFor="cargo-handling">{t("logistics.fields.handling_instructions", "Handling instructions")}</Label><Input id="cargo-handling" name="handling_instructions" maxLength={4000} className="mt-1 min-h-11" /></div>
         <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="is_hazardous" />{t("logistics.cargo.hazardous", "Hazardous (dangerous goods)")}</label>
         <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="is_temperature_controlled" />{t("logistics.cargo.temperature_controlled", "Temperature-controlled")}</label>
@@ -173,6 +175,7 @@ export default function LogisticsJobDetailPage({ jobId }: { jobId: string }) {
         <Button type="submit" className="min-h-11 self-end" disabled={addLeg.isPending}>{t("logistics.actions.add_leg", "Add transport leg")}</Button>
       </form></details> : null}
     </section>
+    <LogisticsValueChainPanel jobId={id} />
     <LogisticsJobTracking jobId={id} />
     <LogisticsJobFinance jobId={id} refs={refs} />
     <section aria-labelledby="activity-heading" className="rounded-2xl border bg-card p-5"><h2 id="activity-heading" className="text-lg font-bold">{t("logistics.detail.activity", "Activity")}</h2>{job.activity?.length ? <ol className="mt-4 space-y-3">{job.activity.map((item) => <li key={item.id} className="border-l-2 border-teal-700 pl-4"><p className="font-medium">{item.description}</p><time className="text-xs text-muted-foreground" dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time></li>)}</ol> : <p className="mt-3 text-sm text-muted-foreground">{t("logistics.empty.activity", "No recorded changes yet.")}</p>}</section>

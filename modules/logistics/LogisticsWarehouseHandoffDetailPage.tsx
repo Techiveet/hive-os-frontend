@@ -16,6 +16,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { usePermissions } from "@/hooks/use-permissions";
 import { logisticsApi } from "@/modules/logistics/api";
+import { CurrencySelect } from "@/modules/logistics/CurrencySelect";
 import { withLocalOffset } from "@/modules/logistics/local-datetime";
 import { RecordPicker } from "@/modules/logistics/RecordPicker";
 import type { WarehouseHandoff } from "@/modules/logistics/types";
@@ -498,7 +499,7 @@ export default function LogisticsWarehouseHandoffDetailPage({ handoffId }: { han
               </Field>
               <Field>
                 <FieldLabel htmlFor="charge-cur">{t("logistics.fields.currency")}</FieldLabel>
-                <Input id="charge-cur" name="currency" maxLength={3} minLength={3} required className="uppercase" defaultValue={storage?.currency ?? ""} />
+                <CurrencySelect id="charge-cur" name="currency" required defaultValue={storage?.currency ?? ""} />
               </Field>
               <Field>
                 <FieldLabel htmlFor="charge-cost">{t("logistics.warehouse_handoffs.cost_rate")}</FieldLabel>

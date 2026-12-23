@@ -17,6 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { usePermissions } from "@/hooks/use-permissions";
 import { logisticsApi } from "@/modules/logistics/api";
+import { CurrencySelect } from "@/modules/logistics/CurrencySelect";
 import { BOOKING_TRANSITIONS, apiError, toLocalInput, toUtcTimestamp } from "@/modules/logistics/constants";
 import type { Booking, LogisticsReferences } from "@/modules/logistics/types";
 import BookingRequestPanel from "@/modules/logistics/BookingRequestPanel";
@@ -125,7 +126,7 @@ export default function LogisticsBookingDetailPage({ bookingId }: { bookingId: s
               <Field><FieldLabel htmlFor="booking-doc-cut">{t("logistics.fields.documentation_cutoff", "Documents cut-off")}</FieldLabel><Input id="booking-doc-cut" name="documentation_cutoff_at" type="datetime-local" defaultValue={toLocalInput(booking.documentation_cutoff_at)} /></Field>
             </>}
             {closing ? <><Field className="md:col-span-2"><FieldLabel htmlFor="booking-reason">{t("logistics.bookings.status_reason", "Reason")}</FieldLabel><Textarea id="booking-reason" name="reason" rows={2} required maxLength={2000} /></Field>
-              <Field><FieldLabel htmlFor="booking-fee">{t("logistics.bookings.cancellation_fee", "Cancellation fee")}</FieldLabel><div className="grid grid-cols-[1fr_6rem] gap-2"><Input id="booking-fee" name="cancellation_fee_amount" inputMode="decimal" /><Input aria-label={t("logistics.fields.currency")} name="cancellation_fee_currency" defaultValue="USD" maxLength={3} /></div><FieldDescription>{t("logistics.bookings.fee_hint", "Leave empty if the carrier charges nothing.")}</FieldDescription></Field></> : null}
+              <Field><FieldLabel htmlFor="booking-fee">{t("logistics.bookings.cancellation_fee", "Cancellation fee")}</FieldLabel><div className="grid grid-cols-[1fr_7.5rem] gap-2"><Input id="booking-fee" name="cancellation_fee_amount" inputMode="decimal" /><CurrencySelect aria-label={t("logistics.fields.currency")} name="cancellation_fee_currency" defaultValue="USD" /></div><FieldDescription>{t("logistics.bookings.fee_hint", "Leave empty if the carrier charges nothing.")}</FieldDescription></Field></> : null}
             <Field className="md:col-span-2"><FieldLabel htmlFor="booking-notes">{t("logistics.fields.notes")}</FieldLabel><Textarea id="booking-notes" name="notes" rows={2} defaultValue={booking.notes ?? ""} maxLength={4000} /></Field>
           </FieldGroup>
           <div className="flex justify-end"><Button type="submit" disabled={transition.isPending || !nextStatus}>{transition.isPending ? <Spinner data-icon="inline-start" /> : <CalendarCheck data-icon="inline-start" aria-hidden="true" />}{t("logistics.actions.update_booking")}</Button></div></form>

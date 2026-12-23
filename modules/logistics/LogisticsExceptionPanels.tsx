@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { logisticsApi } from "@/modules/logistics/api";
+import { CurrencySelect } from "@/modules/logistics/CurrencySelect";
 import type { LogisticsException } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
 
@@ -93,7 +94,7 @@ export function ExceptionClaimPanel({ item, canEdit }: { item: LogisticsExceptio
           </Field>
           <Field><FieldLabel htmlFor="claim-reference">{t("logistics.warehouse_handoffs.claim_reference")}</FieldLabel><Input id="claim-reference" name="claim_reference" maxLength={120} defaultValue={item.claim_reference ?? ""} /></Field>
           <Field><FieldLabel htmlFor="claim-amount">{t("logistics.fields.amount")}</FieldLabel><Input id="claim-amount" name="claim_amount" type="number" min="0" step="0.01" defaultValue={item.claim_amount ?? ""} /></Field>
-          <Field><FieldLabel htmlFor="claim-currency">{t("logistics.fields.currency")}</FieldLabel><Input id="claim-currency" name="claim_currency" maxLength={3} className="uppercase" defaultValue={item.claim_currency ?? ""} /></Field>
+          <Field><FieldLabel htmlFor="claim-currency">{t("logistics.fields.currency")}</FieldLabel><CurrencySelect id="claim-currency" name="claim_currency" allowEmpty defaultValue={item.claim_currency ?? ""} /></Field>
           <Button type="submit" className="min-h-11 md:col-span-5 md:justify-self-end" disabled={save.isPending}>{t("logistics.exceptions.claim_save")}</Button>
         </form>
       ) : null}

@@ -33,6 +33,8 @@ export interface LogisticsEmployee {
   primary_name: string;
 }
 export interface LogisticsReferences {
+  /** Base currency plus currencies that have a Finance exchange rate. */
+  currencies?: string[];
   customers: LogisticsOption[];
   employees: LogisticsOption[];
   modes: LogisticsOption[];
@@ -188,6 +190,7 @@ export interface CustomsCase {
   customs_office: string | null; country_code?: string | null; declaration_reference: string | null; e_sad_reference: string | null;
   e_manifest_reference: string | null; t1_reference: string | null; release_reference: string | null;
   released_at: string | null; notes: string | null; job?: { id: number; job_number: string; status: string };
+  transit_closure_reference?: string | null; transit_closed_at?: string | null;
   broker_supplier_id?: number | null;
   importer_name_snapshot?: string | null; exporter_name_snapshot?: string | null; declarant_name_snapshot?: string | null;
   customs_value?: string | null; currency?: string | null;

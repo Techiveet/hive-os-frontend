@@ -20,6 +20,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { logisticsApi } from "@/modules/logistics/api";
 import { toUtcTimestamp } from "@/modules/logistics/constants";
 import { CustomsAssessmentsPanel, CustomsInspectionsPanel, CustomsTasksPanel } from "@/modules/logistics/LogisticsCustomsPanels";
+import LogisticsTransitClosurePanel from "@/modules/logistics/LogisticsTransitClosurePanel";
 import { GoodsEditor, LogisticsCustomsFields, goodsFromCase, goodsPayload, readCustomsForm, type GoodsLine } from "@/modules/logistics/LogisticsCustomsFields";
 import type { CustomsCase } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
@@ -70,6 +71,7 @@ export default function LogisticsCustomsDetailPage({ customsCaseId }: { customsC
     <Card><CardHeader><CardTitle>{t("logistics.customs.tasks")}</CardTitle><CardDescription>{t("logistics.customs.tasks_description")}</CardDescription></CardHeader><CardContent><CustomsTasksPanel item={item} canEdit={canEdit} /></CardContent></Card>
     <Card><CardHeader><CardTitle>{t("logistics.customs.inspections")}</CardTitle><CardDescription>{t("logistics.customs.inspections_description")}</CardDescription></CardHeader><CardContent><CustomsInspectionsPanel item={item} canEdit={canEdit} /></CardContent></Card>
     {canEdit && ["draft", "documents_pending", "ready_for_declaration", "rejected"].includes(item.status) ? <Card><CardHeader><CardTitle>{t("logistics.customs.edit_case")}</CardTitle><CardDescription>{t("logistics.customs.edit_description")}</CardDescription></CardHeader><CardContent><form className="space-y-4" onSubmit={(e) => { e.preventDefault(); const d = new FormData(e.currentTarget); update.mutate({ ...readCustomsForm(d), ...(canSeeValues && goods ? { items: goodsPayload(goods) } : {}) }); }}><LogisticsCustomsFields prefix="edit" values={item} showValues={canSeeValues} />{canSeeValues ? <GoodsEditor lines={goods ?? goodsFromCase(item.items)} onChange={setGoods} showValues /> : null}<Button type="submit" className="min-h-11" disabled={update.isPending}>{t("logistics.customs.save_case")}</Button></form></CardContent></Card> : null}
+    {item.clearance_type === "transit" ? <LogisticsTransitClosurePanel item={item} canEdit={canEdit} /> : null}
     <Card><CardHeader><CardTitle>{t("logistics.customs.events")}</CardTitle></CardHeader><CardContent>{item.events?.length ? <div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead scope="col">{t("logistics.fields.status")}</TableHead><TableHead scope="col">{t("logistics.fields.occurred_at")}</TableHead><TableHead scope="col">{t("logistics.fields.notes")}</TableHead></TableRow></TableHeader><TableBody>{item.events.map((event) => <TableRow key={event.id}><TableCell>{event.event_type}</TableCell><TableCell>{new Date(event.occurred_at).toLocaleString()}</TableCell><TableCell>{event.notes ?? "—"}</TableCell></TableRow>)}</TableBody></Table></div> : <Empty><EmptyHeader><EmptyTitle>{t("logistics.empty.events")}</EmptyTitle></EmptyHeader></Empty>}</CardContent></Card>
   </main>;
 }
