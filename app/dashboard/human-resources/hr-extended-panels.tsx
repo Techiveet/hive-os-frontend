@@ -1,8 +1,16 @@
 "use client";
 
 import { sanitizeRichText } from "@/lib/security/sanitize-rich-text";
+import api from "@/lib/api";
+import { usePermissions } from "@/hooks/use-permissions";
+import { LetterFieldsPanel } from "@/modules/humanresources/letter-fields-panel";
+import { emptyLetterCorrespondence, LetterCorrespondenceFields, LetterDistribution, normalizeLetterCorrespondence, type LetterCorrespondence } from "@/modules/humanresources/letter-correspondence";
+import { artworkStyle, LetterArtwork, type ArtworkPosition, type LetterArtworkSettings } from "@/modules/humanresources/letter-artwork";
+import { LetterPrintLayout } from "@/modules/humanresources/letter-print-layout";
+import { defaultWatermarkOpacity, defaultWatermarkSize, prepareLetterWatermark, textWatermarkImage, watermarkFileTypes } from "@/modules/humanresources/letter-watermark";
+import { formatLetterFieldValue, letterFieldToken, mergeLetterFields, type LetterField, type LetterFieldValues } from "@/modules/humanresources/letter-fields";
 import { SignaturePad } from "@/components/ui/signature-pad";
-import { fetchApprovalRoles } from "@/modules/workflow/api";
+import { LetterSignerPicker, type LetterEmployee } from "@/modules/humanresources/letter-signer-picker";
 import { RichTextEditor, type RichTextEditorRef } from "@/components/ui/rich-text-editor";
 import { FileManagerClient } from "@/components/dashboard/file-manager-client";
 
@@ -58,6 +66,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -68,6 +77,7 @@ import {
   getBackendApiRoot,
   getAuthHeaders,
   getTenantHeaders,
+  getTenantId,
   getBackendStorageUrl,
 } from "@/lib/runtime-context";
 import { cn } from "@/lib/utils";
@@ -78,7 +88,9 @@ import {
   Position,
   createHrLetterTemplate,
   fetchHrLetterTemplates,
+  updateHrLetterTemplate,
   hrFetch,
+  type HrLetterRequest,
 } from "@/modules/humanresources/api";
 import { invalidateHrTransferQueries } from "@/modules/humanresources/query-invalidation";
 
@@ -108,7 +120,7 @@ type LetterBrandAssets = {
   logo: string | null;
 };
 
-type LetterFilePickerPurpose = "editor-media" | "seal";
+type LetterFilePickerPurpose = "editor-media" | "seal" | "watermark";
 
 type SealPosition = {
   x: number;
@@ -220,38 +232,6 @@ function plainTextToLetterHtml(value: string): string {
     .split(/\n{2,}/)
     .map((paragraph) => `<p>${paragraph.replaceAll("\n", "<br>")}</p>`)
     .join("");
-}
-
-async function waitForDocumentImages(element: HTMLElement): Promise<void> {
-  const images = Array.from(element.querySelectorAll("img"));
-  await Promise.all(
-    images.map((image) => {
-      if (image.complete && image.naturalWidth > 0) return Promise.resolve();
-
-      return new Promise<void>((resolve, reject) => {
-        const timeoutId = window.setTimeout(
-          () => reject(new Error(`Timed out loading image: ${image.alt || "document image"}`)),
-          15_000
-        );
-        image.addEventListener(
-          "load",
-          () => {
-            window.clearTimeout(timeoutId);
-            resolve();
-          },
-          { once: true }
-        );
-        image.addEventListener(
-          "error",
-          () => {
-            window.clearTimeout(timeoutId);
-            reject(new Error(`Unable to load image: ${image.alt || "document image"}`));
-          },
-          { once: true }
-        );
-      });
-    })
-  );
 }
 
 // ==========================================
@@ -705,29 +685,130 @@ export { EmployeeRelationsPanel } from "./hr-relations-panel";
 // ==========================================
 // 4. HR FORMS & DOCUMENT GENERATOR PANEL
 // ==========================================
-export function HrFormsPanel() {
+export type LetterDesign = LetterArtworkSettings & {
+  template_name: string;
+  body_html: string;
+  letter_date: string;
+  reference_code: string;
+  signer_name: string;
+  signer_title: string;
+  signature_image: string | null;
+  letter_subject?: string;
+  letter_sender?: string;
+  letter_recipient?: string;
+  reply_reference?: string;
+  correspondence_details?: LetterCorrespondence;
+};
+
+type LetterHeading = Pick<LetterDesign, "letter_subject" | "letter_sender" | "letter_recipient" | "reply_reference" | "correspondence_details">;
+
+type LetterTemplate = Pick<HrLetterTemplate, "id" | "title" | "body_html" | "fields" | "artwork"> & { version?: number };
+
+async function requestLetterPdf(registry: boolean, body: string, signal?: AbortSignal) {
+  const endpoint = registry ? "document-management/letters/pdf" : "hr/forms/pdf";
+  const response = await fetch(`${getBackendApiRoot()}/${endpoint}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/pdf",
+      ...getAuthHeaders(),
+      ...getTenantHeaders(),
+    },
+    body,
+    signal,
+  });
+
+  if (!response.ok) {
+    const errorPayload = await response.json().catch(() => null);
+    throw new Error(errorPayload?.message || "The server could not generate the PDF.");
+  }
+
+  const blob = await response.blob();
+  if (blob.type !== "application/pdf" || blob.size === 0) {
+    throw new Error("The server returned an invalid PDF file.");
+  }
+  return { blob, contentDisposition: response.headers.get("Content-Disposition") || "" };
+}
+
+const standardLetterFields = {
+  system_employee_name: "Employee name",
+  system_employee_id: "Employee ID",
+  system_position: "Position",
+  system_salary: "Gross salary",
+  system_institution: "Institution",
+  system_letter_date: "Letter date",
+};
+
+export function HrFormsPanel({
+  registry = false,
+  registryHeading,
+  initial,
+  onFile,
+  letterRequest,
+  onRequestFulfilled,
+}: {
+  registry?: boolean;
+  registryHeading?: LetterHeading;
+  initial?: LetterDesign | null;
+  onFile?: (design: LetterDesign) => Promise<void>;
+  letterRequest?: HrLetterRequest;
+  onRequestFulfilled?: () => void;
+} = {}) {
   const scope = getWorkspaceScopeKey();
   const queryClient = useQueryClient();
-  const [selectedTemplate, setSelectedTemplate] = useState("employment_confirmation");
-  const [employeeName, setEmployeeName] = useState("Abebe Bikila");
-  const [employeeId, setEmployeeId] = useState("EMP-0001");
-  const [positionTitle, setPositionTitle] = useState("Senior Software Engineer");
-  const [salaryAmount, setSalaryAmount] = useState("25,000");
+  const { hasPermission } = usePermissions();
+  const canDesignFields = hasPermission(registry ? "manage_document_register" : "manage_employees");
+  const canDeliverLetter = !registry && canDesignFields;
+  const [recipient, setRecipient] = useState<LetterEmployee | null>(letterRequest?.employee ?? null);
+  const [deliveryOpen, setDeliveryOpen] = useState(false);
+  const [deliveryError, setDeliveryError] = useState<string | null>(null);
+  const deliveryTitleRef = useRef<HTMLHeadingElement>(null);
+  const deliveryAttempt = useRef<{ employeeId: number; design: string; key: string } | null>(null);
+  const [selectedTemplate, setSelectedTemplate] = useState(letterRequest?.letter_type ?? (registry ? "institutional" : "employment_confirmation"));
+  const [employeeName, setEmployeeName] = useState(letterRequest?.employee.name ?? (registry ? "" : "Abebe Bikila"));
+  const [employeeId, setEmployeeId] = useState(letterRequest?.employee.number ?? (registry ? "" : "EMP-0001"));
+  const [positionTitle, setPositionTitle] = useState(letterRequest ? letterRequest.employee.title ?? "" : registry ? "" : "Senior Software Engineer");
+  const [salaryAmount, setSalaryAmount] = useState(registry || letterRequest ? "" : "25,000");
 
-  const [signerName, setSignerName] = useState("Tewodros Kassahun");
-  const [signerTitle, setSignerTitle] = useState("Human Resources Director");
-  const [signerImage, setSignerImage] = useState<string | null>(null);
-  const [sealImage, setSealImage] = useState<string | null>(null);
-  const [sealSizeMm, setSealSizeMm] = useState(DEFAULT_SEAL_SIZE_MM);
-  const [sealPosition, setSealPosition] = useState<SealPosition | null>(null);
-  const [sealRotationDeg, setSealRotationDeg] = useState(0);
-  const [includeSeal, setIncludeSeal] = useState(true);
+  const [signerName, setSignerName] = useState(initial?.signer_name ?? "");
+  const [signerTitle, setSignerTitle] = useState(initial?.signer_title ?? "");
+  const [signerImage, setSignerImage] = useState<string | null>(initial?.signature_image ?? null);
+  const [letterSubject, setLetterSubject] = useState(initial?.letter_subject ?? "");
+  const [letterRecipient, setLetterRecipient] = useState(initial?.letter_recipient ?? "");
+  const [replyReference, setReplyReference] = useState(initial?.reply_reference ?? "");
+  const [correspondence, setCorrespondence] = useState<LetterCorrespondence>(initial?.correspondence_details ?? emptyLetterCorrespondence);
+  const [sealImage, setSealImage] = useState<string | null>(initial?.seal_image ?? null);
+  const [sealSizeMm, setSealSizeMm] = useState(initial?.seal_size_mm ?? DEFAULT_SEAL_SIZE_MM);
+  const [sealPosition, setSealPosition] = useState<SealPosition | null>(
+    initial?.seal_position_x != null && initial.seal_position_y != null
+      ? { x: initial.seal_position_x, y: initial.seal_position_y }
+      : null
+  );
+  const [sealRotationDeg, setSealRotationDeg] = useState(initial?.seal_rotation_deg ?? 0);
+  const [includeSeal, setIncludeSeal] = useState(initial?.include_seal ?? !registry);
+  const [sealAnchor, setSealAnchor] = useState(initial?.seal_anchor ?? null);
+  const [watermarkImage, setWatermarkImage] = useState(initial?.watermark_image ?? null);
+  const [watermarkText, setWatermarkText] = useState(initial?.watermark_text ?? "");
+  const [watermarkOpacity, setWatermarkOpacity] = useState(initial?.watermark_opacity ?? defaultWatermarkOpacity);
+  const [watermarkSize, setWatermarkSize] = useState(initial?.watermark_size ?? defaultWatermarkSize);
+  const [watermarkPosition, setWatermarkPosition] = useState<ArtworkPosition>({
+    x: initial?.watermark_position_x ?? 50,
+    y: initial?.watermark_position_y ?? 50,
+  });
+  const [watermarkRotation, setWatermarkRotation] = useState(initial?.watermark_rotation_deg ?? 0);
+  const [showPrintLayout, setShowPrintLayout] = useState(false);
+  const [printLayoutPdf, setPrintLayoutPdf] = useState<Blob | null>(null);
+  const [printLayoutError, setPrintLayoutError] = useState<string | null>(null);
   const [isSignaturePadOpen, setIsSignaturePadOpen] = useState(false);
   const [filePickerPurpose, setFilePickerPurpose] = useState<LetterFilePickerPurpose | null>(null);
   const [isFilePickerSelecting, setIsFilePickerSelecting] = useState(false);
   const [isDocumentBusy, setIsDocumentBusy] = useState(false);
   const [generatedPdf, setGeneratedPdf] = useState<{ url: string; filename: string } | null>(null);
   const [isNewLetterOpen, setIsNewLetterOpen] = useState(false);
+  const [saveCurrentTemplate, setSaveCurrentTemplate] = useState(false);
+  const [letterFields, setLetterFields] = useState<LetterField[]>([]);
+  const [fieldValues, setFieldValues] = useState<LetterFieldValues>({});
+  const fieldFormRef = useRef<HTMLFormElement>(null);
   const [newLetterTitle, setNewLetterTitle] = useState("");
   const [newLetterBody, setNewLetterBody] = useState(
     "To Whom It May Concern,\n\nWrite your letter content here."
@@ -737,31 +818,26 @@ export function HrFormsPanel() {
   const newLetterDialogTitleRef = useRef<HTMLHeadingElement>(null);
   const newLetterTitleInputRef = useRef<HTMLInputElement>(null);
   const letterEditorRef = useRef<RichTextEditorRef>(null);
-  const letterCanvasRef = useRef<HTMLElement>(null);
+  const letterCanvasRef = useRef<HTMLDivElement>(null);
   const authorizationRef = useRef<HTMLElement>(null);
-  const sealDragRef = useRef<{
-    pointerId: number;
-    offsetX: number;
-    offsetY: number;
-  } | null>(null);
-  const sealResizePointerRef = useRef<number | null>(null);
-  const sealRotationPointerRef = useRef<{
-    pointerId: number;
-    centerX: number;
-    centerY: number;
-    angleOffset: number;
-  } | null>(null);
 
   // Auto-incremented Reference Number Counter
-  const [refNum, setRefNum] = useState(894);
-  const [referencePrefix, setReferencePrefix] = useState("HE/HR");
-  const [letterDate, setLetterDate] = useState(getLocalDateInputValue);
+  const [refNum, setRefNum] = useState(initial ? Number(initial.reference_code.split("/").at(-1)) || 1 : registry ? 1 : 894);
+  const [referencePrefix, setReferencePrefix] = useState(initial?.reference_code.split("/").slice(0, -2).join("/") || (registry ? "REG" : "HE/HR"));
+  const [letterDate, setLetterDate] = useState(initial?.letter_date ?? getLocalDateInputValue());
   const sealMaxX = Math.max(0, 100 - (sealSizeMm / 210) * 100);
   const sealMaxY = Math.max(0, 100 - (sealSizeMm / 297) * 100);
+  const sealCenterX = (sealPosition?.x ?? 0) + (sealSizeMm / 210) * 50;
+  const sealCenterY = (sealPosition?.y ?? 0) + (sealSizeMm / 297) * 50;
+  const sealTransform = `rotate(${sealRotationDeg}deg)`;
 
-  const letterTemplatesQuery = useQuery<HrLetterTemplate[]>({
-    queryKey: ["hr-letter-templates", scope],
-    queryFn: fetchHrLetterTemplates,
+  const templateKey = [registry ? "registry-designer-templates" : "hr-letter-templates", scope];
+  const letterTemplatesQuery = useQuery<LetterTemplate[]>({
+    queryKey: templateKey,
+    refetchOnMount: "always",
+    queryFn: registry
+      ? async () => (await api.get<LetterTemplate[]>("/document-management/templates")).data
+      : fetchHrLetterTemplates,
   });
   const customLetterTemplates = Array.isArray(letterTemplatesQuery.data)
     ? letterTemplatesQuery.data
@@ -784,7 +860,10 @@ export function HrFormsPanel() {
 
       const canvasBounds = canvas.getBoundingClientRect();
       const authorizationBounds = authorization.getBoundingClientRect();
-      if (canvasBounds.width === 0 || canvasBounds.height === 0) return;
+      if (canvasBounds.width === 0 || canvasBounds.height === 0) {
+        setSealPosition({ x: Math.min(68, sealMaxX), y: Math.min(65, sealMaxY) });
+        return;
+      }
 
       const sealWidth = canvasBounds.width * (sealSizeMm / 210);
       setSealPosition({
@@ -820,8 +899,6 @@ export function HrFormsPanel() {
   // Fetch Public Branding Settings for Logo & Company Details
   const {
     data: brandData,
-    isPending: isBrandPending,
-    isError: isBrandError,
   } = useQuery<{ data: PublicBrandSettings }>({
     queryKey: ["publicBrandSettings", "hr-forms", scope],
     queryFn: async () => {
@@ -890,14 +967,6 @@ export function HrFormsPanel() {
     },
   });
 
-  // Do not keep Print locked on background refetches or a missing letterhead image.
-  // The preview already falls back to the typed organization header.
-  const brandAssetsReady =
-    (!isBrandPending || isBrandError) &&
-    (!brand || brandAssetsQuery.isSuccess || brandAssetsQuery.isError);
-  const printBlockedReason = !brandAssetsReady
-    ? "Organization letterhead is still loading…"
-    : null;
   const headerImageSrc =
     brandAssetsQuery.data?.header || getBackendStorageUrl(configuredHeaderUrl) || null;
   const footerImageSrc =
@@ -916,36 +985,13 @@ export function HrFormsPanel() {
     referencePrefix.replace(/^\/+|\/+$/g, "") || "HE/HR";
   const referenceCode = `${normalizedReferencePrefix}/${documentDate.getFullYear() || new Date().getFullYear()}/${String(refNum).padStart(4, "0")}`;
 
-  // Workflow Module Approvers Query (real approval roles only — no mock fallback)
-  const workflowApproversQuery = useQuery({
-    queryKey: ["workflow-approvers-list", scope],
-    queryFn: () => fetchApprovalRoles({ per_page: 100, status: "active" }),
-  });
-
-  const workflowRoles = Array.isArray(workflowApproversQuery.data?.data)
-    ? workflowApproversQuery.data.data
-    : [];
-  const workflowSignerOptions: Array<{
-    value: string;
-    name: string;
-    title: string;
-  }> = workflowRoles.flatMap(
-    (role: {
-      id: number;
-      name: string;
-      users?: Array<{ id?: number; name: string; title?: string; email?: string }>;
-    }) =>
-      (role.users ?? [])
-        .filter((user) => Boolean(user?.name))
-        .map((user) => ({
-          value: `${role.id}:${user.id ?? user.name}`,
-          name: user.name,
-          title: user.title || role.name,
-        })),
-  );
 
   // Template Body Editor Content
-  const getInitialContent = (tplId: string, emp: string, empId: string, pos: string, sal: string) => {
+  const getInitialContent = (tplId: string) => {
+    if (tplId === "institutional") return initial?.body_html ?? "<p></p>";
+    const [emp, empId, pos, sal, institution] = [
+      "system_employee_name", "system_employee_id", "system_position", "system_salary", "system_institution",
+    ].map(letterFieldToken);
     if (tplId.startsWith("custom:")) {
       const customTemplate = customLetterTemplates.find(
         (template) => `custom:${template.id}` === tplId
@@ -955,14 +1001,20 @@ export function HrFormsPanel() {
     }
 
     switch (tplId) {
+      case "office_memo":
+        return "<p><strong>Purpose</strong></p><p>State the reason for this memorandum.</p><p><strong>Action required</strong></p><p>Specify what the receiving office should do and by when.</p>";
+      case "official_response":
+        return "<p>Dear Sir or Madam,</p><p>We are writing in response to your correspondence.</p><p><strong>Response</strong></p><p>Record the institution’s response and any next steps.</p>";
+      case "receipt_acknowledgement":
+        return "<p>Dear Sir or Madam,</p><p>We acknowledge receipt of your correspondence.</p><p>Record the incoming reference, receipt date, and responsible office.</p>";
       case "employment_confirmation":
-        return `<p>To Whom It May Concern,</p><p>This is to certify that <strong>${emp}</strong> (Employee ID: <strong>${empId}</strong>) is a permanent full-time employee of <strong>Hive Enterprise Solutions</strong> working in the capacity of <strong>${pos}</strong>.</p><p>The employee currently earns a gross monthly salary of <strong>ETB ${sal}</strong> (Ethiopian Birr), subject to applicable Ethiopian statutory income tax (Proc. 979/2016) and pension deductions (7%).</p><p>This letter is issued upon the request of the employee for official bank / financial reference purposes.</p>`;
+        return `<p>To Whom It May Concern,</p><p>This is to certify that <strong>${emp}</strong> (Employee ID: <strong>${empId}</strong>) is a permanent full-time employee of <strong>${institution}</strong> working in the capacity of <strong>${pos}</strong>.</p><p>The employee currently earns a gross monthly salary of <strong>ETB ${sal}</strong> (Ethiopian Birr), subject to applicable Ethiopian statutory income tax (Proc. 979/2016) and pension deductions (7%).</p><p>This letter is issued upon the request of the employee for official bank / financial reference purposes.</p>`;
       case "experience_certificate":
-        return `<p>To Whom It May Concern,</p><p>This letter certifies that <strong>${emp}</strong> (ID: <strong>${empId}</strong>) was employed with <strong>Hive Enterprise Solutions</strong> as <strong>${pos}</strong>.</p><p>During their tenure, they demonstrated outstanding technical competence, professionalism, and dedication to duty. Their services were satisfactory in all respects.</p>`;
+        return `<p>To Whom It May Concern,</p><p>This letter certifies that <strong>${emp}</strong> (ID: <strong>${empId}</strong>) was employed with <strong>${institution}</strong> as <strong>${pos}</strong>.</p><p>During their tenure, they demonstrated outstanding technical competence, professionalism, and dedication to duty. Their services were satisfactory in all respects.</p>`;
       case "clearance_form":
         return `<p><strong>OFFICIAL EMPLOYEE CLEARANCE CERTIFICATE</strong></p><p>This clearance form confirms that employee <strong>${emp}</strong> (ID: <strong>${empId}</strong>) has successfully returned all company assets, cleared outstanding financial advances, and completed departmental handovers.</p><ul><li>IT Assets & Laptop: Cleared</li><li>Finance & Per Diem Advances: Cleared</li><li>HR Identity Card: Surrendered</li></ul>`;
       case "transfer_letter":
-        return `<p><strong>NOTICE OF INTERNAL TRANSFER & ASSIGNMENT</strong></p><p>Dear <strong>${emp}</strong>,</p><p>You are hereby officially notified that effective from <strong>${new Date().toLocaleDateString()}</strong>, your assignment is transferred to the position of <strong>${pos}</strong> within Hive Enterprise Solutions.</p><p>All terms and conditions of your primary contract remain in full force.</p>`;
+        return `<p><strong>NOTICE OF INTERNAL TRANSFER & ASSIGNMENT</strong></p><p>Dear <strong>${emp}</strong>,</p><p>You are hereby officially notified that effective from <strong>${letterFieldToken("system_letter_date")}</strong>, your assignment is transferred to the position of <strong>${pos}</strong> within ${institution}.</p><p>All terms and conditions of your primary contract remain in full force.</p>`;
       case "warning_letter":
         return `<p><strong>ADMINISTRATIVE DISCIPLINARY WARNING NOTICE</strong></p><p>Dear <strong>${emp}</strong> (ID: <strong>${empId}</strong>),</p><p>This formal notice is issued in accordance with Ethiopian Labour Proclamation No. 1156/2019 regarding attendance and performance standards.</p><p>Please treat this document as a formal written warning (የጽሁፍ ማስጠንቀቂያ) to adhere strictly to operational protocols.</p>`;
       case "guarantor_form":
@@ -972,19 +1024,33 @@ export function HrFormsPanel() {
     }
   };
 
-  const [editorContent, setEditorContent] = useState(() =>
-    getInitialContent(selectedTemplate, employeeName, employeeId, positionTitle, salaryAmount)
-  );
-
-  useEffect(() => {
-    if (selectedTemplate.startsWith("custom:")) return;
-
-    setEditorContent(
-      getInitialContent(selectedTemplate, employeeName, employeeId, positionTitle, salaryAmount)
-    );
-  }, [selectedTemplate, employeeName, employeeId, positionTitle, salaryAmount]);
+  const [editorContent, setEditorContent] = useState(() => getInitialContent(selectedTemplate));
+  const allLetterFields = [
+    ...Object.entries(standardLetterFields).map(([key, label]): LetterField => ({ key, label, type: "text", required: false })),
+    ...letterFields,
+  ];
+  const allFieldValues: LetterFieldValues = {
+    system_employee_name: employeeName,
+    system_employee_id: employeeId,
+    system_position: positionTitle,
+    system_salary: salaryAmount,
+    system_institution: registry ? (brand?.app_title || "the institution") : "Hive Enterprise Solutions",
+    system_letter_date: formattedLetterDate,
+    ...fieldValues,
+  };
+  const fieldDisplay = Object.fromEntries(allLetterFields.map(({ key, label }) => [
+    key, { label, value: formatLetterFieldValue(allFieldValues[key]) },
+  ]));
+  const renderedContent = mergeLetterFields(editorContent, allLetterFields, allFieldValues);
+  const currentTemplate = customLetterTemplates.find((template) => `custom:${template.id}` === selectedTemplate);
 
   const templates = [
+    ...(registry ? [
+      { id: "institutional", name: initial?.template_name || "Institutional letter", icon: FileText },
+      { id: "office_memo", name: "Internal memorandum", icon: FileText },
+      { id: "official_response", name: "Official response", icon: FileCheck },
+      { id: "receipt_acknowledgement", name: "Acknowledgement of receipt", icon: FileCheck },
+    ] : []),
     { id: "employment_confirmation", name: "Employment Confirmation Letter", icon: FileCheck },
     { id: "experience_certificate", name: "Work Experience Certificate", icon: Award },
     { id: "clearance_form", name: "Employee Clearance Letter", icon: UserMinus },
@@ -1000,22 +1066,57 @@ export function HrFormsPanel() {
   ];
 
   const handleTemplateChange = (tplId: string) => {
+    if (tplId === selectedTemplate) return;
+
+    const template = customLetterTemplates.find((item) => `custom:${item.id}` === tplId);
     setSelectedTemplate(tplId);
-    setEditorContent(getInitialContent(tplId, employeeName, employeeId, positionTitle, salaryAmount));
+    setLetterFields(template?.fields ?? []);
+    setFieldValues({});
+    setEditorContent(getInitialContent(tplId));
+    applyTemplateArtwork(template?.artwork ?? (tplId === "institutional" ? initial : null));
+  };
+
+  const applyTemplateArtwork = (artwork?: LetterArtworkSettings | null) => {
+    setIncludeSeal(artwork?.include_seal ?? !registry);
+    setSealAnchor(artwork?.seal_anchor ?? null);
+    setSealImage(artwork?.seal_image ?? null);
+    setSealSizeMm(artwork?.seal_size_mm ?? DEFAULT_SEAL_SIZE_MM);
+    setSealRotationDeg(artwork?.seal_rotation_deg ?? 0);
+    setSealPosition(artwork?.seal_position_x != null && artwork.seal_position_y != null
+      ? { x: artwork.seal_position_x, y: artwork.seal_position_y }
+      : null);
+    setWatermarkImage(artwork?.watermark_image ?? null);
+    setWatermarkText(artwork?.watermark_text ?? "");
+    setWatermarkOpacity(artwork?.watermark_opacity ?? defaultWatermarkOpacity);
+    setWatermarkSize(artwork?.watermark_size ?? defaultWatermarkSize);
+    setWatermarkPosition({ x: artwork?.watermark_position_x ?? 50, y: artwork?.watermark_position_y ?? 50 });
+    setWatermarkRotation(artwork?.watermark_rotation_deg ?? 0);
   };
 
   const createLetterTemplateMutation = useMutation({
-    mutationFn: createHrLetterTemplate,
-    onSuccess: (template) => {
-      queryClient.setQueryData<HrLetterTemplate[]>(
-        ["hr-letter-templates", scope],
+    mutationFn: async ({ id, version, ...payload }: { id?: number; version?: number; title: string; body_html: string; fields?: LetterField[]; artwork?: LetterArtworkSettings }) => {
+      if (registry) {
+        return id
+          ? (await api.put<LetterTemplate>("/document-management/templates/" + id, { ...payload, version })).data
+          : (await api.post<LetterTemplate>("/document-management/templates", payload)).data;
+      }
+      if (id) return updateHrLetterTemplate(id, payload);
+      return createHrLetterTemplate(payload);
+    },
+    onSuccess: (template, variables) => {
+      queryClient.setQueryData<LetterTemplate[]>(
+        templateKey,
         (current) =>
-          [...(current ?? []), template].sort((left, right) =>
+          [...(current ?? []).filter((item) => item.id !== template.id), template].sort((left, right) =>
             left.title.localeCompare(right.title)
           )
       );
+      if (registry) void queryClient.invalidateQueries({ queryKey: ["correspondence", getTenantId() ?? "central", "templates"] });
       setSelectedTemplate(`custom:${template.id}`);
       setEditorContent(template.body_html);
+      setLetterFields(template.fields ?? []);
+      applyTemplateArtwork(template.artwork);
+      if (!variables.id && !saveCurrentTemplate) setFieldValues({});
       setIsNewLetterOpen(false);
       setNewLetterTitle("");
       setNewLetterBody("To Whom It May Concern,\n\nWrite your letter content here.");
@@ -1024,6 +1125,10 @@ export function HrFormsPanel() {
       toast.success(`“${template.title}” is ready to edit, print, and export.`);
     },
     onError: (error) => {
+      if (!isNewLetterOpen) {
+        toast.error(error instanceof Error ? error.message : "The template could not be saved.");
+        return;
+      }
       setNewLetterServerError(
         error instanceof Error ? error.message : "The new letter could not be saved."
       );
@@ -1052,7 +1157,8 @@ export function HrFormsPanel() {
     setNewLetterServerError(null);
     createLetterTemplateMutation.mutate({
       title,
-      body_html: plainTextToLetterHtml(newLetterBody),
+      body_html: saveCurrentTemplate ? editorContent : plainTextToLetterHtml(newLetterBody),
+      ...(saveCurrentTemplate ? { fields: letterFields, artwork: buildLetterArtwork(sealImage, includeSeal) } : {}),
     });
   };
 
@@ -1071,6 +1177,29 @@ export function HrFormsPanel() {
     }
 
     const resolvedUrl = getBackendStorageUrl(rawUrl) || rawUrl;
+
+    if (purpose === "watermark") {
+      setIsFilePickerSelecting(true);
+      try {
+        const response = await fetch(resolvedUrl, {
+          headers: {
+            ...getAuthHeaders({ Accept: "image/*,application/pdf" }),
+            ...getTenantHeaders(),
+          },
+        });
+        if (!response.ok) throw new Error("File Manager could not load the watermark.");
+
+        setWatermarkImage(await prepareLetterWatermark(await response.blob(), fileName));
+        setWatermarkText("");
+        setFilePickerPurpose(null);
+        toast.success("Watermark added to the letter.");
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Unable to prepare the watermark.");
+      } finally {
+        setIsFilePickerSelecting(false);
+      }
+      return;
+    }
 
     if (purpose === "editor-media") {
       const normalizedName = fileName.toLowerCase();
@@ -1147,6 +1276,7 @@ export function HrFormsPanel() {
       const selectedSeal = await blobToDataUrl(blob);
       setSealImage(await normalizeSealDataUrl(selectedSeal));
       setSealPosition(null);
+      setSealAnchor("signer");
       setIncludeSeal(true);
       setFilePickerPurpose(null);
       toast.success("Organization seal selected from File Manager.");
@@ -1163,264 +1293,171 @@ export function HrFormsPanel() {
     );
   };
 
-  const updateSealPositionFromClient = (
-    clientX: number,
-    clientY: number,
-    offsetX: number,
-    offsetY: number
-  ) => {
-    const canvas = letterCanvasRef.current;
-    if (!canvas) return;
-
-    const canvasBounds = canvas.getBoundingClientRect();
-    if (canvasBounds.width === 0 || canvasBounds.height === 0) return;
-
+  const updateSealCenter = (position: ArtworkPosition) => {
     setSealPosition({
-      x: clampNumber(
-        ((clientX - canvasBounds.left - offsetX) / canvasBounds.width) * 100,
-        0,
-        sealMaxX
-      ),
-      y: clampNumber(
-        ((clientY - canvasBounds.top - offsetY) / canvasBounds.height) * 100,
-        0,
-        sealMaxY
-      ),
+      x: clampNumber(position.x - sealSizeMm / 210 * 50, 0, sealMaxX),
+      y: clampNumber(position.y - sealSizeMm / 297 * 50, 0, sealMaxY),
     });
   };
 
-  const handleSealPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!sealPosition || event.pointerType === "mouse") return;
+  const anchorSealIfBesideSigner = (seal: DOMRect) => {
+    const signer = authorizationRef.current?.getBoundingClientRect();
+    if (showPrintLayout || !signer) return;
 
-    event.preventDefault();
-    const sealBounds = event.currentTarget.getBoundingClientRect();
-    sealDragRef.current = {
-      pointerId: event.pointerId,
-      offsetX: event.clientX - sealBounds.left,
-      offsetY: event.clientY - sealBounds.top,
+    const x = seal.left + seal.width / 2;
+    const y = seal.top + seal.height / 2;
+    if (x >= signer.left + signer.width / 2 && x <= signer.right
+      && y >= signer.top && y <= signer.bottom) {
+      setSealAnchor("signer");
+    }
+  };
+
+  const openPrintLayout = () => {
+    if (showPrintLayout) return;
+    setPrintLayoutPdf(null);
+    setPrintLayoutError(null);
+    setShowPrintLayout(true);
+  };
+
+  const updateWatermarkPosition = (position: ArtworkPosition) => {
+    setWatermarkPosition({
+      x: clampNumber(position.x, 0, 100),
+      y: clampNumber(position.y, 0, 100),
+    });
+  };
+
+  const buildLetterArtwork = (pdfSealImage: string | null, withSeal: boolean): LetterArtworkSettings => ({
+    include_seal: withSeal,
+    seal_anchor: pdfSealImage ? sealAnchor : null,
+    seal_image: pdfSealImage,
+    seal_size_mm: pdfSealImage ? sealSizeMm : null,
+    seal_position_x: pdfSealImage ? sealPosition?.x ?? null : null,
+    seal_position_y: pdfSealImage ? sealPosition?.y ?? null : null,
+    seal_rotation_deg: pdfSealImage ? sealRotationDeg : null,
+    watermark_image: watermarkImage,
+    watermark_opacity: watermarkImage ? watermarkOpacity : null,
+    watermark_size: watermarkImage ? watermarkSize : null,
+    watermark_position_x: watermarkImage ? watermarkPosition.x : null,
+    watermark_position_y: watermarkImage ? watermarkPosition.y : null,
+    watermark_rotation_deg: watermarkImage ? watermarkRotation : null,
+    watermark_text: watermarkImage ? watermarkText.trim() || null : null,
+  });
+
+  const heading = registryHeading ?? {
+    letter_subject: letterSubject,
+    letter_recipient: letterRecipient,
+    reply_reference: replyReference,
+    correspondence_details: correspondence,
+  };
+  const distribution = normalizeLetterCorrespondence(heading.correspondence_details ?? emptyLetterCorrespondence());
+
+  const buildLetterDesign = (pdfSealImage: string | null, withSeal: boolean): LetterDesign => ({
+    template_name: templates.find((template) => template.id === selectedTemplate)?.name || "HR Letter",
+    body_html: renderedContent,
+    letter_date: letterDate,
+    reference_code: referenceCode,
+    signer_name: signerName,
+    signer_title: signerTitle,
+    signature_image: signerImage,
+    ...buildLetterArtwork(pdfSealImage, withSeal),
+    ...heading,
+    letter_subject: heading.letter_subject?.trim(),
+    letter_sender: heading.letter_sender?.trim(),
+    letter_recipient: heading.letter_recipient?.trim(),
+    reply_reference: heading.reply_reference?.trim(),
+    correspondence_details: distribution,
+  });
+
+  const layoutRequest = showPrintLayout ? JSON.stringify({
+    ...buildLetterDesign(sealAnchor ? sealImage : null, includeSeal && Boolean(sealAnchor || !sealImage)),
+    signer_name: signerName.trim() || "Signer name",
+    watermark_image: null,
+    watermark_opacity: null,
+    watermark_size: null,
+    watermark_position_x: null,
+    watermark_position_y: null,
+    watermark_rotation_deg: null,
+    watermark_text: null,
+  }) : null;
+
+  useEffect(() => {
+    if (!layoutRequest) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setPrintLayoutError(null);
+      void requestLetterPdf(registry, layoutRequest, controller.signal)
+        .then(({ blob }) => {
+          if (!controller.signal.aborted) setPrintLayoutPdf(blob);
+        })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) {
+            setPrintLayoutError(error instanceof Error ? error.message : "The A4 layout could not be loaded.");
+          }
+        });
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
     };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
+  }, [layoutRequest, registry, scope]);
 
-  const handleSealPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === "mouse") return;
-    const drag = sealDragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
+  const deliveryMutation = useMutation({
+    mutationFn: async (employee: LetterEmployee) => {
+      const pdfSealImage = includeSeal && sealImage ? await normalizeSealDataUrl(sealImage) : null;
+      const design = buildLetterDesign(pdfSealImage, includeSeal);
+      const serialized = JSON.stringify(design);
+      if (deliveryAttempt.current?.employeeId !== employee.id || deliveryAttempt.current.design !== serialized) {
+        const randomBytes = crypto.getRandomValues(new Uint8Array(16));
+        const key = Array.from(randomBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+        deliveryAttempt.current = { employeeId: employee.id, design: serialized, key };
+      }
 
-    updateSealPositionFromClient(event.clientX, event.clientY, drag.offsetX, drag.offsetY);
-  };
-
-  const handleSealPointerEnd = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === "mouse") return;
-    if (sealDragRef.current?.pointerId !== event.pointerId) return;
-    sealDragRef.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  };
-
-  const handleSealMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (!sealPosition || event.button !== 0) return;
-
-    event.preventDefault();
-    const sealBounds = event.currentTarget.getBoundingClientRect();
-    const offsetX = event.clientX - sealBounds.left;
-    const offsetY = event.clientY - sealBounds.top;
-
-    const handleMouseMove = (moveEvent: MouseEvent) => {
-      updateSealPositionFromClient(moveEvent.clientX, moveEvent.clientY, offsetX, offsetY);
-    };
-    const handleMouseUp = () => {
-      document.removeEventListener("mousemove", handleMouseMove);
-      document.removeEventListener("mouseup", handleMouseUp);
-    };
-
-    document.addEventListener("mousemove", handleMouseMove);
-    document.addEventListener("mouseup", handleMouseUp, { once: true });
-  };
-
-  const updateSealSizeFromClient = (clientX: number) => {
-    const canvas = letterCanvasRef.current;
-    if (!canvas || !sealPosition) return;
-
-    const canvasBounds = canvas.getBoundingClientRect();
-    if (canvasBounds.width === 0) return;
-
-    const sealLeft = canvasBounds.left + (sealPosition.x / 100) * canvasBounds.width;
-    changeSealSize(((clientX - sealLeft) / canvasBounds.width) * 210);
-  };
-
-  const handleSealResizePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    sealResizePointerRef.current = event.pointerId;
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-
-  const handleSealResizePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (sealResizePointerRef.current !== event.pointerId) return;
-    event.preventDefault();
-    event.stopPropagation();
-    updateSealSizeFromClient(event.clientX);
-  };
-
-  const handleSealResizePointerEnd = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (sealResizePointerRef.current !== event.pointerId) return;
-    event.preventDefault();
-    event.stopPropagation();
-    sealResizePointerRef.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  };
-
-  const updateSealRotationFromClient = (
-    clientX: number,
-    clientY: number,
-    centerX: number,
-    centerY: number,
-    angleOffset: number,
-    snap: boolean,
-  ) => {
-    const pointerAngle = (Math.atan2(clientY - centerY, clientX - centerX) * 180) / Math.PI;
-    const nextRotation = pointerAngle + angleOffset;
-    setSealRotationDeg(
-      normalizeDegrees(snap ? Math.round(nextRotation / 15) * 15 : nextRotation),
-    );
-  };
-
-  const handleSealRotationPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const sealBounds = event.currentTarget.parentElement?.getBoundingClientRect();
-    if (!sealBounds) return;
-
-    const centerX = sealBounds.left + sealBounds.width / 2;
-    const centerY = sealBounds.top + sealBounds.height / 2;
-    const pointerAngle =
-      (Math.atan2(event.clientY - centerY, event.clientX - centerX) * 180) / Math.PI;
-    sealRotationPointerRef.current = {
-      pointerId: event.pointerId,
-      centerX,
-      centerY,
-      angleOffset: sealRotationDeg - pointerAngle,
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-
-  const handleSealRotationPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    const rotation = sealRotationPointerRef.current;
-    if (!rotation || rotation.pointerId !== event.pointerId) return;
-
-    event.preventDefault();
-    event.stopPropagation();
-    updateSealRotationFromClient(
-      event.clientX,
-      event.clientY,
-      rotation.centerX,
-      rotation.centerY,
-      rotation.angleOffset,
-      event.shiftKey,
-    );
-  };
-
-  const handleSealRotationPointerEnd = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (sealRotationPointerRef.current?.pointerId !== event.pointerId) return;
-    event.preventDefault();
-    event.stopPropagation();
-    sealRotationPointerRef.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  };
-
-  const prepareLetterForOutput = async () => {
-    const element = document.getElementById("hr-printable-letter");
-    if (!element) throw new Error("The letter preview is not available.");
-    if (!brandAssetsReady) {
-      throw new Error("Organization branding is still loading. Try Print again in a moment.");
-    }
-
-    element.classList.add("letter-exporting");
-    await new Promise<void>((resolve) =>
-      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()))
-    );
-    await waitForDocumentImages(element);
-
-    return element;
-  };
-
-  const handlePrint = async () => {
-    setIsDocumentBusy(true);
-    try {
-      const element = await prepareLetterForOutput();
-      window.addEventListener(
-        "afterprint",
-        () => {
-          element.classList.remove("letter-exporting");
-          setIsDocumentBusy(false);
-        },
-        { once: true }
-      );
-      window.print();
-      window.setTimeout(() => {
-        element.classList.remove("letter-exporting");
-        setIsDocumentBusy(false);
-      }, 1_500);
-    } catch (error) {
-      setIsDocumentBusy(false);
-      toast.error(error instanceof Error ? error.message : "Unable to prepare the letter for printing.");
-    }
-  };
-
-  const handleDownloadPdf = async () => {
-    setIsDocumentBusy(true);
-    try {
-      toast.info("Generating official A4 PDF letter…");
-      const pdfSealImage =
-        includeSeal && sealImage ? await normalizeSealDataUrl(sealImage) : null;
-      const response = await fetch(`${getBackendApiRoot()}/hr/forms/pdf`, {
+      await hrFetch(`/forms/employees/${employee.id}/send`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/pdf",
-          ...getAuthHeaders(),
-          ...getTenantHeaders(),
-        },
+        headers: getTenantHeaders(),
         body: JSON.stringify({
-          template_name:
-            templates.find((template) => template.id === selectedTemplate)?.name || "HR Letter",
-          body_html: editorContent,
-          letter_date: letterDate,
-          reference_code: referenceCode,
-          signer_name: signerName,
-          signer_title: signerTitle,
-          signature_image: signerImage,
-          include_seal: includeSeal,
-          seal_image: pdfSealImage,
-          seal_size_mm: pdfSealImage ? sealSizeMm : null,
-          seal_position_x: pdfSealImage ? sealPosition?.x ?? null : null,
-          seal_position_y: pdfSealImage ? sealPosition?.y ?? null : null,
-          seal_rotation_deg: pdfSealImage ? sealRotationDeg : null,
+          ...design,
+          employee_number: employee.number,
+          letter_request_id: letterRequest?.id,
+          delivery_key: deliveryAttempt.current.key,
         }),
       });
+    },
+    onSuccess: (_, employee) => {
+      setDeliveryOpen(false);
+      toast.success(`Letter sent to ${employee.name}’s profile. Hive notified them.`);
+      void queryClient.invalidateQueries({ queryKey: ["hr-employee-profile", scope, String(employee.id)] });
+      onRequestFulfilled?.();
+    },
+    onError: (error) => setDeliveryError(error.message),
+  });
 
-      if (!response.ok) {
-        const errorPayload = await response.json().catch(() => null);
-        throw new Error(errorPayload?.message || "The server could not generate the PDF.");
+  const handleDownloadPdf = async (mode: "download" | "save" | "print" = "download") => {
+    if (fieldFormRef.current && !fieldFormRef.current.reportValidity()) return;
+    const preview = mode === "print" ? window.open("", "_blank") : null;
+    if (preview) preview.opener = null;
+    setIsDocumentBusy(true);
+    try {
+      const pdfSealImage =
+        includeSeal && sealImage ? await normalizeSealDataUrl(sealImage) : null;
+      const design = buildLetterDesign(pdfSealImage, includeSeal);
+      if (mode === "save" && onFile) {
+        await onFile(design);
+        return;
       }
-
-      const blob = await response.blob();
-      if (blob.type !== "application/pdf" || blob.size === 0) {
-        throw new Error("The server returned an invalid PDF file.");
-      }
-
-      const contentDisposition = response.headers.get("Content-Disposition") || "";
+      const { blob, contentDisposition } = await requestLetterPdf(registry, JSON.stringify(design));
       const filenameMatch = contentDisposition.match(/filename="?([^";]+)"?/i);
       const filename =
         filenameMatch?.[1] ||
         `Official_Letter_${selectedTemplate}_${referenceCode.replaceAll("/", "-")}.pdf`;
       const objectUrl = URL.createObjectURL(blob);
+      if (preview && !preview.closed) {
+        preview.location.replace(objectUrl);
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+        return;
+      }
       setGeneratedPdf({ url: objectUrl, filename });
       window.requestAnimationFrame(() => {
         document.getElementById("hr-generated-pdf-download")?.click();
@@ -1428,11 +1465,63 @@ export function HrFormsPanel() {
 
       toast.success("A4 PDF is ready with the organization letterhead.");
     } catch (error) {
+      preview?.close();
       toast.error(error instanceof Error ? error.message : "Unable to generate the PDF.");
     } finally {
       setIsDocumentBusy(false);
     }
   };
+
+  const watermarkLayer = watermarkImage && (
+    <div className="pointer-events-none absolute inset-x-0 top-0 aspect-[210/297] overflow-hidden">
+      <img
+        src={watermarkImage}
+        alt=""
+        draggable={false}
+        className="letter-watermark absolute aspect-square -translate-x-1/2 -translate-y-1/2 object-contain"
+        style={{
+          ...artworkStyle(watermarkPosition, watermarkSize),
+          transform: `rotate(${watermarkRotation}deg)`,
+          opacity: watermarkOpacity / 100,
+        }}
+      />
+    </div>
+  );
+  const artworkControls = (
+    <>
+      {watermarkImage && (
+        <LetterArtwork
+          name="watermark"
+          position={watermarkPosition}
+          size={watermarkSize}
+          rotation={watermarkRotation}
+          onMove={updateWatermarkPosition}
+          onResize={(size) => setWatermarkSize(Math.round(clampNumber(size, 15, 100)))}
+          onRotate={(degrees) => setWatermarkRotation(normalizeDegrees(degrees))}
+        />
+      )}
+      {includeSeal && sealImage && sealPosition && !sealAnchor && (
+        <LetterArtwork
+          name="seal"
+          position={{ x: sealCenterX, y: sealCenterY }}
+          size={sealSizeMm / 210 * 100}
+          rotation={sealRotationDeg}
+          onMove={updateSealCenter}
+          onMoveEnd={anchorSealIfBesideSigner}
+          onResize={(size) => changeSealSize(size / 100 * 210)}
+          onRotate={(degrees) => setSealRotationDeg(normalizeDegrees(degrees))}
+        >
+          <img
+            src={sealImage}
+            alt={`${brand?.app_title || "Organization"} official seal`}
+            draggable={false}
+            className="pointer-events-none h-full w-full object-contain"
+            style={{ transform: sealTransform }}
+          />
+        </LetterArtwork>
+      )}
+    </>
+  );
 
   return (
     <Card className="border-slate-300 dark:border-slate-700">
@@ -1441,27 +1530,48 @@ export function HrFormsPanel() {
           <div>
             <h2 className="text-xl font-black flex items-center gap-2">
               <FileText aria-hidden="true" className="h-5 w-5 text-amber-500" />
-              HR Form Templates & Official Letter Generator
+              {registry ? "Letter designer" : "HR Form Templates & Official Letter Generator"}
             </h2>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
               Interactive Rich Text Editor for HR documents with digital signature & official company stamp.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {onFile && (
+              <Button type="button" disabled={isDocumentBusy} onClick={() => void handleDownloadPdf("save")}>
+                Save designed draft
+              </Button>
+            )}
             <Button
               type="button"
-              onClick={() => setIsNewLetterOpen(true)}
+              onClick={() => {
+                setSaveCurrentTemplate(false);
+                setIsNewLetterOpen(true);
+              }}
               className="h-11 bg-slate-900 font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white"
             >
               <FilePlus2 aria-hidden="true" className="mr-2 h-4 w-4" />
               New letter
             </Button>
+            {canDesignFields && (
+              <Button type="button" variant="outline" disabled={createLetterTemplateMutation.isPending} onClick={() => {
+                if (currentTemplate) {
+                  createLetterTemplateMutation.mutate({ id: currentTemplate.id, version: currentTemplate.version, title: currentTemplate.title, body_html: editorContent, fields: letterFields, artwork: buildLetterArtwork(sealImage, includeSeal) });
+                } else {
+                  setSaveCurrentTemplate(true);
+                  setNewLetterTitle("");
+                  setIsNewLetterOpen(true);
+                }
+              }}>
+                {currentTemplate ? "Save template changes" : "Save as reusable template"}
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
               disabled={isDocumentBusy}
               onClick={() => {
-                setEditorContent(getInitialContent(selectedTemplate, employeeName, employeeId, positionTitle, salaryAmount));
+                setEditorContent(getInitialContent(selectedTemplate));
                 toast.info("Template content reset.");
               }}
             >
@@ -1469,7 +1579,7 @@ export function HrFormsPanel() {
             </Button>
             <Button
               type="button"
-              onClick={handleDownloadPdf}
+              onClick={() => void handleDownloadPdf()}
               disabled={isDocumentBusy}
               className="bg-emerald-700 font-bold text-white hover:bg-emerald-800"
             >
@@ -1478,20 +1588,81 @@ export function HrFormsPanel() {
             </Button>
             <Button
               type="button"
-              onClick={handlePrint}
-              disabled={isDocumentBusy || !brandAssetsReady}
-              title={printBlockedReason ?? undefined}
-              aria-describedby={printBlockedReason ? "hr-print-blocked-reason" : undefined}
+              onClick={() => void handleDownloadPdf("print")}
+              disabled={isDocumentBusy}
               className="bg-amber-400 font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-60"
             >
               <Printer aria-hidden="true" className="mr-2 h-4 w-4" />
-              {printBlockedReason ? "Preparing print…" : "Print Letter (A4)"}
+              Print Letter (A4)
             </Button>
-            {printBlockedReason ? (
-              <p id="hr-print-blocked-reason" className="basis-full text-xs font-medium text-amber-700 dark:text-amber-300">
-                {printBlockedReason}
-              </p>
-            ) : null}
+            {canDeliverLetter && (
+              <Dialog open={deliveryOpen} onOpenChange={(open) => {
+                if (deliveryMutation.isPending) return;
+                if (open) {
+                  if (fieldFormRef.current && !fieldFormRef.current.reportValidity()) return;
+                  const missing = [
+                    { key: "system_position", value: positionTitle, id: "tpl-pos", label: "Position" },
+                    { key: "system_salary", value: salaryAmount, id: "tpl-sal", label: "Gross Salary" },
+                  ].find(({ key, value }) => !value.trim() && editorContent.includes(letterFieldToken(key)));
+                  if (missing) {
+                    toast.error(`Enter ${missing.label} before sending this letter.`);
+                    document.getElementById(missing.id)?.focus();
+                    return;
+                  }
+                }
+                setDeliveryError(null);
+                setDeliveryOpen(open);
+              }}>
+                <DialogTrigger asChild>
+                  <Button
+                    type="button"
+                    disabled={!recipient || isDocumentBusy}
+                    className="h-auto min-h-9 whitespace-normal bg-slate-900 text-white hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white dark:focus-visible:outline-blue-300"
+                  >
+                    Send to employee profile
+                  </Button>
+                </DialogTrigger>
+                <DialogContent
+                  showCloseButton={false}
+                  onOpenAutoFocus={(event) => {
+                    event.preventDefault();
+                    deliveryTitleRef.current?.focus();
+                  }}
+                >
+                  <DialogHeader>
+                    <DialogTitle ref={deliveryTitleRef} tabIndex={-1}>Send to employee profile</DialogTitle>
+                    <DialogDescription className="text-slate-700 dark:text-slate-300">
+                      Send letter {referenceCode} to <strong>{recipient?.name} ({recipient?.number})</strong>.
+                      The employee can download it from Attached Files &amp; Documents.
+                    </DialogDescription>
+                  </DialogHeader>
+                  {deliveryError && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{deliveryError}</p>}
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      aria-disabled={deliveryMutation.isPending}
+                      className="aria-disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 dark:focus-visible:outline-blue-300"
+                      onClick={() => { if (!deliveryMutation.isPending) setDeliveryOpen(false); }}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      aria-disabled={deliveryMutation.isPending}
+                      className="bg-slate-900 text-white hover:bg-slate-800 aria-disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white dark:focus-visible:outline-blue-300"
+                      onClick={() => {
+                        if (!recipient || deliveryMutation.isPending) return;
+                        setDeliveryError(null);
+                        deliveryMutation.mutate(recipient);
+                      }}
+                    >
+                      {deliveryMutation.isPending ? "Sending letter…" : "Send letter"}
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            )}
             {generatedPdf ? (
               <Button asChild type="button" variant="outline">
                 <a
@@ -1510,6 +1681,26 @@ export function HrFormsPanel() {
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)]">
           {/* TEMPLATE & PARAMETER SIDEBAR */}
           <div className="min-w-0 space-y-4">
+            {!registry && (
+              <>
+                <fieldset className="space-y-3 rounded-xl border border-slate-500 p-3 dark:border-slate-400">
+                  <legend className="px-1 text-sm font-bold">Letter heading</legend>
+                  <label className="block space-y-1 text-sm">
+                    <span>Subject (optional)</span>
+                    <Input value={letterSubject} maxLength={255} onChange={(event) => setLetterSubject(event.target.value)} />
+                  </label>
+                  <label className="block space-y-1 text-sm">
+                    <span>To (optional)</span>
+                    <Input value={letterRecipient} maxLength={255} onChange={(event) => setLetterRecipient(event.target.value)} />
+                  </label>
+                  <label className="block space-y-1 text-sm">
+                    <span>In reply to (optional)</span>
+                    <Input value={replyReference} maxLength={255} onChange={(event) => setReplyReference(event.target.value)} />
+                  </label>
+                </fieldset>
+                <LetterCorrespondenceFields scope={scope} value={correspondence} onChange={setCorrespondence} />
+              </>
+            )}
             <div className="space-y-2">
               <h3 className="text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
                 Available HR templates
@@ -1547,14 +1738,38 @@ export function HrFormsPanel() {
             </div>
 
             <div className="space-y-3 rounded-xl border p-4 bg-slate-50 dark:bg-slate-900">
-              <Label className="text-xs font-bold uppercase">Pre-fill Parameters</Label>
+              <h3 className="text-xs font-bold uppercase">Pre-fill Parameters</h3>
+              {canDeliverLetter && !letterRequest && (
+                <div className="space-y-1">
+                  <LetterSignerPicker
+                    registry={false}
+                    scope={scope}
+                    recipients
+                    label={recipient ? `Recipient: ${recipient.name} (${recipient.number})` : "Select employee recipient"}
+                    onSelect={(employee) => {
+                      if (employeeName !== employee.name || employeeId !== employee.number) {
+                        setPositionTitle(employee.title ?? "");
+                        setSalaryAmount("");
+                      }
+                      setEmployeeName(employee.name);
+                      setEmployeeId(employee.number);
+                      setRecipient(employee);
+                    }}
+                  />
+                  <p className="text-xs text-slate-700 dark:text-slate-300">
+                    Select an employee with a linked Hive account to send this letter to their profile.
+                  </p>
+                </div>
+              )}
               <div>
                 <Label htmlFor="tpl-emp">Employee Name</Label>
                 <Input
                   id="tpl-emp"
                   value={employeeName}
+                  readOnly={Boolean(letterRequest)}
                   onChange={(e) => {
                     setEmployeeName(e.target.value);
+                    setRecipient(null);
                   }}
                   className="h-9 text-xs"
                 />
@@ -1564,8 +1779,10 @@ export function HrFormsPanel() {
                 <Input
                   id="tpl-id"
                   value={employeeId}
+                  readOnly={Boolean(letterRequest)}
                   onChange={(e) => {
                     setEmployeeId(e.target.value);
+                    setRecipient(null);
                   }}
                   className="h-9 text-xs"
                 />
@@ -1658,6 +1875,27 @@ export function HrFormsPanel() {
                 </p>
               </div>
 
+              {(canDesignFields || letterFields.length > 0) && (
+                <div className="border-t pt-3">
+                  <LetterFieldsPanel
+                    fields={letterFields}
+                    values={fieldValues}
+                    canDesign={canDesignFields}
+                    inputForm={fieldFormRef}
+                    onAdd={(field) => {
+                      setLetterFields((fields) => [...fields, field]);
+                      letterEditorRef.current?.insertLetterField(field.key);
+                    }}
+                    onInsert={(field) => letterEditorRef.current?.insertLetterField(field.key)}
+                    onRemove={(field) => {
+                      setLetterFields((fields) => fields.filter((item) => item.key !== field.key));
+                      setEditorContent((html) => html.replaceAll(letterFieldToken(field.key), ""));
+                    }}
+                    onValue={(key, value) => setFieldValues((current) => ({ ...current, [key]: value }))}
+                  />
+                </div>
+              )}
+
               <section
                 aria-labelledby="authorization-prefill-heading"
                 className="space-y-3 border-t border-slate-400 pt-4 dark:border-slate-500"
@@ -1673,38 +1911,15 @@ export function HrFormsPanel() {
                     Prefill the signer, signature, and organization seal used in the letter preview and exports.
                   </p>
                 </div>
-              <div>
-                <Label htmlFor="wf-signer">Select Signer from Workflow Approvers</Label>
-                <select
-                  id="wf-signer"
-                  onChange={(e) => {
-                    const signer = workflowSignerOptions.find((option) => option.value === e.target.value);
-                    if (signer) {
-                      setSignerName(signer.name);
-                      setSignerTitle(signer.title);
-                      toast.success("Workflow signer selected.");
-                    }
-                  }}
-                  className="h-11 w-full rounded-md border border-slate-500 bg-background px-2 text-xs font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-slate-700 dark:border-slate-400 dark:focus-visible:ring-amber-300"
-                  defaultValue=""
-                >
-                  <option value="" disabled>
-                    {workflowApproversQuery.isLoading ? "Loading workflow approvers…" : "Choose an approver"}
-                  </option>
-                  {workflowSignerOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.name} ({option.title})
-                    </option>
-                  ))}
-                </select>
-                {!workflowApproversQuery.isLoading && workflowSignerOptions.length === 0 ? (
-                  <p className="mt-1 text-xs text-red-700 dark:text-red-300">
-                    {workflowApproversQuery.isError
-                      ? "Could not load approval roles. Type the signer name below, or open Workflow → Approval Roles."
-                      : "No users are assigned to an active approval role. Add people under Workflow → Approval Roles, or type the signer name below."}
-                  </p>
-                ) : null}
-              </div>
+              <LetterSignerPicker
+                registry={registry}
+                scope={scope}
+                onSelect={(signer) => {
+                  setSignerName(signer.name);
+                  setSignerTitle(signer.title ?? "");
+                  setSignerImage(null);
+                }}
+              />
 
               <div>
                 <Label htmlFor="sig-name">Signer Name</Label>
@@ -1763,9 +1978,8 @@ export function HrFormsPanel() {
                   <p id="seal-controls-heading" className="text-sm font-black">
                     Organization seal image
                   </p>
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                    Configure the seal here or use the contained resize and rotation handles
-                    directly in the letter preview.
+                  <p id="seal-position-help" className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                    Place the seal beside the signer or adjust it freely on the A4 print layout.
                   </p>
                 </div>
                 {sealImage ? (
@@ -1794,6 +2008,7 @@ export function HrFormsPanel() {
                           onClick={() => {
                             setSealImage(null);
                             setSealPosition(null);
+                            setSealAnchor(null);
                           }}
                         >
                           Remove custom seal
@@ -1903,7 +2118,7 @@ export function HrFormsPanel() {
                         </div>
                       </div>
 
-                      <div className="space-y-3">
+                      <div className="space-y-3 border-t border-slate-400 pt-3 dark:border-slate-600">
                         <div className="space-y-1">
                           <Label htmlFor="seal-horizontal" className="text-xs font-bold">
                             Horizontal position
@@ -1914,6 +2129,7 @@ export function HrFormsPanel() {
                             min={0}
                             max={sealMaxX}
                             step={0.25}
+                            disabled={!includeSeal || !sealPosition || Boolean(sealAnchor)}
                             value={sealPosition?.x ?? 0}
                             onChange={(event) =>
                               setSealPosition((current) => ({
@@ -1935,6 +2151,7 @@ export function HrFormsPanel() {
                             min={0}
                             max={sealMaxY}
                             step={0.25}
+                            disabled={!includeSeal || !sealPosition || Boolean(sealAnchor)}
                             value={sealPosition?.y ?? 0}
                             onChange={(event) =>
                               setSealPosition((current) => ({
@@ -1952,8 +2169,24 @@ export function HrFormsPanel() {
                         <Button
                           type="button"
                           variant="outline"
+                          className="whitespace-normal"
+                          disabled={!includeSeal}
+                          onClick={() => {
+                            if (showPrintLayout && sealAnchor) setPrintLayoutPdf(null);
+                            setSealAnchor(null);
+                            openPrintLayout();
+                          }}
+                        >
+                          Position seal on printed page
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
                           className="h-auto min-h-11 w-full whitespace-normal border-slate-600 px-3 py-2 text-xs font-bold dark:border-slate-300"
-                          onClick={() => setSealPosition(null)}
+                          onClick={() => {
+                            setSealPosition(null);
+                            setSealAnchor("signer");
+                          }}
                         >
                           <Move aria-hidden="true" className="mr-2 h-4 w-4 shrink-0" />
                           Reset position
@@ -1972,17 +2205,17 @@ export function HrFormsPanel() {
                         </Button>
                       </div>
                       <p
-                        id="seal-position-help"
                         className="text-xs font-medium leading-relaxed text-slate-700 dark:text-slate-200"
                       >
-                        Use these controls or the handles in the letter preview. Print and PDF
-                        use the same size, rotation, and position.
+                        Printing and PDF downloads use the selected size, rotation, and position.
                       </p>
                     </div>
                   </div>
                 ) : (
                   <p className="text-xs text-slate-600 dark:text-slate-300">
-                    No uploaded seal selected. The generated organization stamp will be used.
+                    {registry
+                      ? "Select your institution’s seal to include it in the letter."
+                      : "No uploaded seal selected. The generated organization stamp will be used."}
                   </p>
                 )}
                 <Button
@@ -2008,57 +2241,75 @@ export function HrFormsPanel() {
                   Include Official Company Seal / Stamp
                 </Label>
               </div>
+              <fieldset className="space-y-3 rounded-xl border border-slate-500 p-3 dark:border-slate-400">
+                <legend className="px-1 text-sm font-bold">Page watermark</legend>
+                <div className="space-y-1">
+                  <Label htmlFor="watermark-text">Watermark text</Label>
+                  <Input
+                    id="watermark-text"
+                    value={watermarkText}
+                    maxLength={100}
+                    onChange={(event) => {
+                      const text = event.target.value;
+                      setWatermarkText(text);
+                      setWatermarkImage(textWatermarkImage(text));
+                    }}
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11 w-full whitespace-normal"
+                  onClick={() => setFilePickerPurpose("watermark")}
+                >
+                  <FolderOpen aria-hidden="true" className="mr-2 h-4 w-4" />
+                  {watermarkImage ? "Replace with artwork from File Manager" : "Choose watermark from File Manager"}
+                </Button>
+                {watermarkImage && (
+                  <>
+                    <div>
+                      <Label htmlFor="watermark-size">Watermark size</Label>
+                      <input
+                        id="watermark-size"
+                        type="range"
+                        min={15}
+                        max={100}
+                        value={watermarkSize}
+                        aria-valuetext={`${watermarkSize}% of page width`}
+                        onChange={(event) => setWatermarkSize(Number(event.target.value))}
+                        className="h-10 w-full accent-cyan-800 focus-visible:ring-2 focus-visible:ring-slate-700 dark:accent-cyan-300 dark:focus-visible:ring-amber-300"
+                      />
+                      <output htmlFor="watermark-size" className="text-xs">{watermarkSize}% of page width</output>
+                    </div>
+                    <div>
+                      <Label htmlFor="watermark-opacity">Watermark opacity</Label>
+                      <input
+                        id="watermark-opacity"
+                        type="range"
+                        min={5}
+                        max={30}
+                        value={watermarkOpacity}
+                        aria-valuetext={`${watermarkOpacity}%`}
+                        onChange={(event) => setWatermarkOpacity(Number(event.target.value))}
+                        className="h-10 w-full accent-cyan-800 focus-visible:ring-2 focus-visible:ring-slate-700 dark:accent-cyan-300 dark:focus-visible:ring-amber-300"
+                      />
+                      <output htmlFor="watermark-opacity" className="text-xs">{watermarkOpacity}%</output>
+                    </div>
+                    <Button type="button" variant="outline" onClick={() => {
+                      setWatermarkText("");
+                      setWatermarkImage(null);
+                    }}>
+                      Remove watermark
+                    </Button>
+                  </>
+                )}
+              </fieldset>
               </section>
             </div>
           </div>
 
           {/* PRINT-ONLY & A4 SPECIFIC STYLES */}
           <style dangerouslySetInnerHTML={{ __html: `
-            @page {
-              size: A4 portrait;
-              margin: 0;
-            }
-            #hr-printable-letter .letter-rendered-body {
-              display: none;
-            }
-            #hr-printable-letter.letter-exporting {
-              border: 0 !important;
-              border-radius: 0 !important;
-              box-shadow: none !important;
-            }
-            #hr-printable-letter.letter-exporting .letter-editor-chrome {
-              display: none !important;
-            }
-            #hr-printable-letter.letter-exporting .letter-rendered-body {
-              display: block !important;
-              flex: none !important;
-            }
-            #hr-printable-letter.letter-exporting .letter-screen-only,
-            #hr-printable-letter.letter-exporting .letter-export-hidden {
-              display: none !important;
-            }
-            #hr-printable-letter .letter-signature-image,
-            #hr-printable-letter .letter-seal-image {
-              display: block;
-              visibility: visible;
-              opacity: 1;
-            }
-            #hr-printable-letter.letter-exporting .letter-seal-positioner {
-              display: block !important;
-              width: var(--seal-print-size) !important;
-              height: var(--seal-print-size) !important;
-              background: transparent !important;
-              box-shadow: none !important;
-              cursor: default !important;
-              outline: 0 !important;
-            }
-            #hr-printable-letter.letter-exporting .letter-seal-rotated,
-            #hr-printable-letter.letter-exporting .letter-seal-image {
-              display: block !important;
-              width: 100% !important;
-              height: 100% !important;
-              object-fit: contain !important;
-            }
             #hr-printable-letter .letter-rendered-body p {
               margin: 0 0 1rem;
             }
@@ -2078,150 +2329,55 @@ export function HrFormsPanel() {
             #hr-printable-letter .letter-rendered-body ol {
               list-style: decimal;
             }
-            @media print {
-              html, body {
-                width: 210mm !important;
-                height: 297mm !important;
-                margin: 0 !important;
-                padding: 0 !important;
-                background: white !important;
-              }
-              body * {
-                visibility: hidden !important;
-              }
-              #hr-printable-letter, #hr-printable-letter * {
-                visibility: visible !important;
-              }
-              #hr-printable-letter {
-                position: fixed !important;
-                left: 0 !important;
-                top: 0 !important;
-                width: 210mm !important;
-                height: 297mm !important;
-                min-height: 0 !important;
-                margin: 0 !important;
-                padding: 0 !important;
-                border: none !important;
-                border-radius: 0 !important;
-                box-shadow: none !important;
-                background: white !important;
-                color: black !important;
-                box-sizing: border-box !important;
-                overflow: hidden !important;
-                -webkit-print-color-adjust: exact !important;
-                print-color-adjust: exact !important;
-              }
-              #hr-printable-letter .letter-editor-chrome,
-              #hr-printable-letter .letter-screen-only,
-              #hr-printable-letter .letter-export-hidden {
-                display: none !important;
-              }
-              #hr-printable-letter .letter-rendered-body {
-                display: block !important;
-                flex: none !important;
-              }
-              #hr-printable-letter > header,
-              #hr-printable-letter .letter-metadata {
-                display: block !important;
-                visibility: visible !important;
-                opacity: 1 !important;
-                position: relative !important;
-                z-index: 2 !important;
-              }
-              #hr-printable-letter .letter-metadata,
-              #hr-printable-letter .letter-metadata * {
-                color: #020617 !important;
-              }
-              #hr-printable-letter .letter-metadata dd {
-                border-bottom-color: #0e7490 !important;
-              }
-              #hr-printable-letter .letter-signature-image,
-              #hr-printable-letter .letter-seal-image {
-                display: block !important;
-                visibility: visible !important;
-                opacity: 1 !important;
-                break-inside: avoid !important;
-              }
-              #hr-printable-letter .letter-seal-positioner {
-                display: block !important;
-                width: var(--seal-print-size) !important;
-                height: var(--seal-print-size) !important;
-                background: transparent !important;
-                box-shadow: none !important;
-                cursor: default !important;
-                outline: 0 !important;
-              }
-              #hr-printable-letter .letter-seal-rotated,
-              #hr-printable-letter .letter-seal-image {
-                display: block !important;
-                width: 100% !important;
-                height: 100% !important;
-                object-fit: contain !important;
-              }
-            }
           ` }} />
 
-          {/* EDITABLE RICH TEXT A4 DOCUMENT CANVAS */}
+          <div className="min-w-0 space-y-3">
+            <div className="mx-auto flex max-w-[210mm] gap-2">
+              <Button type="button" variant={showPrintLayout ? "outline" : "default"} aria-pressed={!showPrintLayout} onClick={() => setShowPrintLayout(false)}>
+                Edit letter
+              </Button>
+              <Button type="button" variant={showPrintLayout ? "default" : "outline"} aria-pressed={showPrintLayout} onClick={openPrintLayout}>
+                A4 print layout
+              </Button>
+            </div>
+            {showPrintLayout && (
+              <>
+                <p className="mx-auto max-w-[210mm] text-sm">
+                  {sealAnchor && includeSeal
+                    ? "The seal follows the signer wherever the signature appears."
+                    : "Place the seal and watermark on the first printed page."}
+                </p>
+                <div
+                  role="group"
+                  aria-label={sealAnchor && includeSeal ? "A4 signer page" : "First A4 print page"}
+                  className="relative isolate mx-auto aspect-[210/297] w-full max-w-[210mm] overflow-hidden bg-white text-slate-950 shadow-xl ring-1 ring-slate-500"
+                >
+                  {printLayoutError ? (
+                    <p role="alert" className="p-4 text-sm">{printLayoutError}</p>
+                  ) : printLayoutPdf ? (
+                    <>
+                      {watermarkLayer}
+                      <LetterPrintLayout pdf={printLayoutPdf} signerPage={Boolean(sealAnchor && includeSeal)} />
+                      <div className="pointer-events-none absolute inset-0 z-20">{artworkControls}</div>
+                    </>
+                  ) : (
+                    <p role="status" className="p-4 text-sm">Preparing the A4 page…</p>
+                  )}
+                </div>
+              </>
+            )}
           <article
-            ref={letterCanvasRef}
             id="hr-printable-letter"
+            hidden={showPrintLayout}
             aria-label={`${templates.find((template) => template.id === selectedTemplate)?.name || "HR letter"} preview`}
-            className="relative mx-auto flex h-[297mm] w-full min-w-0 max-w-[210mm] flex-col overflow-hidden rounded-2xl border border-slate-300 bg-white text-slate-950 shadow-2xl"
+            className={cn("relative isolate mx-auto min-h-[297mm] w-full min-w-0 max-w-[210mm] flex-col rounded-2xl border border-slate-300 bg-white text-slate-950 shadow-2xl", !showPrintLayout && "flex")}
           >
-            {includeSeal && sealImage && sealPosition ? (
-              <div
-                className="letter-seal-positioner absolute z-20 cursor-move touch-none select-none"
-                style={{
-                  left: `${sealPosition.x}%`,
-                  top: `${sealPosition.y}%`,
-                  width: `${(sealSizeMm / 210) * 100}%`,
-                  height: `${(sealSizeMm / 297) * 100}%`,
-                  "--seal-print-size": `${sealSizeMm}mm`,
-                } as React.CSSProperties}
-                onMouseDown={handleSealMouseDown}
-                onPointerDown={handleSealPointerDown}
-                onPointerMove={handleSealPointerMove}
-                onPointerUp={handleSealPointerEnd}
-                onPointerCancel={handleSealPointerEnd}
-                title="Drag to reposition the organization seal"
-              >
-                <div
-                  className="letter-seal-rotated h-full w-full origin-center"
-                  style={{ transform: `rotate(${sealRotationDeg}deg)` }}
-                >
-                  <img
-                    src={sealImage}
-                    alt={`${brand?.app_title || "Organization"} official seal`}
-                    draggable={false}
-                    className="letter-seal-image pointer-events-none h-full w-full object-contain"
-                  />
-                </div>
-                <div
-                  aria-hidden="true"
-                  className="letter-screen-only absolute left-1 top-1 z-30 flex h-11 w-11 cursor-grab touch-none items-center justify-center rounded-lg border-2 border-white bg-cyan-900 text-white shadow-lg active:cursor-grabbing"
-                  onMouseDown={(event) => event.stopPropagation()}
-                  onPointerDown={handleSealRotationPointerDown}
-                  onPointerMove={handleSealRotationPointerMove}
-                  onPointerUp={handleSealRotationPointerEnd}
-                  onPointerCancel={handleSealRotationPointerEnd}
-                  title="Drag to rotate the organization seal. Hold Shift to snap to 15-degree increments."
-                >
-                  <RotateCw aria-hidden="true" className="h-5 w-5" />
-                </div>
-                <div
-                  aria-hidden="true"
-                  className="letter-screen-only absolute bottom-1 right-1 z-30 flex h-11 w-11 cursor-nwse-resize touch-none items-center justify-center rounded-lg border-2 border-white bg-cyan-900 text-white shadow-lg"
-                  onMouseDown={(event) => event.stopPropagation()}
-                  onPointerDown={handleSealResizePointerDown}
-                  onPointerMove={handleSealResizePointerMove}
-                  onPointerUp={handleSealResizePointerEnd}
-                  onPointerCancel={handleSealResizePointerEnd}
-                  title="Drag to resize the organization seal"
-                >
-                  <span className="h-5 w-5 rounded-sm border-b-[3px] border-r-[3px] border-white" />
-                </div>
-              </div>
-            ) : null}
+            <div className="pointer-events-none absolute inset-0 -z-10">{watermarkLayer}</div>
+            {registry && <p className="px-5 pt-3 text-xs font-medium text-slate-700">Draft preview</p>}
+
+            <div ref={letterCanvasRef} className="pointer-events-none absolute inset-x-0 top-0 z-20 aspect-[210/297] overflow-hidden rounded-[inherit]">
+              {artworkControls}
+            </div>
 
             <header className="shrink-0">
               {headerImageSrc ? (
@@ -2252,7 +2408,7 @@ export function HrFormsPanel() {
                         {brand?.app_title || "HIVE.OS"}
                       </p>
                       <p className="text-xs font-bold text-cyan-800">
-                        Human Resources Management Department
+                        {registry ? "Institutional Correspondence" : "Human Resources Management Department"}
                       </p>
                     </div>
                   </div>
@@ -2276,24 +2432,38 @@ export function HrFormsPanel() {
             </header>
 
             <div className="flex min-h-0 flex-1 flex-col px-[15mm] pb-4 pt-5">
+              {(heading.letter_sender || heading.letter_recipient || heading.reply_reference || distribution.attention || distribution.recipient_address) && (
+                <div className="mb-4 space-y-1 break-words text-sm">
+                  {heading.letter_sender && <p>From: {heading.letter_sender}</p>}
+                  {heading.letter_recipient && <p>To: {heading.letter_recipient}</p>}
+                  {distribution.attention && <p>Attention: {distribution.attention}</p>}
+                  {distribution.recipient_address && <p className="whitespace-pre-line">{distribution.recipient_address}</p>}
+                  {heading.reply_reference && <p>In reply to: {heading.reply_reference}</p>}
+                </div>
+              )}
               <h3 className="text-center font-sans text-lg font-bold underline">
-                {templates.find((template) => template.id === selectedTemplate)?.name.toUpperCase()}
+                {heading.letter_subject?.trim() || templates.find((template) => template.id === selectedTemplate)?.name.toUpperCase()}
               </h3>
 
-              <div className="letter-editor-chrome mt-4 rounded-xl border border-slate-500 bg-slate-50">
+              <div className={cn("letter-editor-chrome mt-4 rounded-xl border border-slate-500", !watermarkImage && "bg-slate-50")}>
                 <RichTextEditor
                   ref={letterEditorRef}
                   value={editorContent}
                   onChange={setEditorContent}
-                  placeholder="Edit your HR letter body content..."
+                  ariaLabel="Letter text"
+                  placeholder="Edit your letter body content..."
                   appearance="document"
+                  transparentDocument={Boolean(watermarkImage)}
+                  letterFields={fieldDisplay}
                   onOpenMediaPicker={() => setFilePickerPurpose("editor-media")}
                 />
               </div>
-              <div
-                className="letter-rendered-body mt-5 font-serif text-[12.5px] leading-7 text-slate-950"
-                dangerouslySetInnerHTML={{ __html: sanitizeRichText(editorContent) }}
-              />
+              <details className="mt-5">
+                <summary className="cursor-pointer font-medium">Preview filled letter</summary>
+                <div className="letter-rendered-body mt-3 font-serif text-[12.5px] leading-7 text-slate-950"
+                  dangerouslySetInnerHTML={{ __html: sanitizeRichText(renderedContent) }}
+                />
+              </details>
 
               <section
                 ref={authorizationRef}
@@ -2318,19 +2488,20 @@ export function HrFormsPanel() {
                   <p className="font-sans text-sm font-bold">{signerName}</p>
                   <p className="text-xs font-semibold text-slate-700">{signerTitle}</p>
                   <p className="letter-export-hidden font-mono text-[11px] text-slate-600">
-                    Workflow approved · {letterDate}
+                    {registry ? "Prepared" : "Workflow approved"} · {letterDate}
                   </p>
                 </div>
 
-                {includeSeal ? (
+                {includeSeal && (!registry || sealImage) ? (
                   sealImage ? (
-                    sealPosition ? (
+                    sealPosition && !sealAnchor ? (
                       <div aria-hidden="true" className="h-24 w-24 shrink-0" />
                     ) : (
                       <img
                         src={sealImage}
                         alt={`${brand?.app_title || "Organization"} official seal`}
-                        className="letter-seal-image h-24 w-24 object-contain"
+                        className="letter-seal-image aspect-square shrink-0 object-contain"
+                        style={{ width: `${sealSizeMm / 180 * 100}%`, transform: sealTransform }}
                       />
                     )
                   ) : (
@@ -2347,6 +2518,11 @@ export function HrFormsPanel() {
                   )
                 ) : null}
               </section>
+              {(distribution.cc.length > 0 || distribution.enclosures.length > 0) && (
+                <div className="mt-5">
+                  <LetterDistribution value={distribution} />
+                </div>
+              )}
             </div>
 
             <footer className="mt-auto shrink-0">
@@ -2366,6 +2542,7 @@ export function HrFormsPanel() {
               )}
             </footer>
           </article>
+          </div>
         </div>
 
         <Dialog open={isNewLetterOpen} onOpenChange={handleNewLetterDialogChange}>
@@ -2378,11 +2555,12 @@ export function HrFormsPanel() {
           >
             <DialogHeader>
               <DialogTitle ref={newLetterDialogTitleRef} tabIndex={-1}>
-                Create a new letter
+                {saveCurrentTemplate ? "Save as reusable template" : "Create a new letter"}
               </DialogTitle>
               <DialogDescription>
-                Give the letter a name and optional starting text. It will be saved only in
-                this workspace and opened in the existing editor.
+                {saveCurrentTemplate
+                  ? "Name this template. Hive saves the layout and field definitions for reuse."
+                  : "Give the letter a name and optional starting text. It will be saved in this workspace."}
               </DialogDescription>
             </DialogHeader>
 
@@ -2423,7 +2601,7 @@ export function HrFormsPanel() {
                 ) : null}
               </div>
 
-              <div className="space-y-2">
+              {!saveCurrentTemplate && <div className="space-y-2">
                 <Label htmlFor="new-letter-body">Starting text</Label>
                 <Textarea
                   id="new-letter-body"
@@ -2438,7 +2616,7 @@ export function HrFormsPanel() {
                 >
                   You can fully format and edit this text after the letter is created.
                 </p>
-              </div>
+              </div>}
 
               {newLetterServerError ? (
                 <p
@@ -2469,12 +2647,13 @@ export function HrFormsPanel() {
                   ) : (
                     <FilePlus2 aria-hidden="true" className="mr-2 h-4 w-4" />
                   )}
-                  {createLetterTemplateMutation.isPending ? "Creating…" : "Create letter"}
+                  {createLetterTemplateMutation.isPending ? "Saving…" : saveCurrentTemplate ? "Save template" : "Create letter"}
                 </Button>
               </DialogFooter>
             </form>
           </DialogContent>
         </Dialog>
+
 
         <Dialog
           open={filePickerPurpose !== null}
@@ -2489,11 +2668,15 @@ export function HrFormsPanel() {
               <DialogTitle>
                 {filePickerPurpose === "seal"
                   ? "Select organization seal"
+                  : filePickerPurpose === "watermark"
+                    ? "Select page watermark"
                   : "Add letter media"}
               </DialogTitle>
               <DialogDescription>
                 {filePickerPurpose === "seal"
                   ? "Select an existing image or upload a PNG, JPEG, or WEBP seal, then choose it."
+                  : filePickerPurpose === "watermark"
+                    ? "Choose or upload an image or PDF. For PDFs, the first page is used as the watermark."
                   : "Select an existing image, video, or audio file—or upload one—then choose it to add it at the editor cursor."}
               </DialogDescription>
             </DialogHeader>
@@ -2520,11 +2703,15 @@ export function HrFormsPanel() {
                 acceptedFileTypes={
                   filePickerPurpose === "seal"
                     ? "image/png,image/jpeg,image/webp"
+                    : filePickerPurpose === "watermark"
+                      ? watermarkFileTypes
                     : "image/*,video/*,audio/*"
                 }
                 acceptedFileDescription={
                   filePickerPurpose === "seal"
                     ? "PNG, JPEG, or WEBP images up to 2 MB"
+                    : filePickerPurpose === "watermark"
+                      ? "PNG, JPEG, WebP, GIF, SVG, or PDF files up to 10 MB"
                     : "images, video, or audio"
                 }
               />
@@ -2536,7 +2723,7 @@ export function HrFormsPanel() {
                 >
                   <div className="flex items-center gap-3 rounded-xl border border-slate-500 bg-background px-5 py-3 font-bold shadow-xl">
                     <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin" />
-                    Preparing selected seal…
+                    Preparing selected file…
                   </div>
                 </div>
               ) : null}
@@ -2563,7 +2750,6 @@ export function HrFormsPanel() {
 // 5. EMPLOYEE PROFILE & PERSONAL INFO PANEL
 // ==========================================
 export { EmployeeProfileWorkspace } from "./hr-profile-panel";
-export { EmployeeProfileWorkspace as EmployeeProfilePanel } from "./hr-profile-panel";
 
 export function EmployeeTransfersPanel() {
   const scope = getWorkspaceScopeKey();

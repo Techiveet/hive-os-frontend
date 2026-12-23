@@ -1,5 +1,7 @@
 "use client";
 
+import { SourceLetterLink } from "@/modules/document-management/source-letter-link";
+
 import * as React from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -324,6 +326,7 @@ export default function InventoryDocumentsPage() {
                 <Eye className="mr-1 h-3.5 w-3.5" />
                 {t("inventory.common.view", "View")}
               </Button>
+              <SourceLetterLink source="inventory" reference={doc.document_number} />
 
               {waiting ? (
                 <span className="inline-flex shrink-0 items-center rounded-full border border-amber-500/50 bg-amber-500/10 px-3 py-1.5 text-sm font-medium text-amber-700">

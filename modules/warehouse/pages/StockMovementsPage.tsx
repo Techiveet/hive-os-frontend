@@ -1,5 +1,7 @@
 "use client";
 
+import { SourceLetterLink } from "@/modules/document-management/source-letter-link";
+
 import * as React from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -250,6 +252,7 @@ export default function StockMovementsPage() {
                   errorMessage={t("inventory.movements.pdf_error", "Could not open the movement PDF.")}
                 />
               ) : null}
+              <SourceLetterLink source="warehouse" reference={`Movement #${move.id}`} />
               <WorkflowTrigger
                 type="Modules\\Warehouse\\Models\\StockMovement"
                 id={Number(move.id)}

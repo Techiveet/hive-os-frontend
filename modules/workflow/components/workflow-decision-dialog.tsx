@@ -20,6 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { actionWorkflowApproval } from "../api";
 import { useBusinessType } from "@/hooks/use-business-type";
 
+export const HR_LETTER_REQUEST_MODEL_TYPE = "Modules\\HumanResources\\Models\\HrLetterRequest";
 export const PRODUCT_MODEL_TYPE = "Modules\\Inventory\\Models\\Product";
 
 export type WorkflowApprovalDecisionStatus = "approved" | "rejected";
@@ -112,6 +113,7 @@ type WorkflowDecisionDialogProps = {
   status?: WorkflowApprovalDecisionStatus | null;
   onOpenChange: (open: boolean) => void;
   onSubmitted?: () => void;
+  submitDecision?: typeof actionWorkflowApproval;
 };
 
 type WorkflowEvidenceFile = {
@@ -146,6 +148,7 @@ export function WorkflowDecisionDialog({
   status,
   onOpenChange,
   onSubmitted,
+  submitDecision = actionWorkflowApproval,
 }: WorkflowDecisionDialogProps) {
   const { hasBusinessType } = useBusinessType();
   const [decisionNotes, setDecisionNotes] = React.useState("");
@@ -169,6 +172,7 @@ export function WorkflowDecisionDialog({
     || approval?.approvable?.title
     || `Request #${approval?.id}`;
   const subjectContext = approval?.approvable?.subtitle;
+  const isLetterRequest = approval?.approvable_type === HR_LETTER_REQUEST_MODEL_TYPE;
 
   const handleSubmit = async () => {
     if (!approval || !status) return;
@@ -189,7 +193,7 @@ export function WorkflowDecisionDialog({
         ? await Promise.all(evidenceFiles.map(readEvidenceFile))
         : [];
 
-      await actionWorkflowApproval(approval.id, status, {
+      await submitDecision(approval.id, status, {
         notes: decisionNotes.trim() || undefined,
         signature_data: signatureData,
         action_metadata: evidencePayload.length
@@ -336,8 +340,16 @@ export function WorkflowDecisionDialog({
               <Label htmlFor="workflow-decision-notes">
                 {status === "rejected" ? "Rejection reason" : "Approval notes"}
               </Label>
+              {isLetterRequest && status === "rejected" && (
+                <p id="workflow-rejection-hint" className="text-sm text-slate-700 dark:text-slate-300">
+                  The employee will see this required reason in Hive.
+                </p>
+              )}
               <Textarea
                 id="workflow-decision-notes"
+                aria-describedby={isLetterRequest && status === "rejected" ? "workflow-rejection-hint" : undefined}
+                required={status === "rejected"}
+                maxLength={isLetterRequest ? 1000 : undefined}
                 placeholder={status === "rejected" ? "Explain why this flow is rejected..." : "Optional approval note..."}
                 value={decisionNotes}
                 onChange={(event) => setDecisionNotes(event.target.value)}
@@ -436,7 +448,7 @@ export function WorkflowDecisionDialog({
               type="button"
               onClick={handleSubmit}
               disabled={!approval || !status || isActioning}
-              className={status === "rejected" ? "bg-rose-600 hover:bg-rose-700" : ""}
+              className={status === "rejected" ? "bg-rose-700 text-white hover:bg-rose-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 dark:focus-visible:outline-blue-300" : ""}
             >
               {isActioning ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               {status === "approved" ? "Submit Approval" : "Submit Rejection"}
