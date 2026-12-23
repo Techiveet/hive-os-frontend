@@ -951,6 +951,10 @@ function BoxAssignmentDialog({
 
   const handleSubmit = () => {
     if (!boxData) return;
+    if (!formData.code.trim()) {
+      toast.error(t("inventory.shelf_boxes.code_required", "Box code is required."));
+      return;
+    }
 
     const storableId = Number(formData.storable_id) || null;
     const hasStorable = !!storableId;
@@ -1027,7 +1031,7 @@ function BoxAssignmentDialog({
           </div>
           <div className="space-y-2">
             <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground/80">
-              {t("inventory.common.code", "Code")}
+              {t("inventory.common.code", "Code")} <span className="text-destructive">*</span>
             </Label>
             <Input
               value={formData.code}

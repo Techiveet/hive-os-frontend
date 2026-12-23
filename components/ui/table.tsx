@@ -23,7 +23,7 @@ function Table({
     <div
       ref={containerRef}
       data-slot="table-container"
-      className={cn("relative w-full min-w-0 overflow-auto", containerClassName)}
+      className={cn("relative w-full min-w-0 max-w-full overflow-auto", containerClassName)}
       role={containerLabel ? "region" : undefined}
       aria-label={containerLabel}
       tabIndex={0}

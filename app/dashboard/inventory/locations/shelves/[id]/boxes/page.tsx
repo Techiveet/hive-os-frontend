@@ -1,1 +1,5 @@
-export { default } from "@/modules/inventory/pages/shelf-box-management-page";
+import { redirect } from "next/navigation";
+
+export default function Page() {
+  redirect("/dashboard/warehouse/locations/boxes");
+}

@@ -54,7 +54,7 @@ export function FinanceTableSkeleton({ rows = 6, cols = 6 }: { rows?: number; co
 export function FinanceShell({ title, description, eyebrow, actions, children }: { title: string; description: string; eyebrow?: string; actions?: ReactNode; children: ReactNode }) {
   const pathname = usePathname();
   return (
-    <section aria-labelledby="finance-page-title" className={cn(styles.scope, "flex min-w-0 flex-col gap-6 pb-10")}>
+    <section aria-labelledby="finance-page-title" className={cn(styles.scope, "flex min-w-0 max-w-full flex-col gap-6 pb-10 [&>*]:min-w-0")}>
       <header className="flex flex-col gap-4 rounded-2xl border bg-card p-5 shadow-sm lg:flex-row lg:items-end lg:justify-between">
         <div className="flex min-w-0 flex-col gap-2">
           <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">

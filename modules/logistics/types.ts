@@ -6,6 +6,24 @@ export interface LogisticsOption {
   employee_number?: string;
   primary_name?: string;
 }
+/** A place (port, airport, terminal, depot, warehouse, city) used as an origin or destination. */
+export interface TransportNode {
+  id: number;
+  code: string;
+  name: string;
+  node_type: string;
+  country_code: string | null;
+  un_locode: string | null;
+  iata_code: string | null;
+  icao_code: string | null;
+  operator_code: string | null;
+  timezone: string | null;
+  latitude: string | number | null;
+  longitude: string | number | null;
+  warehouse_id: number | null;
+  address: string | null;
+  is_active: boolean;
+}
 export interface LogisticsSelectorOption extends LogisticsOption {
   meta?: Record<string, unknown>;
 }
@@ -25,6 +43,8 @@ export interface LogisticsReferences {
   warehouses: LogisticsOption[];
   incoterms: LogisticsOption[];
   charge_codes: LogisticsOption[];
+  /** Active, tax-exclusive Finance tax rates a charge can carry. */
+  tax_rates?: Array<{ id: number; code: string; name: string; rate: string }>;
   equipment_types: Array<
     LogisticsOption & { category: string; requires_iso_validation: boolean }
   >;
@@ -62,6 +82,9 @@ export interface ControlTowerJob {
 export interface CommandCenterMetrics {
   active_jobs: number;
   in_transit_jobs: number;
+  arriving_today: number;
+  departing_today: number;
+  delayed_jobs: number;
   arriving_next_48_hours: number;
   stale_tracking_jobs: number;
   at_risk_milestones: number;
@@ -124,6 +147,13 @@ export interface LogisticsException {
   escalated_at: string | null;
   resolution: string | null;
   resolved_at: string | null;
+  closed_at?: string | null;
+  assigned_at?: string | null;
+  is_overdue?: boolean;
+  equipment_assignment_id?: number | null;
+  customs_case_id?: number | null;
+  warehouse_handoff_id?: number | null;
+  freight_document_id?: number | null;
   job?: { id: number; job_number: string; status: string } | null;
   responsible_employee?: LogisticsOption | null;
   comments?: Array<{ id: number; comment: string; created_at: string; created_by?: { id: number; name: string } }>;
@@ -170,7 +200,7 @@ export interface CustomsCase {
   items?: Array<Record<string, unknown>>;
   assessments?: Array<{ id: number; assessment_type: string; amount: string; currency: string; amount_kind: string; reference: string | null; assessed_at: string | null; notes: string | null }>;
   inspections?: Array<{ id: number; inspected_at: string; inspection_type: string; outcome: string; findings: string | null; inspector_name: string | null; fine_amount: string | null; fine_currency: string | null; file_entry_id?: number | null }>;
-  tasks?: Array<{ id: number; title: string; assignee_label: string | null; due_at: string | null; status: "open" | "done" | "cancelled"; notes: string | null; completed_at: string | null }>;
+  tasks?: Array<{ id: number; title: string; assignee_id?: number | null; assignee_label: string | null; due_at: string | null; status: "open" | "done" | "cancelled"; notes: string | null; completed_at: string | null }>;
   holds?: Array<{ id: number; hold_type: string; reason: string; resolved_at: string | null }>;
   checklist?: Array<{ id: number; label_snapshot: string; is_required: boolean; is_complete: boolean; notes?: string | null; freight_document_id?: number | null; freight_document?: { id: number; document_number?: string | null; status: string } | null }>;
   events?: Array<{ id: number; event_type: string; occurred_at: string; reference?: string | null; notes?: string | null }>;
@@ -199,7 +229,19 @@ export interface WarehouseHandoff {
   free_storage_days?: number | null; storage_daily_rate?: string | null; storage_rate_currency?: string | null;
   storage?: { days: number; free_days: number; chargeable_days: number; released: boolean; daily_rate: string | null; currency: string | null; amount: string | null } | null;
   lines?: Array<{ id: number; expected_quantity: string; actual_quantity: string | null; uom: string; condition: string | null; condition_notes?: string | null; stock_movement_id: number | null; cargo_id?: number | null; good_id?: number | null; batch_number?: string | null; cargo?: { id: number; description: string } | null;
-    actual_weight_kg?: string | null; actual_cbm?: string | null; pallets?: number | null; dimensions?: string | null; photo_file_entry_id?: number | null }>;
+    actual_weight_kg?: string | null; actual_cbm?: string | null; pallets?: number | null; dimensions?: string | null; photo_file_entry_id?: number | null;
+    stock?: {
+      affects_stock: boolean;
+      good: { id: number; name: string; sku?: string | null; uom?: string | null; purchase_uom?: string | null } | null;
+      location: { id: number; code?: string | null; name?: string | null } | null;
+      available: string | null;
+      requested_quantity: string;
+      inventory_quantity: string | null;
+      inventory_uom?: string | null;
+      unit_mismatch: boolean;
+      insufficient: boolean;
+    } | null }>;
+  financials?: Array<{ id: number; kind: "charge" | "cost"; description?: string | null; status?: string | null; currency?: string | null; quantity?: string | null; unit_rate?: string | null; amount?: string | null; source_type?: string | null }>;
   discrepancies?: Array<{ id: number; discrepancy_type: string; description: string; status: string; severity?: string; resolution?: string | null; resolution_type?: string | null; claim_reference?: string | null; expected_quantity?: string | null; actual_quantity?: string | null }>;
 }
 export interface RateLine {
@@ -222,6 +264,9 @@ export interface RateLine {
   valid_until?: string | null;
   min_quantity?: string | null;
   max_quantity?: string | null;
+  /** "fixed" uses the typed sell rate; "margin" derives it from the buy rate and a margin rule. */
+  sell_pricing?: "fixed" | "margin";
+  tax_rate_id?: number | null;
   charge_code?: LogisticsOption;
 }
 export interface RateSheetVersion {
@@ -279,6 +324,15 @@ export interface QuotationLine {
   override_reason?: string | null;
   /** Surcharge or discount added on top of the calculated rate. */
   is_adjustment?: boolean;
+  /** Part of the journey this line prices when the option stacks several rate sheets. */
+  stage?: "origin" | "main" | "destination" | "other" | null;
+  /** Set when the line was converted from a rate sheet in another currency; the rate and date are frozen on the line. */
+  source_currency?: string | null;
+  fx_rate?: string | null;
+  fx_rate_date?: string | null;
+  /** Tax percentage and amount frozen on the line when the quote was priced. */
+  tax_rate?: string | null;
+  tax_amount?: string | null;
 }
 export interface QuotationLeg {
   id: number;
@@ -301,6 +355,9 @@ export interface QuotationOption {
   provider?: LogisticsOption;
   primary_transport_mode?: LogisticsOption;
   service_type: string | null;
+  equipment_type_id?: number | null;
+  total_tax?: string;
+  total_with_tax?: string;
   estimated_transit_minutes: number | null;
   estimated_departure_at: string | null;
   estimated_arrival_at: string | null;
@@ -337,6 +394,11 @@ export interface QuotationRevision {
   operations_owner_employee_id?: number | null;
   terms?: string | null;
   notes?: string | null;
+  inclusions?: string | null;
+  exclusions?: string | null;
+  free_time_terms?: string | null;
+  /** Set while the quotation waits on the built-in approve step; empty when a Workflow rule owns the approval. */
+  submitted_by_id?: number | null;
   total_sell: string;
   total_buy?: string;
   profit_amount?: string;
@@ -360,6 +422,10 @@ export interface FreightQuotation {
   status: string;
   current_revision: number;
   customer?: LogisticsOption;
+  crm_opportunity_id?: number | null;
+  crm_contact_id?: number | null;
+  /** Small summary of the optional CRM opportunity this quotation answers (null when unlinked or CRM is absent). */
+  crm_link?: { id: number; opportunity_number: string; name: string; status: string; account_id: number | null; account_name: string | null } | null;
   revision: QuotationRevision | null;
   /** Booking and job created from the accepted revision (null until converted). */
   conversion?: { booking_id: number; booking_number: string; job_id: number | null; job_number: string | null } | null;
@@ -508,7 +574,14 @@ export interface EquipmentAssignment {
   damage_notes: string | null;
   damage_file_entry_id: number | null;
   free_time_rule_id?: number | null;
-  free_time_rule?: { id: number; name: string; free_days: number } | null;
+  free_time_rule?: {
+    id: number;
+    name: string;
+    free_days: number;
+    start_event: string;
+    demurrage_daily_rate: string | null;
+    currency: string | null;
+  } | null;
   free_days_snapshot?: number | null;
   gate_out_at?: string | null;
   detention_free_days?: number | null;
@@ -532,6 +605,12 @@ export interface EquipmentAssignment {
   overweight_kg?: string | null;
   job?: { id: number; job_number: string; status: string };
   current_node?: LogisticsOption | null;
+  job_legs?: Array<{
+    id: number;
+    sequence: number;
+    origin_node?: LogisticsOption | null;
+    destination_node?: LogisticsOption | null;
+  }>;
   legs?: Array<{
     id: number;
     sequence: number;
@@ -625,14 +704,42 @@ export interface ConsolidationMember {
   allocation_percentage: string;
   allocation_value: string;
   status: string;
+  booked?: {
+    weight_kg: string | null;
+    cbm: string | null;
+    chargeable_weight_kg: string | null;
+    packages: string | null;
+  };
   origin?: {
     status: "expected" | "received" | "checked" | "stuffed";
     received_at: string | null;
+    checked_at?: string | null;
     received_pieces: number | null;
     received_weight_kg: string | null;
     received_cbm: string | null;
+    inspection_outcome?: "passed" | "issues_found" | null;
+    inspection_history?: Array<{
+      id: number;
+      outcome: "passed" | "issues_found";
+      notes: string | null;
+      inspector_id: number | null;
+      inspected_at: string | null;
+    }>;
     notes: string | null;
     has_discrepancy: boolean;
+    exception_status?: "none" | "shortage" | "damage" | "other" | "resolved";
+    exceptions?: Array<{
+      id: number;
+      type: "shortage" | "damage" | "other";
+      status: "open" | "resolved" | "waived";
+      details: string | null;
+      status_change_reason: string | null;
+      opened_by_id: number | null;
+      status_changed_by_id: number | null;
+      status_changed_at: string | null;
+      created_at: string | null;
+    }>;
+    use_received_figures_for_allocation: boolean;
     stuffed_at: string | null;
   };
   job?: { id: number; job_number: string; status: string };
@@ -740,7 +847,17 @@ export interface LogisticsOverview {
   total_jobs: number;
   draft_jobs: number;
   active_jobs: number;
+  delivered_jobs: number;
+  closed_jobs: number;
   completed_jobs: number;
+  by_status: Record<string, number>;
+  delayed_jobs: number;
+  arriving_today: number;
+  departing_today: number;
+  customs_clearance_jobs: number;
+  ready_for_delivery_jobs: number;
+  open_exceptions: number;
+  critical_exceptions: number;
   recent_jobs: ForwardingJob[];
 }
 
@@ -750,6 +867,7 @@ export interface JobCharge {
   tax_amount?: string; billed_amount?: string; credited_amount?: string; remaining_amount?: string;
   is_override: boolean; override_reason?: string | null;
   charge_code?: { id: number; code: string; name: string };
+  base_currency?: string; base_amount?: string; exchange_rate_snapshot?: string; exchange_rate_date?: string | null;
 }
 
 export interface JobCost {
@@ -760,12 +878,14 @@ export interface JobCost {
   variance_vs_expected?: string; supplier_invoice_reference?: string | null; is_override: boolean;
   charge_code?: { id: number; code: string; name: string };
   supplier?: { id: number; name: string } | null;
+  base_currency?: string; base_amount?: string; base_expected_amount?: string; exchange_rate_snapshot?: string; exchange_rate_date?: string | null;
 }
 
 export interface LogisticsFinanceDocumentLink { id: number; number: string; status: string; paid_amount: string; }
 export interface LogisticsBillingRequest {
   id: number; request_number: string; status: string; invoice_date: string; due_date?: string | null;
   currency?: string; subtotal?: string; tax_total?: string; total?: string;
+  exchange_rate_snapshot?: string; exchange_rate_date?: string | null; base_currency?: string | null; base_total?: string | null;
   lines?: Array<{ id: number; job_charge_id: number; description?: string; amount: string; tax_amount: string }>;
   finance_document?: LogisticsFinanceDocumentLink | null;
 }
@@ -793,6 +913,9 @@ export interface JobFinanceSummary {
   actual_margin_percentage?: string | null; projected_markup_percentage?: string | null;
   actual_markup_percentage?: string | null; customer_invoice_state?: string; vendor_bill_state?: string;
   failed_postings?: number;
+  currency_status?: "complete" | "incomplete";
+  unconverted_records?: { charges: number; costs: number; accruals: number; total: number };
+  currency_breakdown?: Array<{ currency: string; revenue_original?: string; revenue_base?: string; cost_original?: string; cost_base?: string; unconverted_records: number }>;
 }
 export interface JobFinancePayload {
   job: { id: number; job_number: string; financial_status: string };
@@ -801,20 +924,27 @@ export interface JobFinancePayload {
   accruals: LogisticsAccrual[]; closures: FinancialClosure[];
 }
 export interface JobFinanceReferences {
+  base_currency?: string; convertible_currencies?: string[];
   tax_rates: Array<{ id: number; code: string; name: string; rate: string; is_inclusive: boolean }>;
   periods: Array<{ id: number; name: string; starts_on: string; ends_on: string; status: string }>;
 }
 export interface LogisticsFinancialDashboard {
-  base_currency: string; revenue: string; gross_profit: string; average_margin_percentage: string | null;
-  unbilled_revenue: string; open_accruals: number; unbilled_costs: string; jobs_ready_to_close: number;
+  base_currency: string; revenue: string | null; gross_profit: string | null; average_margin_percentage: string | null;
+  unbilled_revenue: string | null; open_accruals: number; unbilled_costs: string | null; jobs_ready_to_close: number;
   negative_margin_jobs: number; failed_postings: number; from: string; to: string;
+  basis?: "created" | "delivered";
+  currency_mixed?: boolean;
+  by_currency?: Array<{
+    base_currency: string; revenue: string; gross_profit: string; average_margin_percentage: string | null;
+    unbilled_revenue: string; open_accruals: number; unbilled_costs: string; jobs_ready_to_close: number;
+    negative_margin_jobs: number; failed_postings: number;
+  }>;
 }
 export interface LogisticsFinancialReport {
   report: string; rows: Array<Record<string, string | number | null>>;
   meta: { current_page: number; per_page: number; total: number; last_page: number };
   filters: Record<string, unknown>;
 }
-
 export interface MarginRule {
   id: number;
   name: string;
@@ -830,14 +960,13 @@ export interface MarginRule {
   is_active: boolean;
   notes: string | null;
 }
-
 export interface QuotationShare {
   id: number;
-  status: string;
-  delivery: "link" | "email";
+  status: "open" | "accepted" | "rejected" | "expired" | "revoked";
+  delivery: "email" | "link";
   recipient_name: string | null;
   recipient_email: string | null;
-  email_status: string | null;
+  email_status: "sent" | "failed" | null;
   email_error: string | null;
   expires_at: string | null;
   sent_at: string | null;
@@ -853,12 +982,12 @@ export interface QuotationShare {
   response_note: string | null;
   created_at: string | null;
 }
-
+/** The customer-facing quotation: sell prices only, never buy rates, cost or margin. */
 export interface PublicQuotation {
-  status: string;
+  status: QuotationShare["status"];
   quotation_status: string;
   can_respond: boolean;
-  response: { type: "accepted" | "rejected"; at: string; name: string | null } | null;
+  response: { type: "accepted" | "rejected" | null; at: string; name: string | null } | null;
   quotation_number: string;
   revision: number;
   customer: string | null;
@@ -868,38 +997,92 @@ export interface PublicQuotation {
   destination: string | null;
   incoterm: { code: string; name: string } | null;
   service_type: string | null;
-  cargo: Array<{
-    description: string | null;
-    quantity: string | null;
-    package_type: string | null;
-    gross_weight: string | null;
-    volume_cbm: string | null;
-    hs_code: string | null;
-    is_hazardous: boolean;
-    is_temperature_controlled: boolean;
-  }>;
+  cargo: Array<{ description: string; quantity: string; package_type: string | null; gross_weight: string | null; volume_cbm: string | null; hs_code: string | null; is_hazardous: boolean; is_temperature_controlled: boolean }>;
   parties: Array<{ role: string; legal_name: string }>;
   options: Array<{
-    id: number;
-    option_code: string;
-    label: string;
-    provider: string | null;
-    mode: string | null;
-    estimated_transit_minutes: number | null;
-    estimated_departure_at: string | null;
-    estimated_arrival_at: string | null;
-    total_sell: string;
+    id: number; option_code: string; label: string; provider: string | null; mode: string | null; estimated_transit_minutes: number | null;
+    estimated_departure_at: string | null; estimated_arrival_at: string | null; total_sell: string; total_tax: string; total_with_tax: string;
     legs: Array<{ sequence: number; origin: string | null; destination: string | null; mode: string | null }>;
-    lines: Array<{
-      stage: string | null;
-      description: string;
-      quantity: string;
-      sell_unit_rate: string;
-      sell_amount: string;
-    }>;
+    lines: Array<{ stage: string | null; description: string; quantity: string; sell_unit_rate: string; sell_amount: string; tax_rate: string | null; tax_amount: string }>;
   }>;
   terms: string | null;
   inclusions: string | null;
   exclusions: string | null;
   free_time_terms: string | null;
+}
+export interface ConversionPreview {
+  will_split: boolean;
+  already_converted: boolean;
+  bookings: Array<{ provider: string | null; mode: string | null; origin: string | null; destination: string | null; legs: Array<{ sequence: number; origin: string | null; destination: string | null; mode: string | null }> }>;
+}
+export interface BookingMessage {
+  id: number;
+  direction: "out" | "in";
+  channel: "email" | "note" | "carrier_link";
+  to_name: string | null;
+  to_email: string | null;
+  subject: string | null;
+  body: string;
+  status: "sent" | "failed" | "recorded";
+  error: string | null;
+  sent_at: string | null;
+  created_at: string | null;
+}
+export interface BookingCarrierLink {
+  id: number;
+  booking_id: number;
+  status: "open" | "confirmed" | "declined" | "applied" | "expired" | "revoked";
+  recipient_email: string | null;
+  expires_at: string | null;
+  created_at: string | null;
+  responded_at: string | null;
+  response: "confirmed" | "declined" | null;
+  responder_name: string | null;
+  carrier_booking_reference: string | null;
+  confirmed_departure_at: string | null;
+  confirmed_arrival_at: string | null;
+  cargo_cutoff_at: string | null;
+  documentation_cutoff_at: string | null;
+  response_note: string | null;
+  response_ip: string | null;
+  applied_at: string | null;
+}
+/** What a carrier sees on the link in a booking-request email: shipment facts only, never the customer or prices. */
+export interface PublicBookingRequest {
+  status: BookingCarrierLink["status"];
+  can_respond: boolean;
+  booking_status: string;
+  response: { type: "confirmed" | "declined" | null; at: string; carrier_booking_reference: string | null } | null;
+  booking_number: string;
+  carrier: string | null;
+  mode: string | null;
+  origin: string | null;
+  destination: string | null;
+  service: string | null;
+  requested_departure_at: string | null;
+  requested_arrival_at: string | null;
+  cargo_cutoff_at: string | null;
+  documentation_cutoff_at: string | null;
+  equipment: Array<{ quantity: number; name: string }>;
+  cargo: string | null;
+  reference: string | null;
+  legs: Array<{ sequence: number; origin: string | null; destination: string | null; mode: string | null }>;
+}
+
+/** A customer as Logistics sees it (Sales-only commercial settings are never returned). */
+export interface LogisticsCustomer {
+  id: number;
+  code: string;
+  name: string;
+  segment: string | null;
+  email: string | null;
+  phone: string | null;
+  city: string | null;
+  address: string | null;
+  tin: string | null;
+  payment_terms_days: number;
+  is_active: boolean;
+  notes: string | null;
+  created_at?: string;
+  updated_at?: string;
 }

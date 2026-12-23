@@ -1,4 +1,4 @@
-import { Activity, AlertOctagon, BarChart3, Boxes, CalendarCheck, Combine, Container, FileCheck2, FileText, Gauge, Landmark, LineChart, MonitorDot, PlusCircle, RadioTower, ReceiptText, Settings2, Sparkles, Warehouse, Workflow } from "lucide-react";
+import { Activity, AlertOctagon, BarChart3, Boxes, CalendarCheck, Combine, Container, FileCheck2, FileText, Gauge, Landmark, LineChart, MapPin, MonitorDot, PlusCircle, RadioTower, ReceiptText, Settings2, Sparkles, Users, Warehouse, Workflow } from "lucide-react";
 import type { FrontendModuleDefinition } from "@/modules/types";
 
 const common = { moduleId: "logistics" as const, subscriptionSlug: "logistics_freight_forwarding", placement: "primary" as const };
@@ -13,6 +13,7 @@ export const logisticsModule: FrontendModuleDefinition = {
     { ...common, translationKey: "nav.logistics_command_center", fallbackLabel: "Command Center", href: "/dashboard/logistics/command-center", icon: MonitorDot, permissions: ["view_logistics_command_center", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_exceptions", fallbackLabel: "Operational exceptions", href: "/dashboard/logistics/exceptions", icon: AlertOctagon, permissions: ["view_logistics_exceptions", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_operational_reports", fallbackLabel: "Operational reports", href: "/dashboard/logistics/operational-reports", icon: LineChart, permissions: ["view_logistics_operational_reports", "manage_logistics"] },
+    { ...common, translationKey: "nav.logistics_customers", fallbackLabel: "Customers", href: "/dashboard/logistics/customers", icon: Users, permissions: ["view_logistics_customers", "manage_logistics_customers", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_rates", fallbackLabel: "Rate sheets", href: "/dashboard/logistics/rates", icon: ReceiptText, permissions: ["view_logistics_rates", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_margin_rules", fallbackLabel: "Margin rules", href: "/dashboard/logistics/margin-rules", icon: LineChart, permissions: ["view_logistics_buy_costs", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_quotations", fallbackLabel: "Freight quotations", href: "/dashboard/logistics/quotations", icon: FileText, permissions: ["view_logistics_quotations", "manage_logistics"] },
@@ -27,6 +28,7 @@ export const logisticsModule: FrontendModuleDefinition = {
     { ...common, translationKey: "nav.logistics_sla", fallbackLabel: "SLA performance", href: "/dashboard/logistics/sla", icon: Gauge, permissions: ["view_logistics_sla", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_advanced_analytics", fallbackLabel: "Advanced analytics", href: "/dashboard/logistics/advanced-analytics", icon: LineChart, permissions: ["view_logistics_advanced_analytics", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_prediction_lab", fallbackLabel: "ETA prediction lab", href: "/dashboard/logistics/prediction-lab", icon: Sparkles, permissions: ["view_logistics_predictive_eta", "manage_logistics"] },
+    { ...common, translationKey: "nav.logistics_places", fallbackLabel: "Places", href: "/dashboard/logistics/places", icon: MapPin, permissions: ["view_logistics_dashboard", "view_logistics_jobs", "manage_logistics_master_data", "manage_logistics"], placement: "secondary" },
     { ...common, translationKey: "nav.logistics_automation", fallbackLabel: "Command automation", href: "/dashboard/logistics/automation", icon: Workflow, permissions: ["manage_logistics_automation_rules", "manage_logistics"], placement: "secondary" },
     { ...common, translationKey: "nav.logistics_tracking_settings", fallbackLabel: "Tracking rules", href: "/dashboard/logistics/tracking-settings", icon: Settings2, permissions: ["manage_logistics_alert_rules", "manage_logistics_exception_rules", "manage_logistics"], placement: "secondary" },
     { ...common, translationKey: "nav.logistics_create_job", fallbackLabel: "New forwarding job", href: "/dashboard/logistics/jobs/create", icon: PlusCircle, permissions: ["create_logistics_jobs", "manage_logistics"], placement: "secondary" },

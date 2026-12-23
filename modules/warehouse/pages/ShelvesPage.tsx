@@ -175,7 +175,7 @@ export function ShelvesPage() {
     mutationFn: async () => {
       const payload: Partial<WarehouseLocation> = {
         name: form.name.trim(),
-        code: form.code.trim() || undefined,
+        code: form.code.trim(),
         warehouse_id: form.parent_id ? Number(form.parent_id) : undefined,
         type: 'shelf',
         is_active: form.is_active,
@@ -634,16 +634,17 @@ export function ShelvesPage() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="shelf-code">{t("inventory.shelves.code_label", "Shelf Code")}</Label>
+                <Label htmlFor="shelf-code">{t("inventory.shelves.code_label", "Shelf Code")} <span className="text-destructive">*</span></Label>
                 <Input
                   id="shelf-code"
                   value={form.code}
+                  required
                   onChange={(event) => setForm((prev) => ({ ...prev, code: event.target.value }))}
                   placeholder="SH-A-01"
                 />
               </div>
               <div className="space-y-2 md:col-span-2">
-                <Label htmlFor="shelf-warehouse">{t("inventory.shelves.warehouse_label", "Warehouse")}</Label>
+                <Label htmlFor="shelf-warehouse">{t("inventory.shelves.warehouse_label", "Warehouse")} <span className="text-destructive">*</span></Label>
                 <Select
                   value={form.parent_id || "__none__"}
                   onValueChange={(value) =>
@@ -727,6 +728,14 @@ export function ShelvesPage() {
               onClick={() => {
                 if (!form.name.trim()) {
                   toast.error(t("inventory.shelves.name_required", "Shelf name is required."));
+                  return;
+                }
+                if (!form.code.trim()) {
+                  toast.error(t("inventory.shelves.code_required", "Shelf code is required."));
+                  return;
+                }
+                if (!form.parent_id) {
+                  toast.error(t("inventory.shelves.warehouse_required", "Choose the warehouse this shelf belongs to."));
                   return;
                 }
                 saveMutation.mutate();

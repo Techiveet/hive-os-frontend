@@ -702,7 +702,7 @@ export default function InventoryProductsPage() {
                 const shelfHref = assignment?.shelf_id
                   ? `/dashboard/warehouse/locations/boxes?highlight_parent_id=${assignment.shelf_id}`
                   : assignment?.shelf_box_id
-                    ? `/dashboard/inventory/locations/shelf-boxes?search=${encodeURIComponent(assignment.shelf_box_name || "")}`
+                    ? `/dashboard/warehouse/locations/boxes`
                     : `/dashboard/warehouse/locations/shelves?add_product_id=${product.id}`;
                 const addHref = `/dashboard/warehouse/locations/shelves?add_product_id=${product.id}`;
                 const qaBlocked =
