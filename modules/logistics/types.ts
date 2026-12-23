@@ -246,7 +246,6 @@ export interface WarehouseHandoff {
 }
 export interface RateLine {
   id: number;
-  sell_pricing?: "fixed" | "margin";
   charge_code_id: number;
   description: string;
   basis: string;
@@ -306,10 +305,6 @@ export interface RateSheet {
 }
 export interface QuotationLine {
   id: number;
-  stage?: string | null;
-  source_currency?: string | null;
-  fx_rate?: string | null;
-  fx_rate_date?: string | null;
   charge_code: string;
   description: string;
   currency: string;
@@ -331,6 +326,7 @@ export interface QuotationLine {
   fx_rate?: string | null;
   fx_rate_date?: string | null;
   /** Tax percentage and amount frozen on the line when the quote was priced. */
+  tax_rate_id?: number | null;
   tax_rate?: string | null;
   tax_amount?: string | null;
 }
@@ -349,7 +345,6 @@ export interface QuotationLeg {
 }
 export interface QuotationOption {
   id: number;
-  equipment_type_id?: number | null;
   option_code: string;
   label: string;
   provider?: LogisticsOption;
@@ -371,9 +366,6 @@ export interface QuotationOption {
 }
 export interface QuotationRevision {
   id: number;
-  inclusions?: string | null;
-  exclusions?: string | null;
-  free_time_terms?: string | null;
   revision: number;
   status: string;
   origin_node_id: number;
