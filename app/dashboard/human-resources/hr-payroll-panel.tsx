@@ -29,6 +29,14 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
+/** First and last day of this month in the viewer's own calendar, as YYYY-MM-DD. */
+function currentMonth() {
+  const now = new Date();
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  return { pay_period_start: `${month}-01`, pay_period_end: `${month}-${lastDay}` };
+}
+
 export function HrPayrollPanel({ employees }: { employees: any[] }) {
   const queryClient = useQueryClient();
   const scope = getWorkspaceScopeKey();
@@ -92,12 +100,19 @@ export function HrPayrollPanel({ employees }: { employees: any[] }) {
       payrollFetch('/payroll/payslips/batch', {
         method: 'POST',
         body: JSON.stringify({
-          pay_period_start: new Date().toISOString().slice(0, 7) + '-01',
-          pay_period_end: new Date().toISOString().slice(0, 10),
+          // Always the whole month: ending on "today" made a second run on
+          // another day create a second payslip for every employee.
+          ...currentMonth(),
         }),
       }),
     onSuccess: (res: any) => {
       toast.success(`Batch payroll generated: ${res.count} payslips created.`);
+      if (res.skipped?.length) {
+        toast.warning(
+          `No payslip for ${res.skipped.map((employee: { name: string }) => employee.name).join(', ')}: enter their basic salary in the employee profile first.`,
+          { duration: 15000 },
+        );
+      }
       queryClient.invalidateQueries({ queryKey: ['hr-payslips'] });
     },
   });

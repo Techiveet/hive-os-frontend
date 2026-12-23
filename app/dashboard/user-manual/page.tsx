@@ -4239,7 +4239,7 @@ export default function UserManualPage() {
                     <div className="space-y-2 flex-1">
                       <h4 className="font-bold text-foreground">Open the Warehouse Operations Cockpit</h4>
                       <p className="text-muted-foreground text-xs leading-relaxed">
-                        Click <strong className="text-foreground">Warehouses</strong> in the sidebar or visit <code className="text-emerald-400 font-mono bg-muted/50 px-1 py-0.5 rounded">{origin}/dashboard/warehouses</code>. You will see a list of active warehouse buildings and overall capacity gauges.
+                        Click <strong className="text-foreground">Warehouses</strong> in the sidebar or visit <code className="text-emerald-400 font-mono bg-muted/50 px-1 py-0.5 rounded">{origin}/dashboard/warehouse/warehouses</code>. You will see a list of active warehouse buildings and overall capacity gauges.
                       </p>
                     </div>
                   </div>
@@ -4318,7 +4318,7 @@ export default function UserManualPage() {
 
               {/* Action Buttons */}
               <div className="pt-4 border-t border-border/50 flex items-center justify-end">
-                <Link href="/dashboard/warehouses">
+                <Link href="/dashboard/warehouse/warehouses">
                   <Button className="rounded-full gap-2 font-space font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white">
                     <Warehouse className="w-3.5 h-3.5" />
                     Open Warehouse Cockpit
