@@ -1517,12 +1517,29 @@ export type HrPolicy = {
   updated_at: string;
 };
 
+export type HrLetterRequest = {
+  id: number;
+  letter_type: "employment_confirmation" | "experience_certificate" | "clearance_form" | "other";
+  status: "pending" | "approved" | "rejected" | "fulfilled";
+  rejection_reason: string | null;
+  resubmitted_from_id: number | null;
+  resubmitted_to_id: number | null;
+  workflow_review?: { id: number; approvable_type: string; approvable: { name: string; subtitle: string } } | null;
+  details: string | null;
+  created_at: string;
+  fulfilled_at: string | null;
+  document_id: number | null;
+  employee: { id: number; name: string; number: string; title: string | null };
+};
+
 export type HrLetterTemplate = {
   id: number;
   tenant_id: string;
   slug: string;
   title: string;
   body_html: string;
+  fields?: import("./letter-fields").LetterField[];
+  artwork?: import("./letter-artwork").LetterArtworkSettings | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -1531,6 +1548,7 @@ export type HrLetterTemplate = {
 export async function fetchHrLetterTemplates(): Promise<HrLetterTemplate[]> {
   const payload = await hrFetch<HrLetterTemplate[] | { data?: HrLetterTemplate[] }>(
     "/forms/templates",
+    { cache: "no-store" },
   );
   if (Array.isArray(payload)) return payload;
   return Array.isArray(payload?.data) ? payload.data : [];
@@ -1539,6 +1557,8 @@ export async function fetchHrLetterTemplates(): Promise<HrLetterTemplate[]> {
 export async function createHrLetterTemplate(payload: {
   title: string;
   body_html: string;
+  fields?: HrLetterTemplate["fields"];
+  artwork?: HrLetterTemplate["artwork"];
 }): Promise<HrLetterTemplate> {
   const created = await hrFetch<HrLetterTemplate | { data?: HrLetterTemplate }>(
     "/forms/templates",
@@ -1551,6 +1571,19 @@ export async function createHrLetterTemplate(payload: {
     return created.data;
   }
   return created as HrLetterTemplate;
+}
+
+export async function updateHrLetterTemplate(id: number, payload: {
+  title: string;
+  body_html: string;
+  fields?: HrLetterTemplate["fields"];
+  artwork?: HrLetterTemplate["artwork"];
+}): Promise<HrLetterTemplate> {
+  const result = await hrFetch<HrLetterTemplate | { data: HrLetterTemplate }>(`/forms/templates/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+  return "data" in result ? result.data : result;
 }
 
 export async function hrUploadFetch<T>(
@@ -1630,8 +1663,32 @@ export async function fetchEmployeeProfile(
 ): Promise<EmployeeProfilePayload> {
   const payload = await hrFetch<{ data: EmployeeProfilePayload }>(
     `/employees/${employeeId}/profile`,
+    { cache: "no-store" },
   );
   return payload.data;
+}
+
+export async function downloadEmployeeProfileDocument(
+  employeeId: number | string,
+  documentId: number | string,
+  filename: string,
+): Promise<void> {
+  const response = await fetch(
+    `${getBackendApiRoot()}/hr/employees/${encodeURIComponent(employeeId)}/profile/files/${encodeURIComponent(documentId)}/download`,
+    { headers: getAuthHeaders(), cache: "no-store" },
+  );
+  if (!response.ok) {
+    throw new Error(response.status === 404
+      ? "This document is no longer available."
+      : "The document could not be downloaded.");
+  }
+
+  const url = URL.createObjectURL(await response.blob());
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 export async function updateEmployeeOtherInfo(

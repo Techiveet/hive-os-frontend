@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { usePermissions } from "@/hooks/use-permissions";
 import { logisticsApi } from "@/modules/logistics/api";
+import { toLocalInput, toUtcTimestamp } from "@/modules/logistics/constants";
 import type {
   LogisticsReferences,
   LogisticsSelectorOption,
@@ -118,7 +119,9 @@ export function LogisticsLegOperations({
     event.preventDefault();
     const payload: Record<string, unknown> = {};
     new FormData(event.currentTarget).forEach((value, key) => {
-      payload[key] = value === "" ? null : value;
+      if (value === "") payload[key] = null;
+      else if (key.endsWith("_at")) payload[key] = toUtcTimestamp(String(value));
+      else payload[key] = value;
     });
     return payload;
   };
@@ -396,8 +399,8 @@ function OperationInput({
   type?: string;
 }) {
   const formatted =
-    type === "datetime-local" && value
-      ? new Date(String(value)).toISOString().slice(0, 16)
+    type === "datetime-local"
+      ? toLocalInput(value == null || value === "" ? null : String(value))
       : String(value ?? "");
   return (
     <Field>

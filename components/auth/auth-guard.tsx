@@ -5,7 +5,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { useSystemSettings } from "@/components/providers/settings-provider";
 import { handleAuthFailureResponse, logoutHiveSession, markUserSessionFresh } from "@/lib/auth-sync";
 import { canAccessDashboardPath, getDashboardAccessDenialReason } from "@/lib/dashboard-access";
-import { isLmsOnlyUser, readStoredUser } from "@/lib/home-path";
+import { isLmsOnlyUser, logisticsPortalHome, readStoredUser } from "@/lib/home-path";
 import {
   getAccessToken,
   getBackendApiRoot,
@@ -48,11 +48,16 @@ function redirectFor(user: SessionUser, pathname: string): string | null {
     return "/learn";
   }
 
+  const portalHome = logisticsPortalHome(user);
+  if (portalHome && (pathname.startsWith("/dashboard") || (pathname.startsWith("/logistics-portal/") && pathname !== portalHome))) {
+    return portalHome;
+  }
+
   const subscriptionStatus = String(user?.module_access?.subscription_status ?? "active");
   const subscriptionAllowsAccess = ["active", "trial", "grace_period"].includes(subscriptionStatus);
   const isBillingWorkspace = pathname.startsWith("/dashboard/subscriptions");
 
-  if (isTenantSession() && !subscriptionAllowsAccess && !isBillingWorkspace) {
+  if (isTenantSession() && !subscriptionAllowsAccess && !isBillingWorkspace && !portalHome) {
     return "/dashboard/subscriptions";
   }
 
@@ -155,8 +160,15 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
       // ERP dashboard, and there is no flash of dashboard while it is in
       // flight. The post-refresh rules still run, to catch a role that
       // changed server-side.
-      if (pathnameRef.current.startsWith("/dashboard") && isLmsOnlyUser(readStoredUser())) {
+      const storedUser = readStoredUser();
+      if (pathnameRef.current.startsWith("/dashboard") && isLmsOnlyUser(storedUser)) {
         router.replace("/learn");
+        if (isMounted) setCheckingAuth(false);
+        return;
+      }
+      const storedPortalHome = logisticsPortalHome(storedUser);
+      if (pathnameRef.current.startsWith("/dashboard") && storedPortalHome) {
+        router.replace(storedPortalHome);
         if (isMounted) setCheckingAuth(false);
         return;
       }

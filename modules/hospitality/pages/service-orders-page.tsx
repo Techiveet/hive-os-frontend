@@ -845,8 +845,8 @@ export default function ServiceOrdersPage() {
                 {/* Items List */}
                 <div className="space-y-2">
                   <Label className="text-xs font-bold text-muted-foreground">Order Items</Label>
-                  <div className="rounded-xl border max-h-[200px] overflow-y-auto text-xs bg-background/30">
-                    <Table>
+                  <div className="rounded-xl border overflow-hidden text-xs bg-background/30">
+                    <Table containerClassName="max-h-[200px]">
                       <TableHeader className="bg-muted/30">
                         <TableRow>
                           <TableHead>Item Name</TableHead>

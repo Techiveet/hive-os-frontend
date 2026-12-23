@@ -16,6 +16,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { usePermissions } from "@/hooks/use-permissions";
 import { logisticsApi } from "@/modules/logistics/api";
+import { CurrencySelect } from "@/modules/logistics/CurrencySelect";
+import { withLocalOffset } from "@/modules/logistics/local-datetime";
 import { LogisticsFinalMileHandoff } from "@/modules/logistics/LogisticsFinalMileHandoff";
 import { LogisticsPagination } from "@/modules/logistics/LogisticsPagination";
 import { RecordPicker } from "@/modules/logistics/RecordPicker";
@@ -25,6 +27,9 @@ import { useTranslation } from "@/store/use-translation";
 interface DraftLine {
   cargo_id: string;
   good_id: string;
+  good_name: string;
+  good_uom: string;
+  good_purchase_uom: string;
   from_location_id: string;
   to_location_id: string;
   expected_quantity: string;
@@ -32,7 +37,7 @@ interface DraftLine {
   batch_number: string;
 }
 
-const emptyLine = (): DraftLine => ({ cargo_id: "", good_id: "", from_location_id: "", to_location_id: "", expected_quantity: "", uom: "packages", batch_number: "" });
+const emptyLine = (): DraftLine => ({ cargo_id: "", good_id: "", good_name: "", good_uom: "", good_purchase_uom: "", from_location_id: "", to_location_id: "", expected_quantity: "", uom: "packages", batch_number: "" });
 const STATUSES = ["draft", "requested", "in_progress", "blocked", "completed", "reversed", "cancelled"];
 const PURPOSES = ["receive", "strip", "stuff", "cross_dock", "temporary_storage", "release", "move"];
 const failure = (value: unknown, fallback: string) =>
@@ -104,7 +109,7 @@ export default function LogisticsWarehouseHandoffsPage() {
       purpose: d.get("purpose"),
       inventory_treatment: treatment,
       source_key: `ui:${crypto.randomUUID()}`,
-      scheduled_at: optional("scheduled_at"),
+      scheduled_at: withLocalOffset(optional("scheduled_at")),
       warehouse_reference: optional("warehouse_reference"),
       free_storage_days: optional("free_storage_days") ? Number(optional("free_storage_days")) : null,
       storage_daily_rate: optional("storage_daily_rate"),
@@ -188,7 +193,7 @@ export default function LogisticsWarehouseHandoffsPage() {
               <legend className="text-sm font-semibold">{t("logistics.warehouse_handoffs.storage_terms")}</legend>
               <Field><FieldLabel htmlFor="handoff-free-days">{t("logistics.fields.free_days")}</FieldLabel><Input id="handoff-free-days" name="free_storage_days" type="number" min={0} max={365} step={1} /></Field>
               <Field><FieldLabel htmlFor="handoff-rate">{t("logistics.warehouse_handoffs.daily_rate")}</FieldLabel><Input id="handoff-rate" name="storage_daily_rate" type="number" min={0} step="0.0001" /></Field>
-              <Field><FieldLabel htmlFor="handoff-rate-cur">{t("logistics.fields.currency")}</FieldLabel><Input id="handoff-rate-cur" name="storage_rate_currency" maxLength={3} className="uppercase" /></Field>
+              <Field><FieldLabel htmlFor="handoff-rate-cur">{t("logistics.fields.currency")}</FieldLabel><CurrencySelect id="handoff-rate-cur" name="storage_rate_currency" allowEmpty /></Field>
             </fieldset>
             <fieldset className="space-y-3 md:col-span-2 xl:col-span-4">
               <legend className="text-sm font-semibold">{t("logistics.warehouse_handoffs.lines")}</legend>
@@ -211,6 +216,13 @@ export default function LogisticsWarehouseHandoffsPage() {
                   <Field>
                     <FieldLabel htmlFor={`line-uom-${index}`}>{t("logistics.fields.uom")}</FieldLabel>
                     <Input id={`line-uom-${index}`} required maxLength={32} value={line.uom} onChange={(e) => setLine(index, "uom", e.target.value)} />
+                    {stockTreatment && line.good_uom ? (
+                      <p className={`text-xs ${line.uom.toLowerCase() !== line.good_uom.toLowerCase() && line.uom.toLowerCase() !== line.good_purchase_uom.toLowerCase() ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}>
+                        {line.good_name ? `${line.good_name}: ` : ""}
+                        {t("logistics.warehouse_handoffs.good_base_uom", "Stock unit")} {line.good_uom}
+                        {line.good_purchase_uom ? ` · ${t("logistics.warehouse_handoffs.purchase_uom", "Purchase unit")} ${line.good_purchase_uom}` : ""}
+                      </p>
+                    ) : null}
                   </Field>
                   <Field>
                     <FieldLabel htmlFor={`line-batch-${index}`}>{t("logistics.warehouse_handoffs.batch")}</FieldLabel>
@@ -220,7 +232,10 @@ export default function LogisticsWarehouseHandoffsPage() {
                     <>
                       <Field>
                         <FieldLabel htmlFor={`line-good-${index}`}>{t("logistics.warehouse_handoffs.good")}</FieldLabel>
-                        <RecordPicker id={`line-good-${index}`} name={`good-${index}`} type="goods" required value={line.good_id} onChange={(value) => setLine(index, "good_id", value)} />
+                        <RecordPicker id={`line-good-${index}`} name={`good-${index}`} type="goods" required value={line.good_id} onChange={(value, record) => {
+                          const meta = record?.meta ?? {};
+                          setLines((current) => current.map((row, i) => i === index ? { ...row, good_id: value, good_name: record?.name ?? "", good_uom: String(meta.uom ?? ""), good_purchase_uom: String(meta.purchase_uom ?? "") } : row));
+                        }} />
                       </Field>
                       <Field>
                         <FieldLabel htmlFor={`line-loc-${index}`}>{treatment === "receive_into_inventory" ? t("logistics.warehouse_handoffs.to_location") : t("logistics.warehouse_handoffs.from_location")}</FieldLabel>

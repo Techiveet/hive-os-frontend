@@ -667,7 +667,7 @@ export default function OperationsOverviewPage() {
             ops: true,
           },
           {
-            href: "/dashboard/inventory/locations/warehouses",
+            href: "/dashboard/warehouse/warehouses",
             icon: Warehouse,
             label: t("inventory.warehouses.title", "Warehouses & Shelves"),
             desc: t("inventory.overview.desc_warehouses", "Facility locations, shelves, and compartments"),

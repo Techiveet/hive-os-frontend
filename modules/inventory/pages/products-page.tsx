@@ -413,7 +413,6 @@ export default function InventoryProductsPage() {
         enableHiding: false,
         meta: {
           sticky: "left" as const,
-          stickyOffset: 48,
           className: "w-[56px] min-w-[56px] max-w-[56px] text-center font-mono text-xs font-semibold text-muted-foreground",
         },
         cell: ({ row }) => {
@@ -431,7 +430,6 @@ export default function InventoryProductsPage() {
         size: 340,
         meta: {
           sticky: "left" as const,
-          stickyOffset: 104,
           className: "w-[340px] min-w-[340px] max-w-[340px] overflow-hidden",
         },
         cell: ({ row }) => {
@@ -442,7 +440,7 @@ export default function InventoryProductsPage() {
           });
 
           return (
-            <div className="flex items-center gap-3 w-[280px] max-w-[280px] min-w-0 overflow-hidden py-1">
+            <div className="flex w-[min(280px,calc(100cqi-9rem))] min-w-0 items-center gap-2 overflow-hidden py-1 @md:gap-3">
               <button
                 type="button"
                 onClick={() => openDetailSheet(product.id)}
@@ -466,10 +464,10 @@ export default function InventoryProductsPage() {
                 <button
                   type="button"
                   onClick={() => openDetailSheet(product.id)}
-                  className="block w-full max-w-full text-left font-bold text-foreground hover:text-primary transition-colors text-sm leading-tight truncate"
+                  className="block w-full max-w-full text-left font-bold text-foreground hover:text-primary transition-colors text-sm leading-tight whitespace-normal [overflow-wrap:anywhere] @md:truncate"
                   title={product.name}
                 >
-                  <span className="block truncate">{product.name}</span>
+                  <span className="block @md:truncate">{product.name}</span>
                 </button>
                 <div className="flex items-center gap-2 mt-1 min-w-0 max-w-full overflow-hidden">
                   <span className="block truncate font-mono text-[11px] text-muted-foreground font-medium tracking-tight">
@@ -704,7 +702,7 @@ export default function InventoryProductsPage() {
                 const shelfHref = assignment?.shelf_id
                   ? `/dashboard/warehouse/locations/boxes?highlight_parent_id=${assignment.shelf_id}`
                   : assignment?.shelf_box_id
-                    ? `/dashboard/inventory/locations/shelf-boxes?search=${encodeURIComponent(assignment.shelf_box_name || "")}`
+                    ? `/dashboard/warehouse/locations/boxes`
                     : `/dashboard/warehouse/locations/shelves?add_product_id=${product.id}`;
                 const addHref = `/dashboard/warehouse/locations/shelves?add_product_id=${product.id}`;
                 const qaBlocked =

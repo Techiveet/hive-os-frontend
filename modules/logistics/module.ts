@@ -1,4 +1,4 @@
-import { Activity, AlertOctagon, BarChart3, Boxes, CalendarCheck, Combine, Container, FileCheck2, FileText, Gauge, Landmark, LineChart, MonitorDot, PlusCircle, RadioTower, ReceiptText, Settings2, Sparkles, Warehouse, Workflow } from "lucide-react";
+import { Activity, AlertOctagon, BarChart3, Boxes, CalendarCheck, Combine, Container, FileCheck2, FileText, Gauge, Landmark, LineChart, MapPin, MonitorDot, PlusCircle, RadioTower, ReceiptText, Settings2, Sparkles, Users, Warehouse, Workflow } from "lucide-react";
 import type { FrontendModuleDefinition } from "@/modules/types";
 
 const common = { moduleId: "logistics" as const, subscriptionSlug: "logistics_freight_forwarding", placement: "primary" as const };
@@ -13,6 +13,8 @@ export const logisticsModule: FrontendModuleDefinition = {
     { ...common, translationKey: "nav.logistics_command_center", fallbackLabel: "Command Center", href: "/dashboard/logistics/command-center", icon: MonitorDot, permissions: ["view_logistics_command_center", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_exceptions", fallbackLabel: "Operational exceptions", href: "/dashboard/logistics/exceptions", icon: AlertOctagon, permissions: ["view_logistics_exceptions", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_operational_reports", fallbackLabel: "Operational reports", href: "/dashboard/logistics/operational-reports", icon: LineChart, permissions: ["view_logistics_operational_reports", "manage_logistics"] },
+    { ...common, translationKey: "nav.logistics_customers", fallbackLabel: "Customers", href: "/dashboard/logistics/customers", icon: Users, permissions: ["view_logistics_customers", "manage_logistics_customers", "manage_logistics"] },
+    { ...common, translationKey: "nav.logistics_places", fallbackLabel: "Places", href: "/dashboard/logistics/places", icon: MapPin, permissions: ["view_logistics_dashboard", "view_logistics_jobs", "manage_logistics_master_data", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_rates", fallbackLabel: "Rate sheets", href: "/dashboard/logistics/rates", icon: ReceiptText, permissions: ["view_logistics_rates", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_margin_rules", fallbackLabel: "Margin rules", href: "/dashboard/logistics/margin-rules", icon: LineChart, permissions: ["view_logistics_buy_costs", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_quotations", fallbackLabel: "Freight quotations", href: "/dashboard/logistics/quotations", icon: FileText, permissions: ["view_logistics_quotations", "manage_logistics"] },
@@ -20,6 +22,10 @@ export const logisticsModule: FrontendModuleDefinition = {
     { ...common, translationKey: "nav.logistics_equipment", fallbackLabel: "Equipment", href: "/dashboard/logistics/equipment", icon: Container, permissions: ["view_logistics_equipment", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_consolidations", fallbackLabel: "Consolidations", href: "/dashboard/logistics/consolidations", icon: Combine, permissions: ["view_logistics_consolidations", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_customs", fallbackLabel: "Customs", href: "/dashboard/logistics/customs", icon: Landmark, permissions: ["view_logistics_customs", "manage_logistics"] },
+    { ...common, translationKey: "nav.logistics_agreements", fallbackLabel: "Partner agreements", href: "/dashboard/logistics/agreements", icon: FileCheck2, permissions: ["view_logistics_dashboard", "view_logistics_jobs", "manage_logistics"] },
+    { ...common, translationKey: "nav.logistics_licences", fallbackLabel: "Company licences", href: "/dashboard/logistics/licences", icon: Landmark, permissions: ["view_logistics_dashboard", "view_logistics_jobs", "manage_logistics"] },
+    { ...common, translationKey: "nav.logistics_dry_port", fallbackLabel: "Dry port", href: "/dashboard/logistics/dry-port", icon: Warehouse, permissions: ["view_logistics_dashboard", "view_logistics_jobs", "manage_logistics"] },
+    { ...common, translationKey: "nav.logistics_phase_tracker", fallbackLabel: "Growth phases", href: "/dashboard/logistics/phase-tracker", icon: BarChart3, permissions: ["view_logistics_dashboard", "view_logistics_jobs", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_documents", fallbackLabel: "Freight documents", href: "/dashboard/logistics/documents", icon: FileCheck2, permissions: ["view_logistics_documents", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_warehouse_handoffs", fallbackLabel: "Warehouse handoffs", href: "/dashboard/logistics/warehouse-handoffs", icon: Warehouse, permissions: ["view_logistics_warehouse_handoffs", "manage_logistics"] },
     { ...common, translationKey: "nav.logistics_financial_reports", fallbackLabel: "Financial reports", href: "/dashboard/logistics/financial-reports", icon: BarChart3, permissions: ["view_logistics_financial_reports", "manage_logistics"] },

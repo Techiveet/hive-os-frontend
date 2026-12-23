@@ -196,7 +196,7 @@ export function SimpleTable<T extends Record<string, any>>({
   }
 
   return (
-    <div className="overflow-x-auto">
+    <div className="min-w-0 overflow-x-auto" tabIndex={0}>
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border/60 text-left text-xs uppercase tracking-widest text-muted-foreground">

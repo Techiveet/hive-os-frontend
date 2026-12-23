@@ -113,7 +113,7 @@ export const humanResourcesModule: FrontendModuleDefinition = {
       href: "/dashboard/human-resources/profile",
       icon: UserCheck,
       subscriptionSlug: "human_resources",
-      permissions: ["view_employee_profile", "edit_own_profile"],
+      permissions: ["view_employees", "manage_employees", "view_employee_profile", "manage_employee_profile", "edit_own_profile", "edit_profile"],
       placement: "primary",
     },
     {

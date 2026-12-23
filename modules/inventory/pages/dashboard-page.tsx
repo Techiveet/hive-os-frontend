@@ -122,7 +122,7 @@ function ChartCard({
   return (
     <div
       className={cn(
-        "flex min-h-[340px] flex-col rounded-[2rem] border border-border/40 bg-card/30 p-6 shadow-sm backdrop-blur-md transition hover:border-border/70",
+        "flex min-h-[340px] min-w-0 flex-col rounded-[2rem] border border-border/40 bg-card/30 p-6 shadow-sm backdrop-blur-md transition hover:border-border/70",
         className
       )}
     >
@@ -820,7 +820,7 @@ export default function InventoryDashboardPage() {
           </Button>
           {hasWarehouse ? (
             <Button asChild size="sm" variant="outline" className="rounded-full bg-background/50">
-              <Link href="/dashboard/inventory/locations/warehouses">{t("inventory.warehouses.title", "Manage Warehouses")}</Link>
+              <Link href="/dashboard/warehouse/warehouses">{t("inventory.warehouses.title", "Manage Warehouses")}</Link>
             </Button>
           ) : null}
         </div>

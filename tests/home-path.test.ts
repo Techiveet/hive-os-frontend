@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { isMarketplaceOnlyUser, resolveHomePath } from "../lib/home-path";
+import { isMarketplaceOnlyUser, logisticsPortalHome, resolveHomePath } from "../lib/home-path";
 
 // A marketplace buyer or supplier has no permission for the main dashboard, so signing in must land them
 // in the marketplace instead of on an Access Denied page.
@@ -30,5 +30,12 @@ assert.equal(resolveHomePath({ ...buyer, business_type: "lms", roles: ["student"
 assert.equal(isMarketplaceOnlyUser(buyer), true);
 assert.equal(isMarketplaceOnlyUser(admin), false);
 assert.equal(isMarketplaceOnlyUser(undefined), false);
+
+const portalCustomer = { roles: ["Logistics Customer Portal"], permissions: ["view_profile"] };
+assert.equal(resolveHomePath(portalCustomer), "/logistics-portal/customer");
+assert.equal(logisticsPortalHome(portalCustomer), "/logistics-portal/customer");
+assert.equal(logisticsPortalHome(staff), null);
+assert.equal(resolveHomePath({ ...portalCustomer, permissions: ["view_system_dashboard"] }), "/dashboard");
+assert.equal(resolveHomePath({ ...portalCustomer, home_path: "/logistics-portal/customer" }), "/logistics-portal/customer");
 
 console.log("home-path tests passed");

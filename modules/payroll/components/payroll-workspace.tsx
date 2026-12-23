@@ -479,7 +479,10 @@ export function PayrollWorkspace() {
             )}
 
             <Tabs defaultValue="reconciliation">
-              <TabsList aria-label="Payroll workspace views">
+            <TabsList
+              aria-label="Payroll workspace views"
+              className="w-full max-w-full flex-wrap gap-1 group-data-[orientation=horizontal]/tabs:h-auto sm:w-fit [&>button]:h-auto [&>button]:min-h-9 [&>button]:basis-28 [&>button]:whitespace-normal"
+            >
                 <TabsTrigger value="reconciliation">
                   Reconciliation
                 </TabsTrigger>

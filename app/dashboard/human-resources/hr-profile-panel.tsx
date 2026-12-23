@@ -48,7 +48,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useUser } from "@/hooks/use-user";
-import { getAuthHeaders, getBackendApiRoot, getWorkspaceScopeKey } from "@/lib/runtime-context";
+import { EmployeeLetterRequests } from "./hr-letter-requests";
+import { getWorkspaceScopeKey } from "@/lib/runtime-context";
 import { cn } from "@/lib/utils";
 import { PanelCardGridSkeleton, ProfileWorkspaceSkeleton } from "@/components/ui/loading-states";
 import {
@@ -58,6 +59,7 @@ import {
   ReferenceOption,
   createEmployeeProfileRecord,
   deleteEmployeeProfileRecord,
+  downloadEmployeeProfileDocument,
   fetchEmployeeProfile,
   hrFetch,
   hrReferenceOptions,
@@ -361,9 +363,12 @@ export function EmployeeProfileWorkspace({
   const [recordToDelete, setRecordToDelete] = useState<Record<string, unknown> | null>(null);
 
   const employeesQuery = useQuery({
-    queryKey: ["hr-employees-profile", scope],
+    queryKey: ["hr-employees-profile", scope, canManage ? "directory" : user?.id],
     queryFn: () =>
-      hrFetch<{ data: Employee[] }>("/employees?per_page=100"),
+      hrFetch<{ data: Pick<Employee, "id" | "user_id" | "primary_name" | "employee_number">[] }>(
+        canManage ? "/employees?per_page=100" : "/employees/me",
+      ),
+    enabled: canManage || Boolean(user?.id),
   });
 
   const employees = employeesQuery.data?.data ?? [];
@@ -386,6 +391,8 @@ export function EmployeeProfileWorkspace({
     queryKey: ["hr-employee-profile", scope, selectedEmployeeId],
     queryFn: () => fetchEmployeeProfile(selectedEmployeeId),
     enabled: Boolean(selectedEmployeeId),
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
 
   useEffect(() => {
@@ -627,6 +634,10 @@ export function EmployeeProfileWorkspace({
           )}
         </div>
 
+        {user?.id && selectedEmployee && String(selectedEmployee.user_id) === String(user.id) && (
+          <EmployeeLetterRequests key={selectedEmployeeId} employeeId={selectedEmployeeId} />
+        )}
+
         {employeesQuery.isLoading ? (
           <div className="mt-8">
             <ProfileWorkspaceSkeleton />
@@ -826,23 +837,14 @@ export function EmployeeProfileWorkspace({
                             {activeSection?.id === "files" && record.id ? (
                               <button
                                 type="button"
-                                className="text-xs font-bold text-amber-700 underline"
+                                className="text-xs font-bold text-amber-800 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 dark:text-amber-300 dark:focus-visible:outline-blue-300"
                                 onClick={async () => {
                                   try {
-                                    const response = await fetch(
-                                      `${getBackendApiRoot()}/hr/employees/${selectedEmployeeId}/profile/files/${record.id}/download`,
-                                      { headers: getAuthHeaders() },
+                                    await downloadEmployeeProfileDocument(
+                                      selectedEmployeeId,
+                                      String(record.id),
+                                      String(record.file_name || "document"),
                                     );
-                                    if (!response.ok) {
-                                      throw new Error("Download failed.");
-                                    }
-                                    const blob = await response.blob();
-                                    const url = URL.createObjectURL(blob);
-                                    const anchor = document.createElement("a");
-                                    anchor.href = url;
-                                    anchor.download = String(record.file_name || "document");
-                                    anchor.click();
-                                    URL.revokeObjectURL(url);
                                   } catch (error) {
                                     toast.error(
                                       error instanceof Error
@@ -856,52 +858,54 @@ export function EmployeeProfileWorkspace({
                               </button>
                             ) : null}
                           </div>
-                          <div className="flex gap-2">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => openEdit(record)}
-                            >
-                              <Pencil className="mr-1 h-3.5 w-3.5" />
-                              Edit
-                            </Button>
-                            <AlertDialog open={deleteConfirmOpen && recordToDelete === record} onOpenChange={(open) => setDeleteConfirmOpen(open)}>
-                              <AlertDialogTrigger asChild>
-                                <Button
-                                  size="sm"
-                                  variant="destructive"
-                                  className="rounded-full"
-                                  onClick={() => setRecordToDelete(record)}
-                                >
-                                  <Trash2 className="mr-1 h-3.5 w-3.5" />
-                                  Delete
-                                </Button>
-                              </AlertDialogTrigger>
-                              <AlertDialogContent className="rounded-[2rem] border-border/60 bg-background/95 backdrop-blur-xl">
-                                <AlertDialogHeader>
-                                  <AlertDialogTitle>Delete Record?</AlertDialogTitle>
-                                  <AlertDialogDescription>
-                                    This action cannot be undone. This will permanently delete this {activeSection?.name?.toLowerCase() || "record"}.
-                                  </AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                  <AlertDialogCancel className="rounded-xl" onClick={() => setRecordToDelete(null)}>
-                                    Cancel
-                                  </AlertDialogCancel>
-                                  <AlertDialogAction
-                                    className="rounded-xl bg-destructive hover:bg-destructive/90"
-                                    onClick={() => {
-                                      deleteMutation.mutate(record);
-                                      setRecordToDelete(null);
-                                      setDeleteConfirmOpen(false);
-                                    }}
+                          {(canManage || !record.issued_by_hr) && (
+                            <div className="flex gap-2">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openEdit(record)}
+                              >
+                                <Pencil className="mr-1 h-3.5 w-3.5" />
+                                Edit
+                              </Button>
+                              <AlertDialog open={deleteConfirmOpen && recordToDelete === record} onOpenChange={(open) => setDeleteConfirmOpen(open)}>
+                                <AlertDialogTrigger asChild>
+                                  <Button
+                                    size="sm"
+                                    variant="destructive"
+                                    className="rounded-full"
+                                    onClick={() => setRecordToDelete(record)}
                                   >
-                                    Confirm Delete
-                                  </AlertDialogAction>
-                                </AlertDialogFooter>
-                              </AlertDialogContent>
-                            </AlertDialog>
-                          </div>
+                                    <Trash2 className="mr-1 h-3.5 w-3.5" />
+                                    Delete
+                                  </Button>
+                                </AlertDialogTrigger>
+                                <AlertDialogContent className="rounded-[2rem] border-border/60 bg-background/95 backdrop-blur-xl">
+                                  <AlertDialogHeader>
+                                    <AlertDialogTitle>Delete Record?</AlertDialogTitle>
+                                    <AlertDialogDescription>
+                                      This action cannot be undone. This will permanently delete this {activeSection?.name?.toLowerCase() || "record"}.
+                                    </AlertDialogDescription>
+                                  </AlertDialogHeader>
+                                  <AlertDialogFooter>
+                                    <AlertDialogCancel className="rounded-xl" onClick={() => setRecordToDelete(null)}>
+                                      Cancel
+                                    </AlertDialogCancel>
+                                    <AlertDialogAction
+                                      className="rounded-xl bg-destructive hover:bg-destructive/90"
+                                      onClick={() => {
+                                        deleteMutation.mutate(record);
+                                        setRecordToDelete(null);
+                                        setDeleteConfirmOpen(false);
+                                      }}
+                                    >
+                                      Confirm Delete
+                                    </AlertDialogAction>
+                                  </AlertDialogFooter>
+                                </AlertDialogContent>
+                              </AlertDialog>
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>

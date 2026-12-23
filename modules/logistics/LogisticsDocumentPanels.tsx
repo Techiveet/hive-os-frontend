@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { logisticsApi } from "@/modules/logistics/api";
+import { CurrencySelect } from "@/modules/logistics/CurrencySelect";
 import type { DocumentType, ForwardingJob, FreightDocument } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
 
@@ -138,7 +139,7 @@ export function DocumentEditPanel({ item }: { item: FreightDocument }) {
         <Field><FieldLabel htmlFor="doc-weight">{t("logistics.customs.gross_weight")}</FieldLabel><Input id="doc-weight" name="gross_weight" type="number" min="0" step="0.001" defaultValue={String(data.gross_weight ?? "")} disabled={locked} /></Field>
         <Field><FieldLabel htmlFor="doc-packages">{t("logistics.fields.packages")}</FieldLabel><Input id="doc-packages" name="packages" type="number" min="0" step="1" defaultValue={String(data.packages ?? "")} disabled={locked} /></Field>
         <Field><FieldLabel htmlFor="doc-value">{t("logistics.documents.total_value")}</FieldLabel><Input id="doc-value" name="total_value" type="number" min="0" step="0.01" defaultValue={String(data.total_value ?? "")} disabled={locked} /></Field>
-        <Field><FieldLabel htmlFor="doc-currency">{t("logistics.fields.currency")}</FieldLabel><Input id="doc-currency" name="currency" maxLength={3} className="uppercase" defaultValue={String(data.currency ?? "")} disabled={locked} /></Field>
+        <Field><FieldLabel htmlFor="doc-currency">{t("logistics.fields.currency")}</FieldLabel><CurrencySelect id="doc-currency" name="currency" allowEmpty defaultValue={String(data.currency ?? "")} disabled={locked} /></Field>
       </fieldset>
       <Field>
         <FieldLabel htmlFor="doc-visibility">{t("logistics.documents.visibility")}</FieldLabel>
@@ -247,20 +248,22 @@ export function DocumentSharePanel({ item }: { item: FreightDocument }) {
         <p className="text-sm text-muted-foreground">{t("logistics.documents.share_locked")}</p>
       )}
       {(item.shares ?? []).length > 0 ? (
-        <table className="w-full text-sm">
-          <caption className="sr-only">{t("logistics.documents.share_log")}</caption>
-          <thead><tr className="text-left text-xs uppercase text-muted-foreground"><th scope="col" className="py-2 pr-3">{t("logistics.documents.share_to")}</th><th scope="col" className="py-2 pr-3">{t("logistics.fields.version")}</th><th scope="col" className="py-2 pr-3">{t("logistics.fields.status")}</th><th scope="col" className="py-2">{t("logistics.documents.sent_at")}</th></tr></thead>
-          <tbody>
-            {(item.shares ?? []).map((row) => (
-              <tr key={row.id} className="border-t">
-                <td className="py-2 pr-3">{row.recipient_email}</td>
-                <td className="py-2 pr-3">{row.version}</td>
-                <td className="py-2 pr-3"><Badge variant={row.status === "sent" ? "default" : "destructive"}>{t(`logistics.documents.share_${row.status}`)}</Badge></td>
-                <td className="py-2">{row.sent_at ? new Date(row.sent_at).toLocaleString() : "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="min-w-0 overflow-x-auto" tabIndex={0}>
+          <table className="w-full text-sm">
+            <caption className="sr-only">{t("logistics.documents.share_log")}</caption>
+            <thead><tr className="text-left text-xs uppercase text-muted-foreground"><th scope="col" className="py-2 pr-3">{t("logistics.documents.share_to")}</th><th scope="col" className="py-2 pr-3">{t("logistics.fields.version")}</th><th scope="col" className="py-2 pr-3">{t("logistics.fields.status")}</th><th scope="col" className="py-2">{t("logistics.documents.sent_at")}</th></tr></thead>
+            <tbody>
+              {(item.shares ?? []).map((row) => (
+                <tr key={row.id} className="border-t">
+                  <td className="py-2 pr-3">{row.recipient_email}</td>
+                  <td className="py-2 pr-3">{row.version}</td>
+                  <td className="py-2 pr-3"><Badge variant={row.status === "sent" ? "default" : "destructive"}>{t(`logistics.documents.share_${row.status}`)}</Badge></td>
+                  <td className="py-2">{row.sent_at ? new Date(row.sent_at).toLocaleString() : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : null}
     </div>
   );
@@ -271,8 +274,45 @@ interface Requirements {
   mode: string | null;
   requirements: { key: string; required: boolean; state: "complete" | "in_progress" | "missing"; document_id: number | null }[];
   missing_required: number;
+  pending_approval_required?: number;
 }
-interface CrossCheck { sources: string[]; discrepancies: { metric: string; values: Record<string, string> }[] }
+interface CrossSource {
+  key: string;
+  kind: "job" | "document";
+  label: string;
+  document_type: string | null;
+  reference: string | null;
+  document_id: number | null;
+  value: string;
+}
+interface CrossFinding {
+  document_type: string;
+  reference: string | null;
+  document_id: number | null;
+  value: string;
+  baseline_value: string;
+  baseline_label: string;
+  difference: string;
+  percent: number | null;
+  direction: "higher" | "lower";
+  unit: string;
+}
+interface CrossMetric {
+  metric: string;
+  unit: string;
+  job_cargo: string | null;
+  sources: CrossSource[];
+  matches: boolean;
+  discrepancies: CrossFinding[];
+}
+interface CrossCheck { sources: string[]; metrics?: CrossMetric[]; discrepancies: { metric: string; values: Record<string, string> }[] }
+
+const formatFigure = (value: string | null | undefined, unit?: string) => {
+  if (value == null || value === "") return "—";
+  const number = Number(value);
+  const shown = Number.isFinite(number) ? number.toLocaleString(undefined, { maximumFractionDigits: 4 }) : value;
+  return unit ? `${shown} ${unit}` : shown;
+};
 
 /** For one job: which documents it needs, what is on file, and whether the figures agree. */
 export function JobDocumentChecks({ jobId }: { jobId: number }) {
@@ -286,12 +326,19 @@ export function JobDocumentChecks({ jobId }: { jobId: number }) {
     queryFn: () => logisticsApi.documentCrossCheck(jobId).then((response) => response.data.data as CrossCheck),
   });
   const icon = (state: string) => state === "complete" ? <CircleCheck aria-hidden="true" className="text-primary" /> : state === "in_progress" ? <CircleDashed aria-hidden="true" /> : <CircleX aria-hidden="true" className="text-destructive" />;
+  const stateLabel = (state: string) => {
+    if (state === "complete") return t("logistics.documents.state_complete", "Complete");
+    if (state === "in_progress") return t("logistics.documents.state_in_progress", "On file — pending approval");
+    return t("logistics.documents.state_missing", "Missing");
+  };
+  const metrics = cross.data?.metrics ?? [];
   return (
     <div className="space-y-4">
       <div>
         <p className="text-sm font-semibold">
           {t("logistics.documents.required_title")}
-          {requirements.data && requirements.data.missing_required > 0 ? <Badge className="ml-2" variant="destructive">{requirements.data.missing_required} {t("logistics.documents.missing")}</Badge> : null}
+          {requirements.data && requirements.data.missing_required > 0 ? <Badge className="ml-2" variant="destructive">{requirements.data.missing_required} {t("logistics.documents.missing", "missing")}</Badge> : null}
+          {requirements.data && (requirements.data.pending_approval_required ?? 0) > 0 ? <Badge className="ml-2" variant="secondary">{requirements.data.pending_approval_required} {t("logistics.documents.pending_approval", "awaiting approval")}</Badge> : null}
         </p>
         <ul className="mt-2 grid gap-2 sm:grid-cols-2">
           {(requirements.data?.requirements ?? []).map((row) => (
@@ -299,25 +346,67 @@ export function JobDocumentChecks({ jobId }: { jobId: number }) {
               {icon(row.state)}
               <span>{t(`logistics.documents.req.${row.key}`)}</span>
               {!row.required ? <Badge variant="outline">{t("logistics.documents.optional_doc")}</Badge> : null}
-              <span className="text-xs text-muted-foreground">{t(`logistics.documents.state_${row.state}`)}</span>
+              <span className="text-xs text-muted-foreground">{stateLabel(row.state)}</span>
             </li>
           ))}
         </ul>
       </div>
       <div>
         <p className="text-sm font-semibold">{t("logistics.documents.cross_check_title")}</p>
-        {(cross.data?.discrepancies ?? []).length === 0 ? (
+        {cross.isLoading ? <p className="mt-1 text-sm text-muted-foreground">{t("logistics.loading")}</p> : metrics.length === 0 ? (
           <p className="mt-1 text-sm text-muted-foreground">{t("logistics.documents.cross_check_ok")}</p>
-        ) : (
-          (cross.data?.discrepancies ?? []).map((finding) => (
-            <Alert key={finding.metric} variant="destructive" className="mt-2">
-              <TriangleAlert aria-hidden="true" />
-              <AlertDescription>
-                {t(`logistics.documents.metric_${finding.metric}`)}: {Object.entries(finding.values).map(([name, value]) => `${name} = ${value}`).join(" · ")}
-              </AlertDescription>
-            </Alert>
-          ))
-        )}
+        ) : metrics.map((metric) => (
+          <div key={metric.metric} className="mt-3 overflow-x-auto rounded-xl border">
+            <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+              <p className="text-sm font-semibold">{t(`logistics.documents.metric_${metric.metric}`)}</p>
+              <Badge variant={metric.matches ? "secondary" : "destructive"}>{metric.matches ? t("logistics.documents.cross_match", "Match") : t("logistics.documents.cross_differs", "Differs")}</Badge>
+            </div>
+            <table className="w-full text-sm">
+              <caption className="sr-only">{t(`logistics.documents.metric_${metric.metric}`)}</caption>
+              <thead>
+                <tr className="text-left text-xs uppercase text-muted-foreground">
+                  <th scope="col" className="px-3 py-2">{t("logistics.documents.cross_source", "Source")}</th>
+                  <th scope="col" className="px-3 py-2">{t("logistics.fields.document_type")}</th>
+                  <th scope="col" className="px-3 py-2">{t("logistics.documents.cross_reference", "Reference")}</th>
+                  <th scope="col" className="px-3 py-2">{t("logistics.documents.cross_value", "Value")}</th>
+                  <th scope="col" className="px-3 py-2">{t("logistics.documents.cross_result", "Result")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {metric.sources.map((source) => {
+                  const finding = metric.discrepancies.find((row) => source.document_id != null && row.document_id === source.document_id);
+                  const result = source.kind === "job"
+                    ? t("logistics.documents.cross_baseline", "Job cargo")
+                    : finding
+                      ? t("logistics.documents.cross_differs", "Differs")
+                      : t("logistics.documents.cross_match", "Match");
+                  return (
+                    <tr key={source.key} className="border-t">
+                      <th scope="row" className="px-3 py-2 text-left font-medium">{source.kind === "job" ? t("logistics.documents.cross_job_cargo", "Job cargo") : source.document_type ?? source.label}</th>
+                      <td className="px-3 py-2">{source.document_type ?? "—"}</td>
+                      <td className="px-3 py-2 font-mono">{source.reference ?? "—"}</td>
+                      <td className="px-3 py-2 tabular-nums">{formatFigure(source.value, metric.unit)}</td>
+                      <td className="px-3 py-2">{result}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {metric.discrepancies.map((finding) => {
+              const amount = formatFigure(String(Math.abs(Number(finding.difference))), finding.unit);
+              const percent = finding.percent == null ? "" : ` (${Math.abs(finding.percent)}%)`;
+              const name = [finding.document_type, finding.reference].filter(Boolean).join(" ");
+              return (
+                <Alert key={`${metric.metric}-${finding.reference}-${finding.document_type}`} variant="destructive" className="m-3">
+                  <TriangleAlert aria-hidden="true" />
+                  <AlertDescription>
+                    {name}: {amount} {finding.direction === "higher" ? t("logistics.documents.cross_higher", "higher") : t("logistics.documents.cross_lower", "lower")}{percent} {t("logistics.documents.cross_than", "than")} {finding.baseline_label} ({formatFigure(finding.baseline_value, finding.unit)}).
+                  </AlertDescription>
+                </Alert>
+              );
+            })}
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -350,7 +439,7 @@ export function DocumentTypesPanel() {
     <div className="space-y-4">
       <Feedback error={action.error} notice={action.notice} />
       <form
-        className="grid gap-3 md:grid-cols-5"
+        className="grid gap-3 md:grid-cols-[repeat(4,minmax(0,1fr))_auto]"
         onSubmit={(event) => {
           event.preventDefault();
           const form = event.currentTarget;

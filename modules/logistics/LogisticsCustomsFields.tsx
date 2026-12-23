@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { CurrencySelect } from "@/modules/logistics/CurrencySelect";
 import { RecordPicker } from "@/modules/logistics/RecordPicker";
+import { toLocalInput, toUtcTimestamp } from "@/modules/logistics/constants";
 import type { CustomsCase } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
 
@@ -53,25 +55,19 @@ export const goodsPayload = (lines: GoodsLine[]) =>
       };
     });
 
-const localInput = (iso?: string | null) => {
-  if (!iso) return "";
-  const date = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-};
-
 const TEXT_FIELDS = [
   "customs_office", "importer_name_snapshot", "exporter_name_snapshot", "declarant_name_snapshot", "e_sad_reference",
   "power_of_attorney_reference", "power_of_attorney_expires_on", "clearance_deadline_at", "free_storage_until_at",
   "goods_value", "freight_value", "insurance_value", "other_value", "broker_fee", "notes",
 ] as const;
+const DATETIME_FIELDS = new Set(["clearance_deadline_at", "free_storage_until_at"]);
 
 /** Reads the shared header fields out of a submitted form; blanks become null. */
 export function readCustomsForm(data: FormData): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const key of TEXT_FIELDS) {
     const value = String(data.get(key) ?? "").trim();
-    out[key] = value === "" ? null : value;
+    out[key] = value === "" ? null : DATETIME_FIELDS.has(key) ? toUtcTimestamp(value) : value;
   }
   for (const key of ["country_code", "currency", "broker_fee_currency"]) {
     const value = String(data.get(key) ?? "").trim().toUpperCase();
@@ -112,17 +108,23 @@ export function LogisticsCustomsFields({
       {text("declarant", "declarant_name_snapshot", t("logistics.customs.declarant"), values?.declarant_name_snapshot)}
       {text("poa", "power_of_attorney_reference", t("logistics.customs.poa_reference"), values?.power_of_attorney_reference)}
       {text("poa-exp", "power_of_attorney_expires_on", t("logistics.customs.poa_expires"), values?.power_of_attorney_expires_on, "date")}
-      {text("deadline", "clearance_deadline_at", t("logistics.customs.clearance_deadline"), localInput(values?.clearance_deadline_at), "datetime-local")}
-      {text("storage", "free_storage_until_at", t("logistics.customs.free_storage_until"), localInput(values?.free_storage_until_at), "datetime-local")}
+      {text("deadline", "clearance_deadline_at", t("logistics.customs.clearance_deadline"), toLocalInput(values?.clearance_deadline_at), "datetime-local")}
+      {text("storage", "free_storage_until_at", t("logistics.customs.free_storage_until"), toLocalInput(values?.free_storage_until_at), "datetime-local")}
       {showValues ? (
         <>
-          {text("currency", "currency", t("logistics.fields.currency"), values?.currency ?? "USD", "text", { maxLength: 3, className: "uppercase" })}
+          <Field>
+            <FieldLabel htmlFor={`${prefix}-currency`}>{t("logistics.fields.currency")}</FieldLabel>
+            <CurrencySelect id={`${prefix}-currency`} name="currency" defaultValue={values?.currency ?? "USD"} />
+          </Field>
           {text("goods", "goods_value", t("logistics.customs.goods_value"), values?.goods_value, "number", { min: 0, step: "0.01" })}
           {text("freight", "freight_value", t("logistics.customs.freight_value"), values?.freight_value, "number", { min: 0, step: "0.01" })}
           {text("insurance", "insurance_value", t("logistics.customs.insurance_value"), values?.insurance_value, "number", { min: 0, step: "0.01" })}
           {text("other", "other_value", t("logistics.customs.other_value"), values?.other_value, "number", { min: 0, step: "0.01" })}
           {text("broker-fee", "broker_fee", t("logistics.customs.broker_fee"), values?.broker_fee, "number", { min: 0, step: "0.01" })}
-          {text("broker-cur", "broker_fee_currency", t("logistics.customs.broker_fee_currency"), values?.broker_fee_currency, "text", { maxLength: 3, className: "uppercase" })}
+          <Field>
+            <FieldLabel htmlFor={`${prefix}-broker-cur`}>{t("logistics.customs.broker_fee_currency")}</FieldLabel>
+            <CurrencySelect id={`${prefix}-broker-cur`} name="broker_fee_currency" allowEmpty defaultValue={values?.broker_fee_currency ?? ""} />
+          </Field>
         </>
       ) : null}
       <Field className="md:col-span-2 xl:col-span-4">

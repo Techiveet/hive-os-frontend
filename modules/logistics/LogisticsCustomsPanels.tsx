@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation,useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { logisticsApi } from "@/modules/logistics/api";
+import { CurrencySelect } from "@/modules/logistics/CurrencySelect";
+import { toUtcTimestamp } from "@/modules/logistics/constants";
 import type { CustomsCase } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
 
@@ -97,7 +99,7 @@ export function CustomsAssessmentsPanel({ item, canEdit }: { item: CustomsCase; 
           </Field>
           <Field>
             <FieldLabel htmlFor="assess-currency">{t("logistics.fields.currency")}</FieldLabel>
-            <Input id="assess-currency" name="currency" maxLength={3} minLength={3} required defaultValue={item.currency ?? "ETB"} className="uppercase" />
+            <CurrencySelect id="assess-currency" name="currency" required defaultValue={item.currency ?? "ETB"} />
           </Field>
           <Field>
             <FieldLabel htmlFor="assess-ref">{t("logistics.fields.reference")}</FieldLabel>
@@ -181,7 +183,7 @@ export function CustomsInspectionsPanel({ item, canEdit }: { item: CustomsCase; 
             const data = new FormData(form);
             const value = (key: string) => (String(data.get(key) ?? "").trim() === "" ? null : String(data.get(key)).trim());
             const fields: Record<string, unknown> = {
-              inspected_at: data.get("inspected_at"), inspection_type: data.get("inspection_type"), outcome: data.get("outcome"),
+              inspected_at: toUtcTimestamp(String(data.get("inspected_at") ?? "")), inspection_type: data.get("inspection_type"), outcome: data.get("outcome"),
               inspector_name: value("inspector_name"), findings: value("findings"),
               fine_amount: value("fine_amount"), fine_currency: value("fine_currency")?.toUpperCase() ?? null,
             };
@@ -228,7 +230,7 @@ export function CustomsInspectionsPanel({ item, canEdit }: { item: CustomsCase; 
           </Field>
           <Field>
             <FieldLabel htmlFor="insp-fine-cur">{t("logistics.fields.currency")}</FieldLabel>
-            <Input id="insp-fine-cur" name="fine_currency" maxLength={3} className="uppercase" />
+            <CurrencySelect id="insp-fine-cur" name="fine_currency" allowEmpty />
           </Field>
           <Field className="md:col-span-2">
             <FieldLabel htmlFor="insp-photo">{t("logistics.customs.inspection_photo")}</FieldLabel>
@@ -274,6 +276,7 @@ export function CustomsInspectionsPanel({ item, canEdit }: { item: CustomsCase; 
 export function CustomsTasksPanel({ item, canEdit }: { item: CustomsCase; canEdit: boolean }) {
   const { t } = useTranslation();
   const action = useCustomsAction(item.id);
+  const [assigneePickerVersion, setAssigneePickerVersion] = React.useState(0);
   const add = useMutation({
     mutationFn: (payload: Record<string, unknown>) => logisticsApi.addCustomsTask(item.id, payload),
     onSuccess: action.refresh,
@@ -302,8 +305,13 @@ export function CustomsTasksPanel({ item, canEdit }: { item: CustomsCase; canEdi
             const data = new FormData(form);
             const value = (key: string) => (String(data.get(key) ?? "").trim() === "" ? null : String(data.get(key)).trim());
             add.mutate(
-              { title: data.get("title"), assignee_label: value("assignee_label"), due_at: value("due_at"), notes: value("notes") },
-              { onSuccess: () => form.reset() },
+              {
+                title: data.get("title"),
+                assignee_id: value("assignee_id") ? Number(value("assignee_id")) : null,
+                due_at: toUtcTimestamp(value("due_at")),
+                notes: value("notes"),
+              },
+              { onSuccess: () => { form.reset(); setAssigneePickerVersion((version) => version + 1); } },
             );
           }}
         >
@@ -318,7 +326,7 @@ export function CustomsTasksPanel({ item, canEdit }: { item: CustomsCase; canEdi
           </Field>
           <Field>
             <FieldLabel htmlFor="task-assignee">{t("logistics.customs.task_assignee")}</FieldLabel>
-            <Input id="task-assignee" name="assignee_label" maxLength={160} />
+            <CustomsTaskAssigneePicker key={assigneePickerVersion} />
           </Field>
           <Field>
             <FieldLabel htmlFor="task-due">{t("logistics.customs.task_due")}</FieldLabel>
@@ -353,6 +361,54 @@ export function CustomsTasksPanel({ item, canEdit }: { item: CustomsCase; canEdi
       ) : (
         <p className="text-sm text-muted-foreground">{t("logistics.customs.no_tasks")}</p>
       )}
+    </div>
+  );
+}
+
+function CustomsTaskAssigneePicker() {
+  const { t } = useTranslation();
+  const [search, setSearch] = React.useState("");
+  const [debounced, setDebounced] = React.useState("");
+  const [selected, setSelected] = React.useState<{ id: number; name: string } | null>(null);
+
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const users = useQuery({
+    queryKey: ["logistics", "customs", "task-assignees", debounced],
+    queryFn: () => logisticsApi.customsTaskAssignees({ search: debounced || undefined, per_page: 50 })
+      .then((response) => (response.data.data ?? []) as Array<{ id: number; name: string }>),
+    staleTime: 30_000,
+  });
+  const options = [...(users.data ?? [])];
+  if (selected && !options.some((user) => user.id === selected.id)) options.unshift(selected);
+
+  return (
+    <div className="space-y-2">
+      <Input
+        type="search"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        placeholder={t("logistics.picker.search")}
+        aria-label={t("logistics.picker.search")}
+        autoComplete="off"
+      />
+      <NativeSelect
+        id="task-assignee"
+        name="assignee_id"
+        value={selected ? String(selected.id) : ""}
+        onChange={(event) => setSelected(options.find((user) => String(user.id) === event.target.value) ?? null)}
+      >
+        <option value="">{t("logistics.optional.none")}</option>
+        {options.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
+      </NativeSelect>
+      {users.isFetching ? <p className="text-xs text-muted-foreground" role="status">{t("logistics.picker.loading")}</p> : null}
+      {users.isError ? <p className="text-xs text-destructive" role="alert">{t("logistics.errors.customs")}</p> : null}
+      {!users.isFetching && !users.isError && options.length === 0 ? (
+        <p className="text-xs text-muted-foreground" role="status">{t("logistics.picker.no_results")}</p>
+      ) : null}
     </div>
   );
 }

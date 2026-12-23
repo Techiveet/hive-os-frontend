@@ -1,5 +1,7 @@
 "use client";
 
+import { SourceLetterLink } from "@/modules/document-management/source-letter-link";
+
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CirclePlus, Download, Send } from "lucide-react";
@@ -1290,6 +1292,7 @@ function Receiving({ references }: { references: ProcurementReferences }) {
                       errorMessage="Could not open the goods received note PDF."
                     />
                   ) : null}
+                  <SourceLetterLink source="procurement" reference={row.number} />
                   {canInspect &&
                   !row.stock_posted_at &&
                   row.status !== "cancelled" &&

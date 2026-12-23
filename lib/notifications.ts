@@ -129,6 +129,11 @@ export function buildNotificationDetailRows(
     return rows;
   }
 
+  if (category === "hr_letter_decision") {
+    push("Rejection reason", data.rejection_reason);
+    return rows;
+  }
+
   if (category.startsWith("pm_")) {
     push("Project", data.project_name);
     push("Task", data.task_name);
@@ -277,6 +282,14 @@ export function resolveNotificationDestination(
     return explicit
       ? { href: explicit, label: "Open related item" }
       : { href: "/dashboard/project-management", label: "Open project management" };
+  }
+
+  if (category === "hr_letter_request" && explicit) {
+    return { href: explicit, label: "Open in HR Forms" };
+  }
+
+  if (category === "hr_letter_decision" && explicit) {
+    return { href: explicit, label: "View my letter requests" };
   }
 
   if (category === "chat") {

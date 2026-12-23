@@ -425,7 +425,10 @@ export default function GoodDetailPage({ goodId }: { goodId: number }) {
 
       {/* 5 Tabs Navigation & Content */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="grid grid-cols-5 w-full bg-card/60 border border-border/50 p-1 rounded-2xl h-12 mb-6 backdrop-blur-xl">
+        <TabsList
+          aria-label="Product details"
+          className="mb-6 w-full flex-wrap gap-1 rounded-2xl border border-border/50 bg-card/60 p-1 backdrop-blur-xl group-data-[orientation=horizontal]/tabs:h-auto [&>button]:h-auto [&>button]:min-h-10 [&>button]:basis-36 [&>button]:whitespace-normal"
+        >
           <TabsTrigger value="overview" className="rounded-xl text-xs font-bold data-[state=active]:bg-background data-[state=active]:shadow-sm">
             Overview & Specs
           </TabsTrigger>

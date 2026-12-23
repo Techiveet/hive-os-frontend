@@ -8,7 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
@@ -46,7 +46,12 @@ export default function QuotationSharePanel({ quotationId, revisionId, revisionS
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setError(""); setCreated(null);
     const data = new FormData(event.currentTarget); const text = (name: string) => (String(data.get(name) ?? "").trim() || null);
-    create.mutate({ delivery, recipient_name: text("recipient_name"), recipient_email: text("recipient_email"), message: text("message") });
+    create.mutate({
+      delivery,
+      recipient_name: text("recipient_name"),
+      recipient_email: delivery === "email" ? text("recipient_email") : null,
+      message: delivery === "email" ? text("message") : null,
+    });
   };
   const copy = async (value: string) => { try { await navigator.clipboard.writeText(value); toast.success(t("logistics.share.copied", "Link copied.")); } catch { toast.error(t("logistics.share.copy_failed", "Copy failed. Select the link and copy it by hand.")); } };
 
@@ -62,9 +67,10 @@ export default function QuotationSharePanel({ quotationId, revisionId, revisionS
         <FieldGroup className="grid md:grid-cols-2 xl:grid-cols-3">
           <Field><FieldLabel htmlFor="share-delivery">{t("logistics.share.delivery", "How to send")}</FieldLabel><NativeSelect id="share-delivery" value={delivery} onChange={(event) => setDelivery(event.target.value === "link" ? "link" : "email")}><option value="email">{t("logistics.share.delivery_email", "Email it to the customer")}</option><option value="link">{t("logistics.share.delivery_link", "Only create the link")}</option></NativeSelect></Field>
           <Field><FieldLabel htmlFor="share-name">{t("logistics.share.recipient_name", "Recipient name")}</FieldLabel><Input id="share-name" name="recipient_name" maxLength={160} /></Field>
-          <Field><FieldLabel htmlFor="share-email">{t("logistics.share.recipient_email", "Recipient email")}</FieldLabel><Input id="share-email" name="recipient_email" type="email" required={delivery === "email"} maxLength={190} /></Field>
-          <Field className="md:col-span-2 xl:col-span-3"><FieldLabel htmlFor="share-message">{t("logistics.share.message", "Message (optional)")}</FieldLabel><Textarea id="share-message" name="message" rows={3} maxLength={2000} /><FieldDescription>{t("logistics.share.expiry_hint", "The link works until the end of the day the quotation is valid until.")}</FieldDescription></Field>
+          {delivery === "email" ? <Field><FieldLabel htmlFor="share-email">{t("logistics.share.recipient_email", "Recipient email")}</FieldLabel><Input id="share-email" name="recipient_email" type="email" required maxLength={190} /></Field> : null}
+          {delivery === "email" ? <Field className="md:col-span-2 xl:col-span-3"><FieldLabel htmlFor="share-message">{t("logistics.share.message", "Message (optional)")}</FieldLabel><Textarea id="share-message" name="message" rows={3} maxLength={2000} /></Field> : null}
         </FieldGroup>
+        <p className="text-sm text-muted-foreground">{t("logistics.share.expiry_hint", "The link works until the end of the day the quotation is valid until.")}</p>
         <div className="flex justify-end"><Button type="submit" disabled={create.isPending}>{create.isPending ? <Spinner data-icon="inline-start" /> : <Send data-icon="inline-start" aria-hidden="true" />}{delivery === "email" ? t("logistics.share.send_email", "Send to customer") : t("logistics.share.create_link", "Create link")}</Button></div>
       </form> : null}
 

@@ -7,51 +7,29 @@ export {
   MODULE_ID_TO_SUBSCRIPTION_SLUG,
 } from "@/modules";
 export type { ModuleNavItem as NavItem } from "@/modules";
+export type SidebarNavItem = ModuleNavItem & { sidebarApp?: boolean };
 
-export const isSubItemActive = (
-  item: ModuleNavItem,
-  siblingItems: ModuleNavItem[],
-  currentPath: string,
-): boolean => {
-  const itemPath = item.href.split("?")[0];
-  const normalizedPath = currentPath.split("?")[0];
+function matchScore(href: string, route: string): number {
+  const [path, query] = href.split("?");
+  const [currentPath, currentQuery] = route.split("?");
+  const target = path.replace(/\/$/, "");
+  const current = currentPath.replace(/\/$/, "");
+  if (current !== target && (target === "/dashboard" || !current.startsWith(target + "/"))) return -1;
+  const params = new URLSearchParams(currentQuery);
+  const required = [...new URLSearchParams(query)];
+  if (!required.every(([key, value]) => params.getAll(key).includes(value))) return -1;
+  return target.length + required.length / 100;
+}
 
-  // Specific top-level dashboard or module root overview paths should only match exact
-  if (itemPath === "/dashboard" || itemPath === "/dashboard/warehouse") {
-    return normalizedPath === itemPath;
+export function findActiveNavItem(items: ModuleNavItem[], route: string): ModuleNavItem | undefined {
+  let active: ModuleNavItem | undefined;
+  let best = -1;
+  for (const item of items) {
+    const score = matchScore(item.href, route);
+    if (score > best) {
+      active = item;
+      best = score;
+    }
   }
-
-  if (normalizedPath === itemPath) {
-    return true;
-  }
-
-  // If this item is a root/parent path for any other sibling items, it must only match exact
-  // so it does not stay active when navigating to dedicated child sub-pages
-  const isParentOfSiblings = siblingItems.some((candidate) => {
-    const candidatePath = candidate.href.split("?")[0];
-    return (
-      candidatePath !== itemPath &&
-      candidatePath.startsWith(`${itemPath}/`)
-    );
-  });
-
-  if (isParentOfSiblings) {
-    return normalizedPath === itemPath;
-  }
-
-  if (normalizedPath.startsWith(`${itemPath}/`)) {
-    const hasMoreSpecificMatch = siblingItems.some((candidate) => {
-      const candidatePath = candidate.href.split("?")[0];
-      return (
-        candidatePath !== itemPath &&
-        candidatePath.startsWith(`${itemPath}/`) &&
-        (normalizedPath === candidatePath ||
-          normalizedPath.startsWith(`${candidatePath}/`))
-      );
-    });
-
-    return !hasMoreSpecificMatch;
-  }
-
-  return false;
-};
+  return active;
+}

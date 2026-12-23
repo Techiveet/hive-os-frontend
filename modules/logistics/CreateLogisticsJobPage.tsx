@@ -145,7 +145,7 @@ export default function CreateLogisticsJobPage() {
         </Button>
         <h1 className="text-3xl font-black tracking-tight">{t("logistics.create.title", "Create forwarding job")}</h1>
         <p className="text-sm text-muted-foreground">
-          {t("logistics.create.subtitle", "Start with the customer, responsibility, endpoints, and planned timing. Cargo and route legs are added after creation.")}
+          {t("logistics.create.subtitle", "Start with the customer, responsibility, endpoints, and planned timing. A planned first leg is created when a mode is selected; add cargo and any further route legs after creation.")}
         </p>
       </header>
 

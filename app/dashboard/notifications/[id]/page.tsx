@@ -12,6 +12,7 @@ import {
   Check,
   ClipboardCheck,
   Database,
+  Download,
   Home,
   Loader2,
   Mail,
@@ -24,6 +25,7 @@ import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { downloadEmployeeProfileDocument } from "@/modules/humanresources/api";
 import {
   buildNotificationDetailRows,
   fetchNotification,
@@ -90,6 +92,12 @@ export default function NotificationDetailPage() {
     enabled: !!notificationId,
   });
 
+  const downloadLetter = useMutation({
+    mutationFn: ({ employeeId, documentId }: { employeeId: number; documentId: number }) =>
+      downloadEmployeeProfileDocument(employeeId, documentId, "hr-letter.pdf"),
+    onError: (error) => toast.error(error.message),
+  });
+
   const markReadMut = useMutation({
     mutationFn: (id: string) => markNotificationsRead([id]),
     onSuccess: () => {
@@ -122,6 +130,13 @@ export default function NotificationDetailPage() {
   }, [notification?.id, notification?.read_at, queryClient]);
 
   const destination = notification ? resolveNotificationDestination(notification) : null;
+  const employeeId = notification?.data?.employee_id;
+  const documentId = notification?.data?.document_id;
+  const letter = notification?.category === "hr_letter"
+    && typeof employeeId === "number" && Number.isSafeInteger(employeeId) && employeeId > 0
+    && typeof documentId === "number" && Number.isSafeInteger(documentId) && documentId > 0
+    ? { employeeId, documentId }
+    : null;
   const Icon = categoryIcon(notification?.category || "system");
   const details = notification ? buildNotificationDetailRows(notification) : [];
 
@@ -222,18 +237,34 @@ export default function NotificationDetailPage() {
             ) : null}
 
             <div className="flex flex-wrap gap-3 pt-2">
-              {destination ? (
+              {letter || destination ? (
                 <Button
-                  className="rounded-xl"
+                  type="button"
+                  className={cn("rounded-xl", letter && "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 dark:focus-visible:outline-blue-300")}
+                  aria-disabled={letter ? downloadLetter.isPending : undefined}
                   onClick={() => {
+                    if (letter && downloadLetter.isPending) return;
                     if (!notification.read_at) {
                       markReadMut.mutate(notification.id);
                     }
-                    router.push(destination.href);
+                    if (letter) {
+                      downloadLetter.mutate(letter);
+                    } else if (destination) {
+                      router.push(destination.href);
+                    }
                   }}
                 >
-                  {destination.label}
-                  <ArrowRight className="h-4 w-4 ml-2" />
+                  {letter ? (
+                    <>
+                      {downloadLetter.isPending ? "Downloading letter…" : "Download letter (PDF)"}
+                      <Download className="h-4 w-4 ml-2" aria-hidden="true" />
+                    </>
+                  ) : (
+                    <>
+                      {destination?.label}
+                      <ArrowRight className="h-4 w-4 ml-2" aria-hidden="true" />
+                    </>
+                  )}
                 </Button>
               ) : null}
 

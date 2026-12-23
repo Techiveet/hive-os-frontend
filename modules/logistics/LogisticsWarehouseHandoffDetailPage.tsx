@@ -16,6 +16,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { usePermissions } from "@/hooks/use-permissions";
 import { logisticsApi } from "@/modules/logistics/api";
+import { CurrencySelect } from "@/modules/logistics/CurrencySelect";
+import { withLocalOffset } from "@/modules/logistics/local-datetime";
 import { RecordPicker } from "@/modules/logistics/RecordPicker";
 import type { WarehouseHandoff } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
@@ -42,7 +44,9 @@ export default function LogisticsWarehouseHandoffDetailPage({ handoffId }: { han
   });
   const fail = (value: unknown) => {
     setMessage("");
-    setError((value as { response?: { data?: { message?: string } } }).response?.data?.message ?? t("logistics.errors.handoff_save"));
+    const data = (value as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } }).response?.data;
+    const first = data?.errors ? Object.values(data.errors).flat()[0] : undefined;
+    setError(first || data?.message || t("logistics.errors.handoff_save"));
   };
   const refresh = async (text: string) => {
     await cache.invalidateQueries({ queryKey: ["logistics", "warehouse-handoffs"] });
@@ -127,7 +131,7 @@ export default function LogisticsWarehouseHandoffDetailPage({ handoffId }: { han
           <Datum label={t("logistics.fields.purpose")} value={t(`logistics.handoff_purpose.${item.purpose}`)} />
           <Datum label={t("logistics.fields.inventory_treatment")} value={t(`logistics.inventory_treatment.${item.inventory_treatment}`)} />
           <Datum label={t("logistics.fields.warehouse_reference")} value={item.warehouse_reference} />
-          <Datum label={t("logistics.warehouse_handoffs.scheduled_at")} value={item.scheduled_at ? new Date(item.scheduled_at).toLocaleString() : null} />
+          <Datum label={t("logistics.warehouse_handoffs.scheduled_at")} value={(item.scheduled_at ?? item.appointment_at) ? new Date(item.scheduled_at ?? item.appointment_at ?? "").toLocaleString() : null} />
           <Datum label={t("logistics.warehouse_handoffs.started_at")} value={item.started_at ? new Date(item.started_at).toLocaleString() : null} />
           <Datum label={t("logistics.warehouse_handoffs.completed_at")} value={item.completed_at ? new Date(item.completed_at).toLocaleString() : null} />
         </CardContent>
@@ -147,7 +151,7 @@ export default function LogisticsWarehouseHandoffDetailPage({ handoffId }: { han
                 event.preventDefault();
                 const d = new FormData(event.currentTarget);
                 const value = (key: string) => (String(d.get(key) ?? "").trim() === "" ? null : String(d.get(key)).trim());
-                gate.mutate({ appointment_at: value("appointment_at"), dock_door: value("dock_door"), gate_in_at: value("gate_in_at"), gate_out_at: value("gate_out_at"), vehicle_reference: value("vehicle_reference"), driver_name: value("driver_name") });
+                gate.mutate({ appointment_at: withLocalOffset(value("appointment_at")), dock_door: value("dock_door"), gate_in_at: withLocalOffset(value("gate_in_at")), gate_out_at: withLocalOffset(value("gate_out_at")), vehicle_reference: value("vehicle_reference"), driver_name: value("driver_name") });
               }}
             >
               <Field><FieldLabel htmlFor="gate-appointment">{t("logistics.warehouse_handoffs.appointment")}</FieldLabel><Input id="gate-appointment" name="appointment_at" type="datetime-local" defaultValue={toLocal(item.appointment_at)} disabled={!canWork} /></Field>
@@ -301,10 +305,40 @@ export default function LogisticsWarehouseHandoffDetailPage({ handoffId }: { han
                   </TableBody>
                 </Table>
               </div>
+              {item.lines.some((line) => line.stock?.affects_stock || line.stock?.good) ? (
+                <div className="mt-4 space-y-2">
+                  {item.lines.map((line) => {
+                    const stock = line.stock;
+                    if (!stock?.affects_stock && !stock?.good) return null;
+                    const goodLabel = stock.good ? `${stock.good.name}${stock.good.sku ? ` (${stock.good.sku})` : ""}` : t("logistics.warehouse_handoffs.good_missing", "No good linked");
+                    const locationLabel = stock.location ? [stock.location.code, stock.location.name].filter(Boolean).join(" — ") : t("logistics.warehouse_handoffs.location_missing", "No location");
+                    return (
+                      <div key={`stock-${line.id}`} className={`rounded-lg border p-3 text-sm ${stock.unit_mismatch || stock.insufficient ? "border-amber-500/50 bg-amber-500/5" : ""}`}>
+                        <p className="font-medium">{line.cargo?.description ?? goodLabel}</p>
+                        <p className="mt-1 text-muted-foreground">
+                          {t("logistics.warehouse_handoffs.good", "Good")}: {goodLabel}
+                          {" · "}
+                          {t("logistics.warehouse_handoffs.location", "Location")}: {locationLabel}
+                        </p>
+                        <p className="mt-1">
+                          {t("logistics.warehouse_handoffs.requested", "Requested")}: {stock.requested_quantity} {line.uom}
+                          {stock.available !== null ? ` · ${t("logistics.warehouse_handoffs.available", "Available")}: ${stock.available} ${stock.inventory_uom ?? ""}` : ""}
+                          {stock.inventory_quantity && stock.inventory_uom && stock.inventory_uom.toLowerCase() !== line.uom.toLowerCase()
+                            ? ` · ${t("logistics.warehouse_handoffs.posts_as", "Posts as")} ${stock.inventory_quantity} ${stock.inventory_uom}`
+                            : ""}
+                        </p>
+                        {stock.unit_mismatch ? <p className="mt-1 font-medium text-amber-700 dark:text-amber-400">{t("logistics.warehouse_handoffs.unit_mismatch", "This unit does not match the good's base unit and cannot be posted to stock.")}</p> : null}
+                        {stock.insufficient ? <p className="mt-1 font-medium text-amber-700 dark:text-amber-400">{t("logistics.warehouse_handoffs.insufficient", "Available stock is less than the quantity that would be issued.")}</p> : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
               {canComplete && open ? (
                 <Field className="mt-4 max-w-sm">
                   <FieldLabel htmlFor="handoff-signed-by">{t("logistics.warehouse_handoffs.signed_by")}</FieldLabel>
-                  <Input id="handoff-signed-by" name="signed_by_name" maxLength={160} defaultValue={item.signed_by_name ?? ""} />
+                  <Input id="handoff-signed-by" name="signed_by_name" maxLength={160} required defaultValue={item.signed_by_name ?? ""} />
+                  <p className="text-xs text-muted-foreground">{t("logistics.warehouse_handoffs.signed_by_hint", "This name is printed on the warehouse receipt.")}</p>
                 </Field>
               ) : item.signed_by_name ? (
                 <p className="mt-4 text-sm">{t("logistics.warehouse_handoffs.signed_by")}: <strong>{item.signed_by_name}</strong>{item.signed_at ? ` · ${new Date(item.signed_at).toLocaleString()}` : ""}</p>
@@ -394,13 +428,40 @@ export default function LogisticsWarehouseHandoffDetailPage({ handoffId }: { han
         </Card>
       ) : null}
 
-      {item.status === "completed" && canCharge ? (
+      {item.status === "completed" && (item.financials?.length || canCharge) ? (
         <Card>
           <CardHeader>
             <CardTitle>{t("logistics.warehouse_handoffs.charge_title")}</CardTitle>
             <CardDescription>{t("logistics.warehouse_handoffs.charge_description")}</CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
+            {item.financials?.length ? (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead scope="col">{t("logistics.warehouse_handoffs.charge_kind", "Type")}</TableHead>
+                    <TableHead scope="col">{t("logistics.fields.description")}</TableHead>
+                    <TableHead scope="col">{t("logistics.fields.status")}</TableHead>
+                    <TableHead scope="col">{t("logistics.fields.quantity")}</TableHead>
+                    <TableHead scope="col">{t("logistics.warehouse_handoffs.charge_amount", "Amount")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {item.financials.map((entry) => (
+                    <TableRow key={`${entry.kind}-${entry.id}`}>
+                      <TableCell>{entry.kind === "cost" ? t("logistics.warehouse_handoffs.kind_cost", "Cost") : t("logistics.warehouse_handoffs.kind_charge", "Charge")}</TableCell>
+                      <TableCell>{entry.description || "—"}</TableCell>
+                      <TableCell>{entry.status || "—"}</TableCell>
+                      <TableCell>{entry.quantity ?? "—"}</TableCell>
+                      <TableCell>{entry.amount ? `${entry.currency ?? ""} ${entry.amount}` : "—"}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : (
+              <p className="text-sm text-muted-foreground">{t("logistics.warehouse_handoffs.charges_empty", "No warehouse charge or cost has been posted for this handoff yet.")}</p>
+            )}
+            {canCharge ? (
             <form
               className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"
               key={`${storage?.amount ?? "none"}`}
@@ -438,7 +499,7 @@ export default function LogisticsWarehouseHandoffDetailPage({ handoffId }: { han
               </Field>
               <Field>
                 <FieldLabel htmlFor="charge-cur">{t("logistics.fields.currency")}</FieldLabel>
-                <Input id="charge-cur" name="currency" maxLength={3} minLength={3} required className="uppercase" defaultValue={storage?.currency ?? ""} />
+                <CurrencySelect id="charge-cur" name="currency" required defaultValue={storage?.currency ?? ""} />
               </Field>
               <Field>
                 <FieldLabel htmlFor="charge-cost">{t("logistics.warehouse_handoffs.cost_rate")}</FieldLabel>
@@ -458,6 +519,7 @@ export default function LogisticsWarehouseHandoffDetailPage({ handoffId }: { han
               </Field>
               <Button type="submit" className="min-h-11 self-end" disabled={charge.isPending}>{t("logistics.warehouse_handoffs.charge_create")}</Button>
             </form>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}

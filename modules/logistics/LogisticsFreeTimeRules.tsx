@@ -9,6 +9,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { logisticsApi } from "@/modules/logistics/api";
+import { CurrencySelect } from "@/modules/logistics/CurrencySelect";
 import { RecordPicker } from "@/modules/logistics/RecordPicker";
 import type { EquipmentFreeTimeRule, LogisticsOption, RateTier } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
@@ -133,7 +134,7 @@ export function LogisticsFreeTimeRules({ equipmentTypes }: { equipmentTypes: Log
         </Field>
         <Field>
           <FieldLabel htmlFor="rule-currency">{t("logistics.free_time_rules.currency")}</FieldLabel>
-          <Input id="rule-currency" name="currency" maxLength={3} minLength={3} placeholder="USD" />
+          <CurrencySelect id="rule-currency" name="currency" allowEmpty />
         </Field>
         <Field>
           <FieldLabel htmlFor="rule-type">{t("logistics.fields.equipment_type")}</FieldLabel>
@@ -163,34 +164,48 @@ export function LogisticsFreeTimeRules({ equipmentTypes }: { equipmentTypes: Log
           <p className="text-xs text-muted-foreground">{t("logistics.free_time_rules.tiers_hint")}</p>
           {tiers.map((tier, index) => (
             <div key={index} className="grid gap-2 sm:grid-cols-[10rem_6rem_6rem_8rem_auto]">
-              <NativeSelect
-                aria-label={t("logistics.free_time_rules.tier_type")}
-                value={tier.charge_type}
-                onChange={(event) =>
-                  setTiers(tiers.map((row, i) => (i === index ? { ...row, charge_type: event.target.value as RateTier["charge_type"] } : row)))
-                }
-              >
-                <option value="demurrage">{t("logistics.free_time_rules.demurrage")}</option>
-                <option value="detention">{t("logistics.free_time_rules.detention")}</option>
-              </NativeSelect>
-              <Input
-                aria-label={t("logistics.free_time_rules.from_day")}
-                type="number" min={1} step={1} required value={tier.from_day}
-                onChange={(event) => setTiers(tiers.map((row, i) => (i === index ? { ...row, from_day: Number(event.target.value) } : row)))}
-              />
-              <Input
-                aria-label={t("logistics.free_time_rules.to_day")}
-                type="number" min={1} step={1} placeholder={t("logistics.free_time_rules.open_ended")} value={tier.to_day ?? ""}
-                onChange={(event) => setTiers(tiers.map((row, i) => (i === index ? { ...row, to_day: event.target.value === "" ? null : Number(event.target.value) } : row)))}
-              />
-              <Input
-                aria-label={t("logistics.free_time_rules.tier_rate")}
-                type="number" min={0} step="0.01" required value={tier.daily_rate}
-                onChange={(event) => setTiers(tiers.map((row, i) => (i === index ? { ...row, daily_rate: event.target.value } : row)))}
-              />
-              <Button type="button" variant="outline" size="sm" onClick={() => setTiers(tiers.filter((_, i) => i !== index))}>
-                {t("logistics.free_time_rules.remove_tier")}
-              </Button>
+              <Field>
+                <FieldLabel htmlFor={`tier-type-${index}`}>{t("logistics.free_time_rules.tier_type", "Charge type")}</FieldLabel>
+                <NativeSelect
+                  id={`tier-type-${index}`}
+                  value={tier.charge_type}
+                  onChange={(event) =>
+                    setTiers(tiers.map((row, i) => (i === index ? { ...row, charge_type: event.target.value as RateTier["charge_type"] } : row)))
+                  }
+                >
+                  <option value="demurrage">{t("logistics.free_time_rules.demurrage")}</option>
+                  <option value="detention">{t("logistics.free_time_rules.detention")}</option>
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor={`tier-from-day-${index}`}>{t("logistics.free_time_rules.from_day", "From day")}</FieldLabel>
+                <Input
+                  id={`tier-from-day-${index}`}
+                  type="number" min={1} step={1} required value={tier.from_day}
+                  onChange={(event) => setTiers(tiers.map((row, i) => (i === index ? { ...row, from_day: Number(event.target.value) } : row)))}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor={`tier-to-day-${index}`}>{t("logistics.free_time_rules.to_day", "To day")}</FieldLabel>
+                <Input
+                  id={`tier-to-day-${index}`}
+                  type="number" min={1} step={1} placeholder={t("logistics.free_time_rules.open_ended")} value={tier.to_day ?? ""}
+                  onChange={(event) => setTiers(tiers.map((row, i) => (i === index ? { ...row, to_day: event.target.value === "" ? null : Number(event.target.value) } : row)))}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor={`tier-rate-${index}`}>{t("logistics.free_time_rules.tier_rate", "Daily rate (USD)")}</FieldLabel>
+                <Input
+                  id={`tier-rate-${index}`}
+                  type="number" min={0} step="0.01" required value={tier.daily_rate}
+                  onChange={(event) => setTiers(tiers.map((row, i) => (i === index ? { ...row, daily_rate: event.target.value } : row)))}
+                />
+              </Field>
+              <div className="flex items-end">
+                <Button type="button" variant="outline" size="sm" onClick={() => setTiers(tiers.filter((_, i) => i !== index))}>
+                  {t("logistics.free_time_rules.remove_tier")}
+                </Button>
+              </div>
             </div>
           ))}
           <Button

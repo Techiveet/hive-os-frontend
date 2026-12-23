@@ -14,6 +14,8 @@
 const DASHBOARD = "/dashboard";
 const LMS_HOME = "/learn";
 const MARKETPLACE_HOME = "/dashboard/b2b-marketplace";
+const CUSTOMER_PORTAL_HOME = "/logistics-portal/customer";
+const PARTNER_PORTAL_HOME = "/logistics-portal/partner";
 
 type HomePathUser = {
   home_path?: string | null;
@@ -49,18 +51,32 @@ function roleNames(user: HomePathUser): string[] {
     .filter((name): name is string => typeof name === "string");
 }
 
+function logisticsPortalFallback(user: HomePathUser): string | null {
+  if (permissionNames(user).includes("view_system_dashboard")) return null;
+  const roles = roleNames(user);
+  if (roles.includes("Logistics Customer Portal")) return CUSTOMER_PORTAL_HOME;
+  if (roles.includes("Logistics Partner Portal")) return PARTNER_PORTAL_HOME;
+  return null;
+}
+
 export function resolveHomePath(user: HomePathUser | null | undefined): string {
   if (!user) return DASHBOARD;
   if (typeof user.home_path === "string" && user.home_path.startsWith("/")) {
     return user.home_path;
   }
-  if (user.business_type !== "lms") return isMarketplaceOnlyUser(user) ? MARKETPLACE_HOME : DASHBOARD;
-  return roleNames(user).includes("Super Admin") ? DASHBOARD : LMS_HOME;
+  if (user.business_type === "lms") return roleNames(user).includes("Super Admin") ? DASHBOARD : LMS_HOME;
+  return logisticsPortalFallback(user) ?? (isMarketplaceOnlyUser(user) ? MARKETPLACE_HOME : DASHBOARD);
 }
 
 /** True when this user must not be shown the ERP dashboard at all. */
 export function isLmsOnlyUser(user: HomePathUser | null | undefined): boolean {
   return resolveHomePath(user) === LMS_HOME;
+}
+
+/** Customer or partner portal home when this login must not open the internal dashboard. */
+export function logisticsPortalHome(user: HomePathUser | null | undefined): string | null {
+  const home = resolveHomePath(user);
+  return home.startsWith("/logistics-portal/") ? home : null;
 }
 
 /** Reads the stored session user, for callers outside React. */

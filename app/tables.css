@@ -1,0 +1,125 @@
+/* Shared by Table and the native report grids. Only the immediate wrapper
+   owns scrolling. Keep print templates, editors and layout tables out of it. */
+@layer components {
+  :where([data-slot="table-container"], .overflow-x-auto, .overflow-auto):has(> table > thead) {
+    --table-head: color-mix(in srgb, hsl(var(--primary)) 3%, hsl(var(--muted)));
+    --table-ink: color-mix(in srgb, hsl(var(--foreground)) 42%, hsl(var(--muted-foreground)));
+    min-width: 0;
+    max-width: 100%;
+    max-height: clamp(12rem, 65dvh, 54rem);
+    isolation: isolate;
+    /* Intrinsic table width must not expand a containing grid track. */
+    contain: inline-size;
+    scroll-padding-top: 3.25rem;
+    scrollbar-color: hsl(var(--muted-foreground) / 0.55) transparent;
+
+    &:focus-visible {
+      outline: 2px solid hsl(var(--ring));
+      outline-offset: -2px;
+    }
+
+    & > table {
+      font-variant-numeric: tabular-nums;
+    }
+
+    & > table > thead {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      background: var(--table-head);
+      color: var(--table-ink);
+      box-shadow: 0 1px hsl(var(--border)), 0 3px 5px -4px rgb(0 0 0 / 0.24);
+    }
+
+    & > table > thead > tr > th {
+      height: 2.75rem;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      text-wrap: balance;
+    }
+
+    & > table:not([data-slot]) > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+      padding-inline: 0.75rem;
+    }
+
+    & > table > tbody > tr {
+      --row-surface: hsl(var(--card));
+
+      &:is(:hover, :focus-within) {
+        --row-surface: color-mix(in srgb, hsl(var(--primary)) 5%, hsl(var(--card)));
+        background-color: var(--row-surface);
+      }
+
+      &[data-state="selected"] {
+        --row-surface: color-mix(in srgb, hsl(var(--primary)) 11%, hsl(var(--card)));
+        background-color: var(--row-surface);
+      }
+    }
+
+    & > table[data-slot] > tbody > tr:nth-child(even):not(:hover, :focus-within, [data-state="selected"]) {
+      --row-surface: color-mix(in srgb, hsl(var(--muted)) 28%, hsl(var(--card)));
+      background-color: var(--row-surface);
+    }
+  }
+}
+
+/* Several module headers use translucent utility fills. An opaque backing
+   keeps the rows below them from showing through while scrolling. */
+:is(.overflow-x-auto, .overflow-auto) > table > thead {
+  background-color: var(--table-head);
+}
+
+[data-slot="table-container"] > table > thead > tr > th {
+  background-color: var(--table-head);
+  letter-spacing: 0.015em;
+}
+
+/* Grow the click target without changing the checkbox or the row height. */
+[data-slot="table"] [data-slot="checkbox"] {
+  position: relative;
+}
+
+[data-slot="table"] [data-slot="checkbox"]::after {
+  content: "";
+  position: absolute;
+  inset: -0.5rem;
+}
+
+[data-slot="table-head"]:is([aria-sort="ascending"], [aria-sort="descending"]) {
+  color: hsl(var(--primary-readable));
+  background-image: linear-gradient(hsl(var(--primary)), hsl(var(--primary)));
+  background-size: 100% 2px;
+  background-position: bottom;
+  background-repeat: no-repeat;
+}
+
+[data-slot="table-container"] > table > tbody > tr > td[data-pinned] {
+  background-color: var(--row-surface);
+}
+
+@media screen {
+  [data-slot="table-container"] > table > :is(thead, tbody) > tr > [data-pinned] {
+    position: sticky;
+    z-index: 1;
+  }
+
+  [data-scroll-left] > table > :is(thead, tbody) > tr > [data-edge="left"] {
+    box-shadow: 1px 0 hsl(var(--border)), 7px 0 10px -7px rgb(0 0 0 / 0.25);
+  }
+
+  [data-scroll-right] > table > :is(thead, tbody) > tr > [data-edge="right"] {
+    box-shadow: -1px 0 hsl(var(--border)), -7px 0 10px -7px rgb(0 0 0 / 0.25);
+  }
+}
+
+@media print {
+  :is([data-slot="table-container"], .overflow-x-auto, .overflow-auto):has(> table > thead) {
+    max-height: none;
+    overflow: visible;
+  }
+
+  :is([data-slot="table-container"], .overflow-x-auto, .overflow-auto) > table > thead {
+    position: static;
+    box-shadow: none;
+  }
+}

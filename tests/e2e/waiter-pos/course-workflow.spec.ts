@@ -69,7 +69,7 @@ test.describe("waiter POS course hold and release", () => {
 
       // Course 1: the kitchen item. Its required modifier group has to be
       // satisfied before it can be added.
-      await waiterPage.getByLabel("Search menu").fill(fixture.menu.item_name);
+      await waiterPage.getByRole("region", { name: "Restaurant Menu" }).getByLabel("Search menu").fill(fixture.menu.item_name);
       const mainCard = waiterPage.locator("article", { hasText: fixture.menu.item_name });
       await mainCard.locator("select").selectOption(String(fixture.menu.variant_id));
       await mainCard.getByLabel("Injera", { exact: true }).check();
@@ -77,7 +77,7 @@ test.describe("waiter POS course hold and release", () => {
 
       // Course 2: the bar item. Different station on purpose, so releasing the
       // course has to reach the bar rather than merely reaching a station.
-      await waiterPage.getByLabel("Search menu").fill(fixture.menu.second_item_name);
+      await waiterPage.getByRole("region", { name: "Restaurant Menu" }).getByLabel("Search menu").fill(fixture.menu.second_item_name);
       const drinkCard = waiterPage.locator("article", { hasText: fixture.menu.second_item_name });
       await drinkCard.getByRole("button", { name: /Add to order/i }).click();
 

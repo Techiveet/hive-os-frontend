@@ -177,7 +177,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           >
             <div className={`min-h-full w-full rounded-2xl md:rounded-[2.5rem] border border-border/40 bg-card/60 p-3 sm:p-5 md:p-6 lg:p-8 shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2 duration-500 relative overflow-hidden${isLogisticsQuotationPrintRoute ? " logistics-quotation-print-card" : ""}`}>
               <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-transparent to-primary/5 pointer-events-none logistics-quotation-print-decoration" />
-              <div className="relative z-10">
+              <div className="relative z-10 min-w-0 max-w-full">
                 <div className="contents logistics-quotation-print-chrome"><TenantSubscriptionBillingGuard /></div>
                 {children}
               </div>
