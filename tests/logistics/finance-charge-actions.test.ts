@@ -32,11 +32,13 @@ test("expected supplier costs can be approved, and a pending workflow hides the 
 });
 
 test("an approved cost with a zero actual is billable from its expected amount", () => {
-  assert.equal(vendorBillableRemaining({ status: "approved", actual_amount: "0.00", current_expected_amount: "120.00", vendor_billed_amount: "0.00" }), 120);
-  assert.equal(vendorBillableRemaining({ status: "actual", actual_amount: "400.00", current_expected_amount: "400.00", vendor_billed_amount: "0.00" }), 400);
-  assert.equal(vendorBillableRemaining({ status: "expected", actual_amount: "0.00", current_expected_amount: "120.00", vendor_billed_amount: "0.00" }), 0);
-  assert.equal(vendorBillableRemaining({ status: "pending_approval", actual_amount: "0.00", current_expected_amount: "120.00", vendor_billed_amount: "0.00" }), 0);
-  assert.equal(vendorBillableRemaining({ status: "approved", actual_amount: "90.00", current_expected_amount: "120.00", vendor_billed_amount: "0.00" }), 90);
+  const supplier = { id: 7 };
+  assert.equal(vendorBillableRemaining({ status: "approved", actual_amount: "0.00", current_expected_amount: "120.00", vendor_billed_amount: "0.00", supplier }), 120);
+  assert.equal(vendorBillableRemaining({ status: "actual", actual_amount: "400.00", current_expected_amount: "400.00", vendor_billed_amount: "0.00", supplier }), 400);
+  assert.equal(vendorBillableRemaining({ status: "expected", actual_amount: "0.00", current_expected_amount: "120.00", vendor_billed_amount: "0.00", supplier }), 0);
+  assert.equal(vendorBillableRemaining({ status: "pending_approval", actual_amount: "0.00", current_expected_amount: "120.00", vendor_billed_amount: "0.00", supplier }), 0);
+  assert.equal(vendorBillableRemaining({ status: "approved", actual_amount: "90.00", current_expected_amount: "120.00", vendor_billed_amount: "0.00", supplier }), 90);
+  assert.equal(vendorBillableRemaining({ status: "accrued", actual_amount: "0.00", current_expected_amount: "50.00", vendor_billed_amount: "0.00" }), 0);
 });
 
 test("draft and pending accruals can be approved, and only approved or failed accruals can be posted", () => {

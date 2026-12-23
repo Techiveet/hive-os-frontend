@@ -31,7 +31,10 @@ const VENDOR_BILLABLE_FROM_EXPECTED = ["approved", "accrued", "vendor_billed"];
  * An approved cost with no actual yet is billed from its expected amount, so approval
  * does not require recording an actual just to select the line. Unapproved costs contribute nothing.
  */
-export function vendorBillableRemaining(cost: { status: string; actual_amount?: string | null; current_expected_amount?: string | null; vendor_billed_amount?: string | null }): number {
+export function vendorBillableRemaining(cost: { status: string; actual_amount?: string | null; current_expected_amount?: string | null; vendor_billed_amount?: string | null; supplier?: { id: number } | null }): number {
+  if (!cost.supplier?.id) {
+    return 0;
+  }
   const actual = Number(cost.actual_amount ?? 0);
   const expected = Number(cost.current_expected_amount ?? 0);
   const billed = Number(cost.vendor_billed_amount ?? 0);

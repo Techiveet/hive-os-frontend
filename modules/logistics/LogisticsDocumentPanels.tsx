@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { logisticsApi } from "@/modules/logistics/api";
+import { CurrencySelect } from "@/modules/logistics/CurrencySelect";
 import type { DocumentType, ForwardingJob, FreightDocument } from "@/modules/logistics/types";
 import { useTranslation } from "@/store/use-translation";
 
@@ -138,7 +139,7 @@ export function DocumentEditPanel({ item }: { item: FreightDocument }) {
         <Field><FieldLabel htmlFor="doc-weight">{t("logistics.customs.gross_weight")}</FieldLabel><Input id="doc-weight" name="gross_weight" type="number" min="0" step="0.001" defaultValue={String(data.gross_weight ?? "")} disabled={locked} /></Field>
         <Field><FieldLabel htmlFor="doc-packages">{t("logistics.fields.packages")}</FieldLabel><Input id="doc-packages" name="packages" type="number" min="0" step="1" defaultValue={String(data.packages ?? "")} disabled={locked} /></Field>
         <Field><FieldLabel htmlFor="doc-value">{t("logistics.documents.total_value")}</FieldLabel><Input id="doc-value" name="total_value" type="number" min="0" step="0.01" defaultValue={String(data.total_value ?? "")} disabled={locked} /></Field>
-        <Field><FieldLabel htmlFor="doc-currency">{t("logistics.fields.currency")}</FieldLabel><Input id="doc-currency" name="currency" maxLength={3} className="uppercase" defaultValue={String(data.currency ?? "")} disabled={locked} /></Field>
+        <Field><FieldLabel htmlFor="doc-currency">{t("logistics.fields.currency")}</FieldLabel><CurrencySelect id="doc-currency" name="currency" allowEmpty defaultValue={String(data.currency ?? "")} disabled={locked} /></Field>
       </fieldset>
       <Field>
         <FieldLabel htmlFor="doc-visibility">{t("logistics.documents.visibility")}</FieldLabel>

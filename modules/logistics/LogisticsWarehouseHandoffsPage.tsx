@@ -16,6 +16,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { usePermissions } from "@/hooks/use-permissions";
 import { logisticsApi } from "@/modules/logistics/api";
+import { CurrencySelect } from "@/modules/logistics/CurrencySelect";
 import { withLocalOffset } from "@/modules/logistics/local-datetime";
 import { LogisticsFinalMileHandoff } from "@/modules/logistics/LogisticsFinalMileHandoff";
 import { LogisticsPagination } from "@/modules/logistics/LogisticsPagination";
@@ -192,7 +193,7 @@ export default function LogisticsWarehouseHandoffsPage() {
               <legend className="text-sm font-semibold">{t("logistics.warehouse_handoffs.storage_terms")}</legend>
               <Field><FieldLabel htmlFor="handoff-free-days">{t("logistics.fields.free_days")}</FieldLabel><Input id="handoff-free-days" name="free_storage_days" type="number" min={0} max={365} step={1} /></Field>
               <Field><FieldLabel htmlFor="handoff-rate">{t("logistics.warehouse_handoffs.daily_rate")}</FieldLabel><Input id="handoff-rate" name="storage_daily_rate" type="number" min={0} step="0.0001" /></Field>
-              <Field><FieldLabel htmlFor="handoff-rate-cur">{t("logistics.fields.currency")}</FieldLabel><Input id="handoff-rate-cur" name="storage_rate_currency" maxLength={3} className="uppercase" /></Field>
+              <Field><FieldLabel htmlFor="handoff-rate-cur">{t("logistics.fields.currency")}</FieldLabel><CurrencySelect id="handoff-rate-cur" name="storage_rate_currency" allowEmpty /></Field>
             </fieldset>
             <fieldset className="space-y-3 md:col-span-2 xl:col-span-4">
               <legend className="text-sm font-semibold">{t("logistics.warehouse_handoffs.lines")}</legend>

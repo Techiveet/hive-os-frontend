@@ -7,7 +7,7 @@ export const SERVICE_TYPES = ["door_to_door", "door_to_port", "port_to_door", "p
 export const JOB_STATUSES = ["draft", "booking_pending", "booked", "planned", "in_transit", "arrived", "customs_clearance", "ready_for_delivery", "delivered", "closed", "cancelled", "exception"] as const;
 
 /** Import / export direction and load type drive customs, documents and applicable charges. */
-export const SHIPMENT_DIRECTIONS = ["import", "export", "cross_trade", "domestic"] as const;
+export const SHIPMENT_DIRECTIONS = ["import", "export", "cross_trade", "domestic", "transit"] as const;
 export const LOAD_TYPES = ["fcl", "lcl", "ftl", "ltl", "bulk", "breakbulk", "other"] as const;
 export const LOAD_TYPE_LABELS: Record<string, string> = { fcl: "FCL (full container)", lcl: "LCL (shared container)", ftl: "FTL (full truck)", ltl: "LTL (part truck)", bulk: "Bulk", breakbulk: "Breakbulk", other: "Other" };
 
