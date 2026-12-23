@@ -57,7 +57,7 @@ test.describe("waiter POS and KDS isolated browser acceptance", () => {
       await expect(kitchenPage.getByText(/Live intake: connected/i)).toBeVisible();
 
       await waiterPage.getByText("A-01 Assigned", { exact: true }).click();
-      await waiterPage.getByLabel("Search menu").fill("Acceptance Grilled Tibs");
+      await waiterPage.getByRole("region", { name: "Restaurant Menu" }).getByLabel("Search menu").fill("Acceptance Grilled Tibs");
       const menuCard = waiterPage.locator("article", { hasText: "Acceptance Grilled Tibs" });
       await menuCard.locator("select").selectOption(String(fixture.menu.variant_id));
       // Exact, otherwise this also matches the optional "Extra Injera" option.

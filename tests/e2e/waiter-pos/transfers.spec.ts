@@ -51,7 +51,7 @@ test.describe("waiter POS seat and table transfer", () => {
 
       await waiterPage.getByText("A-01 Assigned", { exact: true }).click();
 
-      await waiterPage.getByLabel("Search menu").fill(fixture.menu.item_name);
+      await waiterPage.getByRole("region", { name: "Restaurant Menu" }).getByLabel("Search menu").fill(fixture.menu.item_name);
       const card = waiterPage.locator("article", { hasText: fixture.menu.item_name });
       await card.locator("select").selectOption(String(fixture.menu.variant_id));
       await card.getByLabel("Injera", { exact: true }).check();
