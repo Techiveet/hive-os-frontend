@@ -50,6 +50,7 @@ export type TenantCreateOfflinePayload = {
   plan: string;
   business_type: string;
   landing_page_template: TenantLandingTemplate;
+  landing_enabled?: boolean;
   domain: string;
   admin_name: string;
   admin_email: string;
@@ -64,6 +65,7 @@ export type TenantUpdateOfflinePayload = {
     plan: string;
     business_type: string;
     landing_page_template: TenantLandingTemplate;
+    landing_enabled?: boolean;
     admin_name: string;
     admin_email: string;
     admin_password: string;

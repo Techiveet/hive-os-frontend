@@ -27,6 +27,7 @@ import { TenantTemplateMarketplace } from "@/components/settings/tenant-template
 import { Button } from "@/components/ui/button";
 import { CodeEditor, type VirtualFile } from "@/components/ui/code-editor";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { getAuthHeaders, getBackendApiRoot, getWorkspaceScopeKey } from "@/lib/runtime-context";
@@ -118,6 +119,7 @@ export function TenantLandingSettings() {
   const [frameReady, setFrameReady] = React.useState(false);
   const [previewMode, setPreviewMode] = React.useState<"system" | "light" | "dark">("system");
   const [jsonError, setJsonError] = React.useState<string | null>(null);
+  const [landingEnabled, setLandingEnabled] = React.useState(false);
   const [libraryRefresh, setLibraryRefresh] = React.useState(0);
 
   const { data, isLoading, isError, error } = useQuery({
@@ -135,16 +137,20 @@ export function TenantLandingSettings() {
   });
 
   const saveMutation = useMutation({
-    mutationFn: (payload: { business_type: string; landing_page_template: TenantLandingTemplate }) =>
+    mutationFn: (payload: { landing_enabled: boolean; business_type?: string; landing_page_template?: TenantLandingTemplate }) =>
       apiFetch("/settings/landing", {
         method: "POST",
         body: JSON.stringify(payload),
       }),
-    onSuccess: () => {
+    onSuccess: (_result, variables) => {
       queryClient.invalidateQueries({ queryKey: ["tenant-landing-page-settings"] });
       queryClient.invalidateQueries({ queryKey: ["tenantPublicLanding"] });
       setLibraryRefresh((value) => value + 1);
-      toast.success("Landing page template saved successfully.");
+      toast.success(
+        variables.landing_enabled
+          ? "Saved. Your address opens the landing page."
+          : "Saved. Your address opens the sign-in page.",
+      );
     },
     onError: (caught) => {
       toast.error(getErrorMessage(caught, "Failed to save landing template."));
@@ -159,6 +165,7 @@ export function TenantLandingSettings() {
         );
         setCatalog(nextCatalog);
 
+        setLandingEnabled(Boolean(data.data.landing_enabled));
         const currentBusinessTypeKey = data.data.business_type || "general";
         setSelectedBusinessTypeKey(currentBusinessTypeKey);
 
@@ -319,6 +326,7 @@ export function TenantLandingSettings() {
       return;
     }
     saveMutation.mutate({
+      landing_enabled: landingEnabled,
       business_type: selectedBusinessTypeKey,
       landing_page_template: previewTemplate,
     });
@@ -355,6 +363,28 @@ export function TenantLandingSettings() {
           "fixed inset-0 z-50 overflow-y-auto bg-background p-6",
       )}
     >
+      <div className="flex items-start justify-between gap-4 rounded-[1.5rem] border border-border/50 bg-card/40 px-6 py-5">
+        <div>
+          <Label htmlFor="landing-enabled" className="text-sm font-semibold">Show a landing page</Label>
+          <p id="landing-enabled-hint" className="mt-1 text-sm text-muted-foreground">
+            When this is off, your address opens the sign-in page.
+          </p>
+        </div>
+        <Switch
+          id="landing-enabled"
+          aria-describedby="landing-enabled-hint"
+          checked={landingEnabled}
+          disabled={saveMutation.isPending}
+          onCheckedChange={(checked) => {
+            setLandingEnabled(checked);
+            saveMutation.mutate(
+              { landing_enabled: checked },
+              { onError: () => setLandingEnabled(!checked) },
+            );
+          }}
+        />
+      </div>
+
       {/* Library templates the tenant owns or can adopt, before the JSON editor. */}
       {!editorFullscreen && (
         <TenantTemplateMarketplace

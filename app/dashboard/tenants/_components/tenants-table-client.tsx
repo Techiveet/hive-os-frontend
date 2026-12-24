@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DataTable, type CompanySettingsInfo, type BrandingSettingsInfo } from "@/components/datatable/data-table";
@@ -98,6 +99,7 @@ type TenantRecord = {
     provisioning_status?: string;
     created_at?: string;
     landing_page_template?: unknown;
+    landing_enabled?: boolean;
     module_subscriptions?: {
         enabled_modules?: string[];
         custom_modules?: TenantCustomModuleInput[];
@@ -225,6 +227,7 @@ export function TenantsTableClient({ companySettings, brandingSettings }: Props)
     const [landingTemplateFiles, setLandingTemplateFiles] = React.useState<VirtualFile[]>(
         createTemplateFiles(formatLandingTemplateJson(FALLBACK_TENANT_LANDING_TEMPLATE))
     );
+    const [formLandingEnabled, setFormLandingEnabled] = React.useState(false);
     const [landingTemplateRevision, setLandingTemplateRevision] = React.useState(0);
     const [showLandingPreview, setShowLandingPreview] = React.useState(true);
     const [libraryPickerOpen, setLibraryPickerOpen] = React.useState(false);
@@ -395,6 +398,7 @@ export function TenantsTableClient({ companySettings, brandingSettings }: Props)
             name: String(editingTenant.name ?? ""),
             plan: String(editingTenant.plan ?? "business"),
             business_type: originalBusinessType.key,
+            landing_enabled: Boolean(editingTenant.landing_enabled),
             landing_template: formatLandingTemplateJson(
                 applyLandingTemplateMeta(originalTemplate, {
                     business_type: originalBusinessType.key,
@@ -422,6 +426,7 @@ export function TenantsTableClient({ companySettings, brandingSettings }: Props)
             name: formName,
             plan: formPlan,
             business_type: formBusinessType,
+            landing_enabled: formLandingEnabled,
             landing_template: formatLandingTemplateJson(parsedLandingTemplateState.template),
             admin_name: formAdminName,
             admin_email: formAdminEmail,
@@ -436,6 +441,7 @@ export function TenantsTableClient({ companySettings, brandingSettings }: Props)
         formAdminPassword,
         formBusinessType,
         formCustomModules,
+        formLandingEnabled,
         formName,
         formPlan,
         formSelectedModules,
@@ -506,6 +512,7 @@ export function TenantsTableClient({ companySettings, brandingSettings }: Props)
         const matchingBusinessType = businessTypes.find((bt: BusinessTypeCatalogEntry) => tpl.business_types?.includes(bt.key)) ?? activeBusinessTypeDefinition;
         if (matchingBusinessType.key !== formBusinessType) {
             setFormBusinessType(matchingBusinessType.key);
+            setFormLandingEnabled(true);
         }
         const rawTemplate = (tpl.preview ?? matchingBusinessType.default_template) as TenantLandingTemplate;
         const hydrated = applyLandingTemplateMeta(rawTemplate, {
@@ -704,6 +711,7 @@ export function TenantsTableClient({ companySettings, brandingSettings }: Props)
         const defaultBusinessType = businessTypes[0] ?? FALLBACK_TENANT_BUSINESS_TYPES[0];
         setEditingTenant(null); setFormId(""); setFormName(""); setFormPlan("business"); setFormDomain("");
         setFormBusinessType(defaultBusinessType.key);
+        setFormLandingEnabled(false);
         writeLandingTemplate(
             buildPresetTemplate(defaultBusinessType, defaultBusinessType.default_template_key),
             defaultBusinessType.default_template
@@ -741,6 +749,7 @@ export function TenantsTableClient({ companySettings, brandingSettings }: Props)
         setShowLandingPreview(true);
         setEditingTenant(tenant); setFormId(tenant.id); setFormName(tenant.name ?? ""); setFormPlan(tenant.plan ?? "business"); setFormDomain(tenant.domain ?? "");
         setFormBusinessType(selectedBusinessType.key);
+        setFormLandingEnabled(Boolean(tenant.landing_enabled));
         writeLandingTemplate(hydratedTemplate, selectedBusinessType.default_template);
         setFormAdminEmail(tenant.admin_email || ""); setFormAdminName(tenant.admin_name || ""); setFormAdminPassword("");
         setFormSelectedModules(tenant.module_subscriptions?.enabled_modules || []);
@@ -772,6 +781,8 @@ export function TenantsTableClient({ companySettings, brandingSettings }: Props)
                     plan: formPlan,
                     business_type: formBusinessType,
                     landing_page_template: parsedLandingTemplateState.template,
+                    // Only a change is a decision; saving another field must not settle it.
+                    ...(formLandingEnabled !== Boolean(editingTenant.landing_enabled) ? { landing_enabled: formLandingEnabled } : {}),
                     admin_name: formAdminName,
                     admin_email: formAdminEmail,
                     admin_password: formAdminPassword,
@@ -807,6 +818,7 @@ export function TenantsTableClient({ companySettings, brandingSettings }: Props)
             plan: formPlan,
             business_type: formBusinessType,
             landing_page_template: parsedLandingTemplateState.template,
+            landing_enabled: formLandingEnabled,
             domain: formDomain,
             admin_name: formAdminName,
             admin_email: formAdminEmail,
@@ -1170,6 +1182,15 @@ export function TenantsTableClient({ companySettings, brandingSettings }: Props)
                                         <p className="text-xs text-muted-foreground">
                                             {activeBusinessTypeDefinition.description}
                                         </p>
+                                    </div>
+                                    <div className="flex items-start justify-between gap-4 rounded-[1rem] border border-border/50 bg-muted/20 px-4 py-3">
+                                        <div>
+                                            <Label htmlFor="tenant-landing-enabled" className="text-sm font-semibold">{t('tenants.landing_enabled', 'Show a landing page')}</Label>
+                                            <p id="tenant-landing-enabled-hint" className="mt-1 text-xs text-muted-foreground">
+                                                {t('tenants.landing_enabled_hint', 'Off: the workspace address opens the sign-in page. Turn it on when the business asks for a landing page.')}
+                                            </p>
+                                        </div>
+                                        <Switch id="tenant-landing-enabled" aria-describedby="tenant-landing-enabled-hint" checked={formLandingEnabled} onCheckedChange={setFormLandingEnabled} />
                                     </div>
                                     {parsedLandingTemplateState.error ? (
                                         <div className="rounded-[1rem] border border-destructive/20 bg-destructive/5 px-4 py-3 text-xs text-destructive">

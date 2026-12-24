@@ -11,6 +11,8 @@ import { DeferredChrome } from "@/components/deferred-chrome";
 import { PublicBrandSyncProvider } from "@/components/providers/public-brand-sync-provider";
 import { formatDocumentTitle } from "@/lib/document-title";
 import { fetchPublicBrandSettings, fetchSeoSettings } from "@/lib/seo";
+import { fetchTenantBoot } from "@/lib/tenant-boot";
+import { TenantBootProvider } from "@/modules/tenancy/components/tenant-boot-provider";
 
 // 🚀 IMPORT OUR NEW GLOBAL SETTINGS PROVIDER
 import { SettingsProvider } from "@/components/providers/settings-provider";
@@ -127,7 +129,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const seo = await fetchSeoSettings();
+  const [seo, tenantBoot] = await Promise.all([fetchSeoSettings(), headers().then(fetchTenantBoot)]);
   const rawGa = seo.google_analytics_id?.trim();
   const rawGtm = seo.google_tag_manager_id?.trim();
   const rawPixel = seo.facebook_pixel_id?.trim();
@@ -190,7 +192,7 @@ export default async function RootLayout({
             {/* 🚀 WRAP THE APP IN SETTINGS SO AUTH-GUARD CAN READ THE TIMEOUT */}
             <SettingsProvider>
               <PublicBrandSyncProvider />
-              {children}
+              <TenantBootProvider boot={tenantBoot}>{children}</TenantBootProvider>
               <DeferredChrome />
             </SettingsProvider>
           </Providers>

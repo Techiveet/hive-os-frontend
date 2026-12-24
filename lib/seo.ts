@@ -3,6 +3,8 @@ import "server-only";
 import { cache } from "react";
 import type { Metadata } from "next";
 
+import { requestHost, tenantIdFromHost, type HeaderReader } from "@/lib/tenant-host";
+
 export type ModuleSeoOverride = {
   title?: string;
   description?: string;
@@ -42,89 +44,6 @@ export type PublicBrandSettings = {
   app_title?: string | null;
   meta_description?: string | null;
   og_image?: string | null;
-};
-
-type HeaderReader = {
-  get(name: string): string | null;
-};
-
-const normalizeHost = (value: string | null | undefined): string | null => {
-  if (!value) return null;
-
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .replace(/\/.*$/, "")
-    .replace(/:\d+$/, "")
-    .replace(/\.+$/, "") || null;
-};
-
-const extractConfiguredHost = (value: string | null | undefined): string | null => {
-  const normalized = normalizeHost(value);
-  if (!normalized) return null;
-
-  try {
-    return normalizeHost(new URL(value as string).hostname);
-  } catch {
-    return normalized;
-  }
-};
-
-const centralHosts = (): string[] => {
-  const rootDomain = process.env.NEXT_PUBLIC_ROOT_DOMAIN || "gulfingot.com";
-  const configuredHosts = [
-    rootDomain,
-    `hive.${rootDomain}`,
-    `hive-backend.${rootDomain}`,
-    `hive-queue.${rootDomain}`,
-    extractConfiguredHost(process.env.NEXT_PUBLIC_APP_URL),
-    extractConfiguredHost(process.env.NEXT_PUBLIC_API_URL),
-    ...(process.env.NEXT_PUBLIC_CENTRAL_DOMAINS?.split(",") ?? []).map((value) => normalizeHost(value)),
-  ].filter((value): value is string => Boolean(value));
-
-  return Array.from(new Set(["localhost", "127.0.0.1", "10.0.2.2", ...configuredHosts]));
-};
-
-/**
- * The tenant a request is for, from its Host header.
- *
- * Exported because server components outside this module need it too — the
- * root loading screen has to know whether it is booting an LMS tenant before
- * any client code has run.
- */
-export const tenantSlugFromRequest = (requestHeaders?: HeaderReader): string | null =>
-  tenantIdFromHost(requestHost(requestHeaders));
-
-const tenantIdFromHost = (host: string | null): string | null => {
-  const normalized = normalizeHost(host);
-  if (
-    !normalized ||
-    centralHosts().includes(normalized) ||
-    normalized === "localhost" ||
-    normalized === "127.0.0.1" ||
-    normalized === "10.0.2.2" ||
-    /^(\d{1,3}\.){3}\d{1,3}$/.test(normalized)
-  ) return null;
-
-  if (normalized.endsWith(".localhost")) {
-    return normalized.split(".")[0] || null;
-  }
-
-  const rootDomain = process.env.NEXT_PUBLIC_ROOT_DOMAIN || "gulfingot.com";
-  if (normalized.endsWith(`.${rootDomain}`)) {
-    return normalized.replace(`.${rootDomain}`, "");
-  }
-
-  return normalized;
-};
-
-const requestHost = (requestHeaders?: HeaderReader): string | null => {
-  return normalizeHost(
-    requestHeaders?.get("x-forwarded-host")
-    || requestHeaders?.get("host")
-    || null
-  );
 };
 
 const tenantHeadersForRequest = (requestHeaders?: HeaderReader): Record<string, string> => {

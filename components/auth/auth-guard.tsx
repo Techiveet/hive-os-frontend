@@ -14,6 +14,7 @@ import {
 } from "@/lib/runtime-context";
 import { Button } from "@/components/ui/button";
 import { FullScreenPlaceholder } from "@/components/ui/loading-states";
+import { useTenantBoot, WorkspacePreloader } from "@/modules/tenancy/components/tenant-boot-provider";
 import { safeLocalStorageSetItem, safeSessionStorageSetItem } from "@/lib/safe-storage";
 
 /**
@@ -90,6 +91,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { isLoading: settingsLoading } = useSystemSettings();
 
+  const tenantBoot = useTenantBoot();
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [sessionUser, setSessionUser] = useState<SessionUser>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -242,6 +244,8 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   }, [pathname, checkingAuth, sessionUser, redirectTarget, router, fetchSessionUser]);
 
   if (checkingAuth || settingsLoading) {
+    if (tenantBoot) return <WorkspacePreloader />;
+
     return (
       <FullScreenPlaceholder
         label="Verifying session integrity"

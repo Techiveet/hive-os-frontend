@@ -1,91 +1,20 @@
 import { headers } from "next/headers";
 
-import { fetchPublicBrandSettings, tenantSlugFromRequest } from "@/lib/seo";
-
-const LESSON_ROWS = ["78%", "62%", "84%", "54%"] as const;
-const CHIPS = ["Courses", "Lessons", "Certificates"] as const;
-const ACRONYMS = new Set(["lms", "hr", "it", "erp", "ict", "mba", "stem"]);
-
-function prettyName(name?: string | null) {
-  if (!name) return "Learning";
-
-  return name
-    .replace(/[-_]+/g, " ")
-    .split(" ")
-    .filter(Boolean)
-    .map((word) =>
-      ACRONYMS.has(word.toLowerCase())
-        ? word.toUpperCase()
-        : word.charAt(0).toUpperCase() + word.slice(1),
-    )
-    .join(" ");
-}
-
-function isLmsSlug(slug: string): boolean {
-  return slug === "lms-demo" || slug.includes("lms") || slug.includes("academy");
-}
+import { fetchTenantBoot } from "@/lib/tenant-boot";
+import { BusinessPreloader } from "@/modules/tenancy/components/business-preloader";
 
 /**
- * Pure Server Component root loading boundary.
+ * Root loading boundary. A workspace address shows the scene for its own kind
+ * of business; the platform's own site shows the HIVE.OS shell.
  *
- * Keeping this file free of `"use client"` imports (like FullScreenPlaceholder /
- * DataTableLoading and LmsPreloader / framer-motion / lms-site) prevents Next.js
- * from serializing ~350 KB of client chunks into the root <LoadingBoundary>
- * <head> preload tags of every public page.
+ * Keep this file free of `"use client"` imports: Next.js would serialize them
+ * into the root <LoadingBoundary> <head> preload tags of every public page.
  */
 export default async function RootLoading() {
-  const requestHeaders = await headers();
-  const slug = tenantSlugFromRequest(requestHeaders);
+  const boot = await fetchTenantBoot(await headers());
 
-  if (slug && isLmsSlug(slug)) {
-    const brand = await fetchPublicBrandSettings(requestHeaders).catch(
-      () => ({}) as Awaited<ReturnType<typeof fetchPublicBrandSettings>>,
-    );
-    const name = prettyName(brand.app_title || slug);
-
-    return (
-      <div
-        className="fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden bg-[var(--lms-light-bg,#f7f8fb)] text-[var(--lms-navy,#140342)]"
-        role="status"
-        aria-live="polite"
-        aria-label={`Loading ${name}`}
-      >
-        <div className="relative w-[19rem] overflow-hidden rounded-3xl bg-[var(--lms-surface,#ffffff)] shadow-2xl sm:w-[22rem]">
-          <div className="flex h-28 items-center justify-center bg-[var(--lms-lavender,#ebeafe)]">
-            <div className="h-11 w-11 animate-bounce rounded-2xl bg-[var(--lms-purple,#6440fb)]/15" />
-          </div>
-          <div className="flex flex-col gap-4 px-6 py-7">
-            {LESSON_ROWS.map((width, index) => (
-              <div key={index} className="flex items-center gap-3">
-                <span className="flex size-5 shrink-0 items-center justify-center rounded-full border-2 border-[var(--lms-purple,#6440fb)] bg-[var(--lms-purple,#6440fb)]/20" />
-                <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-[var(--lms-light-3,#eef2f6)]">
-                  <div
-                    className="h-full animate-pulse rounded-full bg-[var(--lms-purple,#6440fb)]"
-                    style={{ width }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="relative mt-10 flex flex-col items-center px-6 text-center">
-          <h1 className="text-[26px] font-bold tracking-tight">{name}</h1>
-          <p className="mt-2 text-[11px] font-bold uppercase tracking-[0.28em] text-[var(--lms-muted,#4f547b)]">
-            Preparing your courses
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-4">
-            {CHIPS.map((chip) => (
-              <span
-                key={chip}
-                className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--lms-muted,#4f547b)]"
-              >
-                {chip}
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
+  if (boot) {
+    return <BusinessPreloader businessType={boot.businessType} name={boot.name} slug={boot.slug} />;
   }
 
   return (

@@ -15,6 +15,8 @@ import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"; 
 import { useQuery } from "@tanstack/react-query";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
+import { isLmsBusiness } from "@/modules/tenancy/business-kind";
+import { useTenantBoot, WorkspacePreloader } from "@/modules/tenancy/components/tenant-boot-provider";
 import { useTranslation } from "@/store/use-translation";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { useTheme } from "next-themes";
@@ -68,6 +70,7 @@ export default function LoginPage() {
   const viewLogged = useRef(false);
   const workspaceScope = getWorkspaceScopeKey();
 
+  const boot = useTenantBoot();
   const [hostChecked, setHostChecked] = useState(false);
   const [onTenantHost, setOnTenantHost] = useState(false);
   useEffect(() => {
@@ -76,7 +79,8 @@ export default function LoginPage() {
   }, []);
   const { data: landingData, isLoading: landingLoading } = useQuery({
     queryKey: ["tenantPublicLanding", workspaceScope],
-    enabled: onTenantHost,
+    // The server usually knows the business type already.
+    enabled: onTenantHost && !boot?.businessType,
     queryFn: async () => {
       const res = await fetch(`${getBackendApiRoot()}/tenant/public/landing`, {
         headers: { Accept: "application/json", ...getTenantHeaders() },
@@ -87,7 +91,7 @@ export default function LoginPage() {
     staleTime: 600000,
     retry: 1,
   });
-  const isLmsTenant = landingData?.data?.business_type === "lms";
+  const isLmsTenant = isLmsBusiness(boot?.businessType ?? landingData?.data?.business_type);
 
   useEffect(() => {
     if (isLmsTenant) {
@@ -95,7 +99,7 @@ export default function LoginPage() {
     }
   }, [isLmsTenant, router]);
 
-  const { data: brandData } = useQuery({
+  const { data: brandData, isLoading: brandLoading } = useQuery({
     queryKey: ["publicBrandSettings", workspaceScope],
     queryFn: async () => {
       const res = await fetch(`${getBackendApiRoot()}/settings/brand/public`, {
@@ -245,8 +249,14 @@ export default function LoginPage() {
 
   // Hold the page blank while we find out which tenant this is, so an LMS
   // learner never sees the ERP screen flash before being redirected.
-  if (!hostChecked || (onTenantHost && (landingLoading || isLmsTenant))) {
-    return <div className="min-h-screen w-full bg-background" aria-busy="true" />;
+  // Waiting for the brand too, so the platform's logo and name never flash on a
+  // workspace's sign-in page.
+  if (!hostChecked || (onTenantHost && (landingLoading || isLmsTenant || brandLoading))) {
+    return boot || onTenantHost ? (
+      <WorkspacePreloader />
+    ) : (
+      <div className="min-h-screen bg-background" />
+    );
   }
 
   return (
