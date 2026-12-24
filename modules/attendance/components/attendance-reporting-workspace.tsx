@@ -1,5 +1,7 @@
 "use client";
 
+import { PrintDocumentDialog } from "@/modules/shared/documents/print-document-dialog";
+import { usePermissions } from "@/hooks/use-permissions";
 import { FormEvent, ReactNode, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -300,6 +302,8 @@ export function AttendanceReportingWorkspace() {
       ),
     refetchInterval: 30_000,
   });
+  const [printing, setPrinting] = useState(false);
+  const { hasAnyPermission } = usePermissions();
   const download = useMutation({
     mutationFn: async (format: ExportFormat) => {
       const exportQuery = new URLSearchParams(queryString);
@@ -344,6 +348,7 @@ export function AttendanceReportingWorkspace() {
       aria-labelledby="attendance-reports-title"
       className="space-y-6 p-4 sm:p-6 lg:p-8"
     >
+      {printing ? <PrintDocumentDialog kind="attendance_reports" path={`/attendance/reports/${report}/export?${printQuery(queryString)}`} filename={`${report}-report.pdf`} canSeal={hasAnyPermission(["manage_payroll", "manage_attendance"])} onClose={() => setPrinting(false)} /> : null}
       <header className="overflow-hidden rounded-3xl border border-slate-500 bg-slate-950 px-5 py-7 text-white shadow-xl sm:px-8 dark:border-slate-400">
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-end">
           <div>
@@ -767,7 +772,7 @@ export function AttendanceReportingWorkspace() {
                           variant="outline"
                           className="min-h-11"
                           disabled={download.isPending}
-                          onClick={() => download.mutate(format)}
+                          onClick={() => format === "pdf" ? setPrinting(true) : download.mutate(format)}
                         >
                           {format === "pdf" ? (
                             <FileText aria-hidden="true" />
@@ -906,4 +911,12 @@ export function AttendanceReportingWorkspace() {
       )}
     </section>
   );
+}
+
+function printQuery(current: string) {
+  const query = new URLSearchParams(current);
+  query.delete("page");
+  query.delete("per_page");
+  query.set("format", "pdf");
+  return query.toString();
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { blobToDataUrl, fetchDocumentSeal, normalizeSealDataUrl } from "@/modules/shared/documents/seal";
+import { useOrganizationSector } from "@/modules/organization/sector-setting";
 import { sanitizeRichText } from "@/lib/security/sanitize-rich-text";
 import api from "@/lib/api";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -140,8 +142,6 @@ type LetterFileManagerFile = {
 const DEFAULT_SEAL_SIZE_MM = 29;
 const MIN_SEAL_SIZE_MM = 15;
 const MAX_SEAL_SIZE_MM = 100;
-const MAX_NORMALIZED_SEAL_EDGE_PX = 640;
-const MAX_NORMALIZED_SEAL_DATA_LENGTH = 2_900_000;
 
 function clampNumber(value: number, minimum: number, maximum: number): number {
   return Math.min(Math.max(value, minimum), maximum);
@@ -150,62 +150,6 @@ function clampNumber(value: number, minimum: number, maximum: number): number {
 function normalizeDegrees(value: number): number {
   const normalized = ((value + 180) % 360 + 360) % 360 - 180;
   return Math.round(normalized);
-}
-
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error("Unable to read branding image."));
-    reader.readAsDataURL(blob);
-  });
-}
-
-function normalizeSealDataUrl(source: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.decoding = "async";
-    image.onload = () => {
-      const naturalWidth = image.naturalWidth;
-      const naturalHeight = image.naturalHeight;
-      if (naturalWidth < 1 || naturalHeight < 1) {
-        reject(new Error("The selected seal image has invalid dimensions."));
-        return;
-      }
-
-      const longestEdge = Math.max(naturalWidth, naturalHeight);
-      const canvasEdge = Math.max(1, Math.min(MAX_NORMALIZED_SEAL_EDGE_PX, longestEdge));
-      const scale = canvasEdge / longestEdge;
-      const drawWidth = Math.max(1, Math.round(naturalWidth * scale));
-      const drawHeight = Math.max(1, Math.round(naturalHeight * scale));
-      const canvas = document.createElement("canvas");
-      canvas.width = canvasEdge;
-      canvas.height = canvasEdge;
-      const context = canvas.getContext("2d");
-      if (!context) {
-        reject(new Error("The browser could not prepare the seal image."));
-        return;
-      }
-
-      context.clearRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(
-        image,
-        Math.round((canvasEdge - drawWidth) / 2),
-        Math.round((canvasEdge - drawHeight) / 2),
-        drawWidth,
-        drawHeight,
-      );
-      const normalized = canvas.toDataURL("image/png");
-      if (normalized.length > MAX_NORMALIZED_SEAL_DATA_LENGTH) {
-        reject(new Error("The seal image is too detailed for reliable PDF output."));
-        return;
-      }
-
-      resolve(normalized);
-    };
-    image.onerror = () => reject(new Error("The selected seal image could not be decoded."));
-    image.src = source;
-  });
 }
 
 function getLocalDateInputValue(): string {
@@ -764,10 +708,10 @@ export function HrFormsPanel({
   const deliveryTitleRef = useRef<HTMLHeadingElement>(null);
   const deliveryAttempt = useRef<{ employeeId: number; design: string; key: string } | null>(null);
   const [selectedTemplate, setSelectedTemplate] = useState(letterRequest?.letter_type ?? (registry ? "institutional" : "employment_confirmation"));
-  const [employeeName, setEmployeeName] = useState(letterRequest?.employee.name ?? (registry ? "" : "Abebe Bikila"));
-  const [employeeId, setEmployeeId] = useState(letterRequest?.employee.number ?? (registry ? "" : "EMP-0001"));
-  const [positionTitle, setPositionTitle] = useState(letterRequest ? letterRequest.employee.title ?? "" : registry ? "" : "Senior Software Engineer");
-  const [salaryAmount, setSalaryAmount] = useState(registry || letterRequest ? "" : "25,000");
+  const [employeeName, setEmployeeName] = useState(letterRequest?.employee.name ?? "");
+  const [employeeId, setEmployeeId] = useState(letterRequest?.employee.number ?? "");
+  const [positionTitle, setPositionTitle] = useState(letterRequest?.employee.title ?? "");
+  const [salaryAmount, setSalaryAmount] = useState("");
 
   const [signerName, setSignerName] = useState(initial?.signer_name ?? "");
   const [signerTitle, setSignerTitle] = useState(initial?.signer_title ?? "");
@@ -784,6 +728,7 @@ export function HrFormsPanel({
       : null
   );
   const [sealRotationDeg, setSealRotationDeg] = useState(initial?.seal_rotation_deg ?? 0);
+  const savedSeal = useQuery({ queryKey: ["document-seal", scope], queryFn: fetchDocumentSeal, retry: false });
   const [includeSeal, setIncludeSeal] = useState(initial?.include_seal ?? !registry);
   const [sealAnchor, setSealAnchor] = useState(initial?.seal_anchor ?? null);
   const [watermarkImage, setWatermarkImage] = useState(initial?.watermark_image ?? null);
@@ -821,8 +766,8 @@ export function HrFormsPanel({
   const authorizationRef = useRef<HTMLElement>(null);
 
   // Auto-incremented Reference Number Counter
-  const [refNum, setRefNum] = useState(initial ? Number(initial.reference_code.split("/").at(-1)) || 1 : registry ? 1 : 894);
-  const [referencePrefix, setReferencePrefix] = useState(initial?.reference_code.split("/").slice(0, -2).join("/") || (registry ? "REG" : "HE/HR"));
+  const [refNum, setRefNum] = useState(initial ? Number(initial.reference_code.split("/").at(-1)) || 1 : 1);
+  const [referencePrefix, setReferencePrefix] = useState(initial?.reference_code.split("/").slice(0, -2).join("/") || (registry ? "REG" : "HR"));
   const [letterDate, setLetterDate] = useState(initial?.letter_date ?? getLocalDateInputValue());
   const sealMaxX = Math.max(0, 100 - (sealSizeMm / 210) * 100);
   const sealMaxY = Math.max(0, 100 - (sealSizeMm / 297) * 100);
@@ -981,9 +926,11 @@ export function HrFormsPanel({
         year: "numeric",
       });
   const normalizedReferencePrefix =
-    referencePrefix.replace(/^\/+|\/+$/g, "") || "HE/HR";
+    referencePrefix.replace(/^\/+|\/+$/g, "") || "HR";
   const referenceCode = `${normalizedReferencePrefix}/${documentDate.getFullYear() || new Date().getFullYear()}/${String(refNum).padStart(4, "0")}`;
 
+
+  const civilService = useOrganizationSector().data?.sector === "government";
 
   // Template Body Editor Content
   const getInitialContent = (tplId: string) => {
@@ -1007,7 +954,7 @@ export function HrFormsPanel({
       case "receipt_acknowledgement":
         return "<p>Dear Sir or Madam,</p><p>We acknowledge receipt of your correspondence.</p><p>Record the incoming reference, receipt date, and responsible office.</p>";
       case "employment_confirmation":
-        return `<p>To Whom It May Concern,</p><p>This is to certify that <strong>${emp}</strong> (Employee ID: <strong>${empId}</strong>) is a permanent full-time employee of <strong>${institution}</strong> working in the capacity of <strong>${pos}</strong>.</p><p>The employee currently earns a gross monthly salary of <strong>ETB ${sal}</strong> (Ethiopian Birr), subject to applicable Ethiopian statutory income tax (Proc. 979/2016) and pension deductions (7%).</p><p>This letter is issued upon the request of the employee for official bank / financial reference purposes.</p>`;
+        return `<p>To Whom It May Concern,</p><p>This is to certify that <strong>${emp}</strong> (Employee ID: <strong>${empId}</strong>) is an employee of <strong>${institution}</strong> working in the capacity of <strong>${pos}</strong>.</p><p>The employee currently earns a gross monthly salary of <strong>ETB ${sal}</strong> (Ethiopian Birr), before income tax and pension deductions.</p><p>This letter is issued upon the request of the employee for official bank / financial reference purposes.</p>`;
       case "experience_certificate":
         return `<p>To Whom It May Concern,</p><p>This letter certifies that <strong>${emp}</strong> (ID: <strong>${empId}</strong>) was employed with <strong>${institution}</strong> as <strong>${pos}</strong>.</p><p>During their tenure, they demonstrated outstanding technical competence, professionalism, and dedication to duty. Their services were satisfactory in all respects.</p>`;
       case "clearance_form":
@@ -1015,9 +962,9 @@ export function HrFormsPanel({
       case "transfer_letter":
         return `<p><strong>NOTICE OF INTERNAL TRANSFER & ASSIGNMENT</strong></p><p>Dear <strong>${emp}</strong>,</p><p>You are hereby officially notified that effective from <strong>${letterFieldToken("system_letter_date")}</strong>, your assignment is transferred to the position of <strong>${pos}</strong> within ${institution}.</p><p>All terms and conditions of your primary contract remain in full force.</p>`;
       case "warning_letter":
-        return `<p><strong>ADMINISTRATIVE DISCIPLINARY WARNING NOTICE</strong></p><p>Dear <strong>${emp}</strong> (ID: <strong>${empId}</strong>),</p><p>This formal notice is issued in accordance with Ethiopian Labour Proclamation No. 1156/2019 regarding attendance and performance standards.</p><p>Please treat this document as a formal written warning (የጽሁፍ ማስጠንቀቂያ) to adhere strictly to operational protocols.</p>`;
+        return `<p><strong>ADMINISTRATIVE DISCIPLINARY WARNING NOTICE</strong></p><p>Dear <strong>${emp}</strong> (ID: <strong>${empId}</strong>),</p><p>This formal notice is issued in accordance with the ${civilService ? "Federal Civil Servants Proclamation No. 1353/2025" : "Labour Proclamation No. 1156/2019"} regarding attendance and performance standards.</p><p>Please treat this document as a formal written warning (የጽሁፍ ማስጠንቀቂያ) to adhere strictly to operational protocols.</p>`;
       case "guarantor_form":
-        return `<p><strong>የዋስትና ማረጋገጫ ውል (GUARANTOR AGREEMENT FORM)</strong></p><p>እኔ ስሜ ከዚህ በላይ የተጠቀሰው ሰራተኛ <strong>${emp}</strong> (ID: <strong>${empId}</strong>) በድርጅቱ ውስጥ ላለው የስራ ኃላፊነት እና ንብረት ሙሉ ዋስ መሆኔን በፊርማዬ አረጋግጣለሁ።</p>`;
+        return `<p><strong>የዋስትና ውል (GUARANTOR AGREEMENT)</strong></p><p>እኔ ዋሱ ____________________________ (የመታወቂያ/ፋይዳ ቁጥር ____________________)፣ አድራሻዬ ከተማ ______________ ክፍለ ከተማ ______________ ወረዳ ______ የቤት ቁጥር ________ ስልክ ____________________ የሆነ፣ በ<strong>${institution}</strong> በ<strong>${pos}</strong> የሥራ መደብ ለሚሠሩት ለ<strong>${emp}</strong> (መለያ ቁጥር <strong>${empId}</strong>) ዋስ ለመሆን ተስማምቻለሁ።</p><p>ሠራተኛው በሥራው ምክንያት በተቀበለው ገንዘብ ወይም ንብረት ላይ በጥፋቱ ጉዳት ቢያደርስና ባይከፍል፣ እስከ ብር ____________________ (በፊደል ______________________________) ድረስ እንደምከፍል በፊርማዬ አረጋግጣለሁ።</p><p>የዋሱ ፊርማ ____________________ ቀን ____________________</p><p>ምስክር 1፦ ስም ______________________________ ፊርማ ____________________</p><p>ምስክር 2፦ ስም ______________________________ ፊርማ ____________________</p>`;
       default:
         return `<p>Write customized document content here...</p>`;
     }
@@ -1033,7 +980,7 @@ export function HrFormsPanel({
     system_employee_id: employeeId,
     system_position: positionTitle,
     system_salary: salaryAmount,
-    system_institution: registry ? (brand?.app_title || "the institution") : "Hive Enterprise Solutions",
+    system_institution: brand?.app_title || "the institution",
     system_letter_date: formattedLetterDate,
     ...fieldValues,
   };
@@ -1836,7 +1783,7 @@ export function HrFormsPanel({
                   }
                   onBlur={() =>
                     setReferencePrefix((current) =>
-                      current.replace(/^\/+|\/+$/g, "") || "HE/HR",
+                      current.replace(/^\/+|\/+$/g, "") || "HR",
                     )
                   }
                   className="h-9 border-slate-500 font-mono text-xs uppercase focus-visible:ring-slate-700 dark:border-slate-400 dark:focus-visible:ring-amber-300"
@@ -1845,7 +1792,7 @@ export function HrFormsPanel({
                   id="letter-reference-prefix-help"
                   className="mt-1 text-xs text-slate-600 dark:text-slate-300"
                 >
-                  Examples: HE/HR, FIN/PR, or OPS.
+                  Examples: HR, FIN/PR, or OPS.
                 </p>
               </div>
               <div>
@@ -2226,6 +2173,23 @@ export function HrFormsPanel({
                   <FolderOpen aria-hidden="true" className="mr-2 h-4 w-4" />
                   Choose seal from File Manager
                 </Button>
+                {savedSeal.data?.image ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11 w-full text-xs font-bold"
+                    onClick={() => {
+                      setSealImage(savedSeal.data.image);
+                      setSealSizeMm(savedSeal.data.size);
+                      setSealRotationDeg(savedSeal.data.rotation);
+                      setSealPosition(null);
+                      setSealAnchor("signer");
+                      setIncludeSeal(true);
+                    }}
+                  >
+                    Use the seal from Settings
+                  </Button>
+                ) : null}
               </div>
 
               <div className="flex min-h-11 items-center gap-2 pt-1">

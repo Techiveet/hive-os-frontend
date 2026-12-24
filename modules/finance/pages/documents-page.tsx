@@ -1,5 +1,6 @@
 "use client";
 
+import { PrintDocumentDialog } from "@/modules/shared/documents/print-document-dialog";
 import { useState, type FormEvent } from "react";
 import { ArrowRightLeft, Ban, Check, Download, Edit, Hash, Link2, MoreVertical, Plus, Send, Trash2, WalletCards } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -59,6 +60,7 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
 
   const client = useQueryClient();
   const { hasAnyPermission } = usePermissions();
+  const [printing, setPrinting] = useState<FinanceDocument | null>(null);
   const canManage = hasAnyPermission(["manage_finance", group === "sales" ? "manage_sales" : "manage_purchases"]);
   const canApprove = hasAnyPermission(["manage_finance", group === "sales" ? "approve_sales" : "approve_purchases"]);
   const canPay = hasAnyPermission(["manage_finance", "record_finance_payments"]);
@@ -125,23 +127,6 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
       setBusyId(null);
     },
   });
-
-  async function download(doc: FinanceDocument) {
-    setBusyId(doc.id);
-    try {
-      const response = await api.get(`/finance/documents/${doc.id}/pdf`, { responseType: "blob" });
-      const url = URL.createObjectURL(response.data);
-      const anchor = window.document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${doc.number}.pdf`;
-      anchor.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      toast.error("The PDF could not be downloaded.");
-    } finally {
-      setBusyId(null);
-    }
-  }
 
   const anyBusy = busyId !== null;
   const contactList = contacts.data?.data ?? [];
@@ -216,7 +201,7 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
                     }
                     if (["sales_invoice", "credit_note"].includes(row.type)) items.push({ label: "E-invoice numbers", icon: <Hash className="h-4 w-4" />, onClick: () => setRegistering(row) });
                   }
-                  items.push({ label: "Download PDF", icon: <Download className="h-4 w-4" />, onClick: () => download(row) });
+                  items.push({ label: "Download PDF", icon: <Download className="h-4 w-4" />, onClick: () => setPrinting(row) });
                   if (!["draft", "voided"].includes(row.status) && canApprove) {
                     items.push({ label: "Void", icon: <Ban className="h-4 w-4" />, onClick: () => setVoiding(row), variant: "destructive" });
                   }
@@ -304,6 +289,8 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
       {settling ? <SettleDialog open group={group} contacts={contactList} accounts={bankAccounts} baseCurrency={baseCurrency} busy={extra.isPending} onOpenChange={setSettling} onSubmit={(payload) => extra.mutate({ task: () => financeApi.settle(payload), done: (made) => `${made.number} recorded.` })} /> : null}
       <ApplyDialog key={`apply-${applying?.id}`} document={applying} busy={extra.isPending} onOpenChange={(next) => { if (!next) setApplying(null); }} onSubmit={(allocations) => { if (applying) extra.mutate({ task: () => financeApi.applyDocument(applying.id, allocations), done: (made) => `${made.number} was used.` }); }} />
       <EinvoiceDialog key={`irn-${registering?.id}`} document={registering} busy={extra.isPending} onOpenChange={(next) => { if (!next) setRegistering(null); }} onSubmit={(payload) => { if (registering) extra.mutate({ task: () => financeOperationsApi.registerEinvoice(registering.id, payload), done: () => "E-invoice numbers saved." }); }} />
+
+      {printing ? <PrintDocumentDialog kind={["sales_quote", "sales_order", "sales_invoice", "customer_receipt", "credit_note"].includes(printing.type) ? "sales" : "purchases"} path={`/finance/documents/${printing.id}/pdf`} filename={`${printing.number}.pdf`} canSeal={canManage} sealNote={printing.status === "draft" ? "A draft cannot be stamped. Approve it first." : printing.status === "voided" ? "A voided document cannot be stamped." : undefined} onClose={() => setPrinting(null)} /> : null}
 
       {/* Details dialog */}
       <Dialog

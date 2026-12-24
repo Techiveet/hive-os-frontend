@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
+import { MyPayslips } from "@/modules/payroll/components/my-payslips";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import {
@@ -242,6 +243,8 @@ export function ProfileClient() {
           </TabsContent>
         </div>
       </Tabs>
+
+      <MyPayslips />
     </div>
   );
 }

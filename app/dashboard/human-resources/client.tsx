@@ -1,6 +1,7 @@
 "use client";
 
 // Hive Multi-Tenant SaaS ERP - Human Resources Client Shell
+import { ProfileTab } from "./profile-tab";
 import { HrDashboardOverview } from "./hr-dashboard-overview";
 import { ComplianceWorkspace } from "./compliance-workspace";
 import { HrLetterFormsWorkspace } from "./hr-letter-requests";
@@ -55,6 +56,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useOrganizationSector } from "@/modules/organization/sector-setting";
 import { getWorkspaceScopeKey } from "@/lib/runtime-context";
 import { cn } from "@/lib/utils";
 import {
@@ -88,7 +90,6 @@ import { HrAssetsPanel } from "./hr-assets-panel";
 import { HrExpensesPanel } from "./hr-expenses-panel";
 import {
   EmployeeRelationsPanel,
-  EmployeeProfileWorkspace,
   EmployeeTransfersPanel,
 } from "./hr-extended-panels";
 
@@ -364,6 +365,8 @@ function EmployeeDialog({
   const scope = getWorkspaceScopeKey();
   const errorRef = useRef<HTMLDivElement>(null);
   const [form, setForm] = useState<EmployeeForm>(EMPTY_EMPLOYEE);
+  const sector = useOrganizationSector().data?.sector;
+  const usualRegime = sector === "government" ? "ethiopia_civil_service" : EMPTY_EMPLOYEE.employment_regime;
   const [error, setError] = useState("");
   const unassignedUsersQuery = useQuery({
     queryKey: ["hr-unassigned-users", scope],
@@ -402,11 +405,12 @@ function EmployeeDialog({
           }
         : {
             ...EMPTY_EMPLOYEE,
+            employment_regime: usualRegime,
             hired_on: today(),
             contract_started_on: today(),
           },
     );
-  }, [employee, open]);
+  }, [employee, open, usualRegime]);
 
   const filteredPositions = useMemo(
     () =>
@@ -2469,7 +2473,7 @@ export function HumanResourcesClient({
           </React.Suspense>
         </TabsContent>
         <TabsContent value="profile">
-          <EmployeeProfileWorkspace canManage={canManageEmployees} />
+          <ProfileTab canManage={canManageEmployees} />
         </TabsContent>
         <TabsContent value="recruitment">
           <HrRecruitmentPanel />

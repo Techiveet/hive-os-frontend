@@ -21,6 +21,8 @@ const containsMfaMaterial = (key: readonly unknown[]): boolean =>
   key[0] === "twoFactorDetails" || key[0] === "twoFactorStatus";
 
 const isPrivateLetterQuery = (key: readonly unknown[]): boolean =>
+  key[0] === "document-pdf" || // a file, which comes back from storage as an empty object
+  key[0] === "document-seal" || // the official seal must not stay in the browser
   key[0] === "hr-letter-requests" ||
   key[0] === "hr-letter-templates" ||
   key[0] === "registry-designer-templates" ||

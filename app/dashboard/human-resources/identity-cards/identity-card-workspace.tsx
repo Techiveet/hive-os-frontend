@@ -361,8 +361,8 @@ async function printIdentityCard(model: CardPreviewModel) {
     model.template.orientation === "portrait" ? width : height;
 
   const frontMeta = [
-    showsField(front, "position") ? `<p class="role">${escapeHtml(model.role)}</p>` : "",
-    showsField(front, "organization_unit")
+    showsField(front, "position") && model.role !== "Not assigned" ? `<p class="role">${escapeHtml(model.role)}</p>` : "",
+    showsField(front, "organization_unit") && model.unit !== "Not assigned"
       ? `<p class="unit">${escapeHtml(model.unit)}</p>`
       : "",
     showsField(front, "employee_number")
@@ -592,9 +592,7 @@ async function printIdentityCard(model: CardPreviewModel) {
           ${
             showsField(front, "organization_logo") && printableLogoUrl
               ? `<img class="brand-logo" src="${escapeHtml(printableLogoUrl)}" alt="" />`
-              : showsField(front, "organization_logo")
-                ? `<div class="brand-logo" style="display:grid;place-items:center;font-size:8px;font-weight:700;">LOGO</div>`
-                : ""
+              : ""
           }
           <div>
             <p class="eyebrow">Verified ${escapeHtml(model.template.card_type)} credential</p>
