@@ -1,6 +1,7 @@
 "use client";
 
 // Hive Multi-Tenant SaaS ERP - Human Resources Client Shell
+import { ProfileTab } from "./profile-tab";
 import { HrDashboardOverview } from "./hr-dashboard-overview";
 import { ComplianceWorkspace } from "./compliance-workspace";
 import { HrLetterFormsWorkspace } from "./hr-letter-requests";
@@ -89,7 +90,6 @@ import { HrAssetsPanel } from "./hr-assets-panel";
 import { HrExpensesPanel } from "./hr-expenses-panel";
 import {
   EmployeeRelationsPanel,
-  EmployeeProfileWorkspace,
   EmployeeTransfersPanel,
 } from "./hr-extended-panels";
 
@@ -2473,7 +2473,7 @@ export function HumanResourcesClient({
           </React.Suspense>
         </TabsContent>
         <TabsContent value="profile">
-          <EmployeeProfileWorkspace canManage={canManageEmployees} />
+          <ProfileTab canManage={canManageEmployees} />
         </TabsContent>
         <TabsContent value="recruitment">
           <HrRecruitmentPanel />
