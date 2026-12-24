@@ -98,7 +98,7 @@ export const pos = {
 };
 
 const birr = new Intl.NumberFormat("en-ET", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export const money = (value: number | string | null | undefined) => birr.format(Number(value ?? 0));
+export const money = (value: number | string | null | undefined) => birr.format(Number(value ?? 0) || 0);
 export const plain = (value: number) => String(Math.round(value * 1000) / 1000);
 export const cents = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 export const when = (value: string) => new Date(value).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
