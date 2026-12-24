@@ -1,5 +1,6 @@
 "use client";
 
+import { OrganizationSectorSetting } from "@/modules/organization/sector-setting";
 import React, { useState, useEffect, useMemo, Suspense } from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import {
@@ -1316,6 +1317,12 @@ function GeneralSettings() {
             </p>
           </div>
         </div>
+
+        {isTenantNode ? (
+          <div className="mb-6 max-w-xl border-b border-border/50 pb-6">
+            <OrganizationSectorSetting canChange />
+          </div>
+        ) : null}
 
         {/* Basic Identifiers */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6 pb-6 border-b border-border/50">

@@ -35,12 +35,13 @@ function netAdjustmentFromItems(items?: FinanceBankReconciliationItem[]) {
   return items.reduce((sum, item) => sum + (item.kind === "subtract" ? -item.amount : item.amount), 0);
 }
 
-function payloadFromForm(values: FormData) {
+function payloadFromForm(values: FormData, clearedLineIds: number[]) {
   const adjustment = Number(values.get("adjustment") || 0);
   return {
     account_id: Number(values.get("account_id")),
     statement_date: values.get("statement_date"),
     statement_balance: Number(values.get("statement_balance")),
+    cleared_line_ids: clearedLineIds,
     items:
       adjustment === 0
         ? []
@@ -139,6 +140,7 @@ export default function FinanceBankingPage() {
       actions={
         canManage ? (
           <ReconciliationDialog
+            key={open ? "open" : "closed"}
             mode="create"
             open={open}
             onOpenChange={setOpen}
@@ -399,9 +401,24 @@ function ReconciliationDialog({
   const adjustmentDescription =
     reconciliation?.items?.find((item) => item.description)?.description ?? "";
 
+  const [accountId, setAccountId] = useState(reconciliation ? String(reconciliation.account_id) : "");
+  const [statementDate, setStatementDate] = useState(reconciliation ? formatStatementDate(reconciliation.statement_date) : "");
+  const [statement, setStatement] = useState(reconciliation?.statement_balance ?? "");
+  const [adjustment, setAdjustment] = useState(String(netAdjustment));
+  const [cleared, setCleared] = useState<Set<number>>(() => new Set(reconciliation?.cleared_line_ids ?? []));
+  const bankLines = useQuery({
+    queryKey: ["finance", "bank-lines", accountId, statementDate],
+    enabled: open && accountId !== "" && statementDate !== "",
+    queryFn: () => financeApi.bankLines({ account_id: Number(accountId), statement_date: statementDate }),
+  });
+  const lines = bankLines.data?.lines ?? [];
+  const reached = (bankLines.data?.cleared_before ?? 0) + lines.filter((line) => cleared.has(line.id)).reduce((sum, line) => sum + line.debit - line.credit, 0);
+  const difference = Math.round((Number(statement || 0) - reached - Number(adjustment || 0)) * 100) / 100;
+  const toggle = (id: number) => setCleared((current) => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    onSubmit(payloadFromForm(new FormData(event.currentTarget)));
+    onSubmit(payloadFromForm(new FormData(event.currentTarget), lines.filter((line) => cleared.has(line.id)).map((line) => line.id)));
   }
 
   const form = (
@@ -409,7 +426,7 @@ function ReconciliationDialog({
       <DialogHeader>
         <DialogTitle>{mode === "create" ? "Start bank reconciliation" : "Edit draft reconciliation"}</DialogTitle>
         <DialogDescription>
-          Enter the closing statement balance and any one net timing adjustment. The server calculates the book balance and difference.
+          Enter the balance on the bank statement, then tick every entry that appears on it. When the difference is zero, you can finish.
         </DialogDescription>
       </DialogHeader>
       <FieldGroup>
@@ -419,7 +436,8 @@ function ReconciliationDialog({
             id="reconciliation-account"
             name="account_id"
             required
-            defaultValue={reconciliation ? String(reconciliation.account_id) : ""}
+            value={accountId}
+            onChange={(event) => { setAccountId(event.target.value); setCleared(new Set()); }}
           >
             <NativeSelectOption value="" disabled>
               Select a bank account
@@ -440,7 +458,8 @@ function ReconciliationDialog({
               name="statement_date"
               type="date"
               required
-              defaultValue={reconciliation ? formatStatementDate(reconciliation.statement_date) : undefined}
+              value={statementDate}
+              onChange={(event) => setStatementDate(event.target.value)}
             />
           </Field>
           <Field>
@@ -452,21 +471,43 @@ function ReconciliationDialog({
               step="0.01"
               required
               inputMode="decimal"
-              defaultValue={reconciliation?.statement_balance}
+              value={statement}
+              onChange={(event) => setStatement(event.target.value)}
             />
           </Field>
         </div>
+        {accountId && statementDate ? (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-medium">Entries not yet cleared</span>
+              {lines.length > 0 ? <Button type="button" variant="ghost" size="sm" onClick={() => setCleared(cleared.size === lines.length ? new Set() : new Set(lines.map((line) => line.id)))}>{cleared.size === lines.length ? "Untick all" : "Tick all"}</Button> : null}
+            </div>
+            {bankLines.isError ? <FinanceError error={bankLines.error} /> : bankLines.isPending ? <p className="text-sm text-muted-foreground">Loading…</p> : lines.length === 0 ? <p className="text-sm text-muted-foreground">Every entry up to this date is already cleared.</p> : (
+              <div className="max-h-72 divide-y overflow-y-auto rounded-md border">
+                {lines.map((line) => (
+                  <label key={line.id} className="flex cursor-pointer items-start gap-3 p-3 text-sm hover:bg-muted/50">
+                    <input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={cleared.has(line.id)} onChange={() => toggle(line.id)} />
+                    <span className="min-w-0 flex-1"><span className="block break-words">{line.description ?? line.journal}</span><span className="text-xs text-muted-foreground">{line.date}, {line.journal}{line.contact ? `, ${line.contact}` : ""}</span></span>
+                    <span className="shrink-0 tabular-nums">{line.debit > 0 ? "+" : "−"}{(line.debit || line.credit).toLocaleString("en-ET", { minimumFractionDigits: 2 })}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+            <div className="flex flex-wrap justify-between gap-2 text-sm"><span className="text-muted-foreground">Cleared <Money value={reached} /></span><span className={difference === 0 ? "font-medium" : "font-medium text-destructive"}>Difference <Money value={difference} /></span></div>
+          </div>
+        ) : null}
         <Field>
-          <FieldLabel htmlFor="reconciliation-adjustment">Net timing adjustment</FieldLabel>
+          <FieldLabel htmlFor="reconciliation-adjustment">Other adjustment</FieldLabel>
           <Input
             id="reconciliation-adjustment"
             name="adjustment"
             type="number"
             step="0.01"
-            defaultValue={netAdjustment}
+            value={adjustment}
+            onChange={(event) => setAdjustment(event.target.value)}
             inputMode="decimal"
           />
-          <FieldDescription>Use a positive number to add to book balance or a negative number to subtract.</FieldDescription>
+          <FieldDescription>Only for something on the statement that is not in the books yet. Use a minus sign to subtract.</FieldDescription>
         </Field>
         <Field>
           <FieldLabel htmlFor="reconciliation-description">Adjustment description</FieldLabel>
@@ -493,14 +534,14 @@ function ReconciliationDialog({
             New reconciliation
           </Button>
         </DialogTrigger>
-        <DialogContent>{form}</DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">{form}</DialogContent>
       </Dialog>
     );
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>{form}</DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">{form}</DialogContent>
     </Dialog>
   );
 }

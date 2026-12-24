@@ -313,13 +313,13 @@ export default function FinanceContactsPage() {
                 <div>
                   <div className="text-sm text-muted-foreground">Receivable account</div>
                   <div className="font-medium">
-                    {detailQuery.data.receivableAccount ? `${detailQuery.data.receivableAccount.code} · ${detailQuery.data.receivableAccount.name}` : "Not set"}
+                    {detailQuery.data.receivable_account ? `${detailQuery.data.receivable_account.code} · ${detailQuery.data.receivable_account.name}` : "Not set"}
                   </div>
                 </div>
                 <div>
                   <div className="text-sm text-muted-foreground">Payable account</div>
                   <div className="font-medium">
-                    {detailQuery.data.payableAccount ? `${detailQuery.data.payableAccount.code} · ${detailQuery.data.payableAccount.name}` : "Not set"}
+                    {detailQuery.data.payable_account ? `${detailQuery.data.payable_account.code} · ${detailQuery.data.payable_account.name}` : "Not set"}
                   </div>
                 </div>
               </div>
@@ -345,7 +345,7 @@ export default function FinanceContactsPage() {
                               <div className="font-mono">{doc.number}</div>
                               <div className="text-xs text-muted-foreground">{doc.type?.replaceAll("_", " ")}</div>
                             </td>
-                            <td className="px-3 py-2">{doc.document_date}</td>
+                            <td className="px-3 py-2">{doc.document_date?.slice(0, 10)}</td>
                             <td className="px-3 py-2">
                               <FinanceStatus value={doc.status} />
                             </td>

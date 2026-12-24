@@ -172,7 +172,7 @@ export default function FinanceJournalsPage() {
               }}
               columns={[
                 { key: "number", label: "Journal", render: (row) => <div className="flex flex-col gap-1"><span className="font-mono font-medium">{row.number}</span><span className="text-xs text-muted-foreground">{row.memo || row.type}</span></div> },
-                { key: "date", label: "Accounting date", render: (row) => row.entry_date },
+                { key: "date", label: "Accounting date", render: (row) => row.entry_date?.slice(0, 10) },
                 { key: "source", label: "Source", render: (row) => row.source_module || "Finance" },
                 { key: "lines", label: "Lines", align: "right", render: (row) => row.lines_count ?? row.lines?.length ?? 0 },
                 { key: "debit", label: "Debits", align: "right", render: (row) => <Money value={row.debit_total} /> },
@@ -253,7 +253,7 @@ export default function FinanceJournalsPage() {
                 </div>
                 <div>
                   <div className="text-sm text-muted-foreground">Accounting date</div>
-                  <div className="font-medium">{detailQuery.data.entry_date}</div>
+                  <div className="font-medium">{detailQuery.data.entry_date?.slice(0, 10)}</div>
                 </div>
                 <div>
                   <div className="text-sm text-muted-foreground">Type</div>
@@ -345,7 +345,7 @@ function JournalDialog({ open, onOpenChange, accounts, busy, onSubmit }: { open:
       entry_date: values.get("entry_date"),
       type: values.get("type") || "general",
       memo: values.get("memo") || null,
-      currency: "ETB",
+      auto_reverse_on: values.get("auto_reverse_on") || null,
       lines,
       post: values.get("post") === "1",
     });
@@ -376,8 +376,13 @@ function JournalDialog({ open, onOpenChange, accounts, busy, onSubmit }: { open:
             </div>
             <Field>
               <FieldLabel htmlFor="journal-memo">Memo</FieldLabel>
-              <Input id="journal-memo" name="memo" />
+              <Input id="journal-memo" name="memo" maxLength={2000} />
               <FieldDescription>Describe the business event and evidence behind this entry.</FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="journal-auto-reverse">Undo by itself on</FieldLabel>
+              <Input id="journal-auto-reverse" name="auto_reverse_on" type="date" />
+              <FieldDescription>For month-end accruals: the opposite entry is posted on this day. Works only when you post the entry now.</FieldDescription>
             </Field>
             <FieldSet>
               <FieldLegend>Journal lines (required)</FieldLegend>

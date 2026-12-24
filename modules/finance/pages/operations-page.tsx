@@ -60,6 +60,99 @@ type BankTransaction = FinanceOperations["bank_transactions"][number];
 
 type RunFn = (task: () => Promise<unknown>, label: string, busyKey: string) => void;
 
+const TAX_NAMES: Record<string, string> = {
+  vat: "VAT",
+  withholding: "Withholding tax",
+  vat_withheld: "VAT withheld from suppliers",
+  payroll_tax: "Income tax of employees",
+  pension: "Pension",
+  profit_tax: "Profit tax",
+  profit_tax_advance: "Profit tax paid ahead",
+};
+
+function taxName(type: string) {
+  return TAX_NAMES[type] ?? type.replaceAll("_", " ");
+}
+
+function TaxActionDialog({ open, row, balance, onOpenChange, onSubmit }: { open: boolean; row: TaxObligation; balance: number; onOpenChange: (open: boolean) => void; onSubmit: (payload: Record<string, unknown>) => void }) {
+  const filing = row.status === "open";
+  const banks = useQuery({ queryKey: ["finance", "bank-accounts"], enabled: open && !filing, queryFn: () => financeApi.accounts({ bank_only: true, active: true, per_page: 100 }) });
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <form
+          className="flex flex-col gap-5"
+          onSubmit={(event) =>
+            submitForm(event, (values) =>
+              onSubmit({
+                filing_reference: values.get("reference") || null,
+                ...(filing ? {} : { amount: Number(values.get("amount")), bank_account_id: Number(values.get("bank_account_id")), date: values.get("date") }),
+              }),
+            )
+          }
+        >
+          <DialogHeader>
+            <DialogTitle>{filing ? "Declare" : "Pay"} {taxName(row.type)}</DialogTitle>
+            <DialogDescription>
+              {formatDate(row.period_start)} to {formatDate(row.period_end)}. {filing ? "The amount is worked out again from the books, then kept as declared." : "The payment is posted to the books."}
+            </DialogDescription>
+          </DialogHeader>
+          <FieldGroup>
+            {filing ? null : (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <RequiredInput id={`tax-pay-amount-${row.id}`} name="amount" label="Amount (required)" type="number" min="0.01" max={balance} step="0.01" defaultValue={balance} />
+                  <RequiredInput id={`tax-pay-date-${row.id}`} name="date" label="Date (required)" type="date" max={new Date().toLocaleDateString("en-CA")} defaultValue={new Date().toLocaleDateString("en-CA")} />
+                </div>
+                <AccountSelect id={`tax-pay-bank-${row.id}`} name="bank_account_id" label="Paid from (required)" accounts={banks.data?.data ?? []} />
+              </>
+            )}
+            <Field>
+              <FieldLabel htmlFor={`tax-reference-${row.id}`}>{filing ? "Declaration number" : "Receipt or transfer number"}</FieldLabel>
+              <Input id={`tax-reference-${row.id}`} name="reference" />
+            </Field>
+          </FieldGroup>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button type="submit">{filing ? "Mark as declared" : "Record payment"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DisposeAssetDialog({ asset, onOpenChange, onSubmit }: { asset: Asset | null; onOpenChange: (open: boolean) => void; onSubmit: (payload: Record<string, unknown>) => void }) {
+  const [price, setPrice] = useState("");
+  const banks = useQuery({ queryKey: ["finance", "bank-accounts"], enabled: asset !== null, queryFn: () => financeApi.accounts({ bank_only: true, active: true, per_page: 100 }) });
+  if (!asset) return null;
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent>
+        <form className="flex flex-col gap-5" onSubmit={(event) => submitForm(event, (values) => onSubmit({ disposed_on: values.get("disposed_on"), proceeds: Number(price || 0), bank_account_id: values.get("bank_account_id") ? Number(values.get("bank_account_id")) : null }))}>
+          <DialogHeader>
+            <DialogTitle>Sell or remove {asset.name}</DialogTitle>
+            <DialogDescription>The asset and its depreciation leave the books. The difference to the price is posted as a gain or a loss.</DialogDescription>
+          </DialogHeader>
+          <FieldGroup>
+            <RequiredInput id="dispose-date" name="disposed_on" label="Date (required)" type="date" min={asset.acquired_on.slice(0, 10)} max={new Date().toLocaleDateString("en-CA")} />
+            <Field>
+              <FieldLabel htmlFor="dispose-price">Price received</FieldLabel>
+              <Input id="dispose-price" type="number" min="0" step="0.01" value={price} onChange={(event) => setPrice(event.target.value)} />
+              <FieldDescription>Leave empty when it was scrapped or given away.</FieldDescription>
+            </Field>
+            {Number(price) > 0 ? <AccountSelect id="dispose-bank" name="bank_account_id" label="Money went to (required)" accounts={banks.data?.data ?? []} /> : null}
+          </FieldGroup>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button type="submit" variant="destructive">Remove from books</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function TaxActions({
   row,
   canManage,
@@ -73,54 +166,31 @@ function TaxActions({
   busyKey: string | null;
   run: RunFn;
 }) {
+  const [open, setOpen] = useState(false);
   if (!canManage) return <span className="text-muted-foreground">Read only</span>;
 
   const balance = Math.max(0, Number(row.tax_amount) - Number(row.paid_amount));
   const fileKey = `tax:${row.id}:file`;
   const payKey = `tax:${row.id}:pay`;
 
-  if (row.status === "open") {
+  if (row.status === "open" || row.status === "filed") {
+    const filing = row.status === "open";
     return (
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={anyBusy}
-        onClick={() =>
-          run(
-            () => financeOperationsApi.taxAction(row.id, "file", { filing_reference: `HIVE-${row.type.toUpperCase()}-${row.period_end}` }),
-            "Tax filing",
-            fileKey,
-          )
-        }
-      >
-        {busyKey === fileKey ? (
-          <BusyLabel busy>File</BusyLabel>
-        ) : (
-          <>
-            <Check data-icon="inline-start" aria-hidden="true" />
-            File
-          </>
-        )}
-      </Button>
-    );
-  }
-
-  if (row.status === "filed") {
-    const label = balance > 0 ? "Settle" : "Mark paid";
-    return (
-      <Button
-        size="sm"
-        disabled={anyBusy}
-        onClick={() =>
-          run(
-            () => financeOperationsApi.taxAction(row.id, "pay", { amount: balance }),
-            balance > 0 ? "Tax settlement" : "Tax obligation closure",
-            payKey,
-          )
-        }
-      >
-        {busyKey === payKey ? <BusyLabel busy>{label}</BusyLabel> : label}
-      </Button>
+      <>
+        <Button size="sm" variant={filing ? "outline" : "default"} disabled={anyBusy} onClick={() => setOpen(true)}>
+          {busyKey === fileKey || busyKey === payKey ? <BusyLabel busy>{filing ? "Declare" : "Pay"}</BusyLabel> : filing ? <><Check data-icon="inline-start" aria-hidden="true" />Declare</> : "Pay"}
+        </Button>
+        <TaxActionDialog
+          open={open}
+          row={row}
+          balance={balance}
+          onOpenChange={setOpen}
+          onSubmit={(payload) => {
+            setOpen(false);
+            run(() => financeOperationsApi.taxAction(row.id, filing ? "file" : "pay", payload), filing ? "Tax declaration" : "Tax payment", filing ? fileKey : payKey);
+          }}
+        />
+      </>
     );
   }
 
@@ -250,7 +320,7 @@ function OperationsWorkspace({
   const profile = data.compliance_profile;
   const pendingEvents = data.source_events.filter((event) => ["pending_mapping", "error"].includes(event.status)).length;
   const taxDue = data.tax_obligations.reduce((sum, obligation) => sum + Math.max(0, Number(obligation.tax_amount) - Number(obligation.paid_amount)), 0);
-  const netAssets = data.assets.reduce((sum, asset) => sum + Number(asset.acquisition_cost) - Number(asset.accumulated_depreciation), 0);
+  const netAssets = data.assets.filter((asset) => asset.status !== "disposed").reduce((sum, asset) => sum + Number(asset.acquisition_cost) - Number(asset.accumulated_depreciation), 0);
   const bankAccounts = accounts.filter((account) => account.is_bank);
 
   const [taxStatusFilter, setTaxStatusFilter] = useState("");
@@ -272,6 +342,7 @@ function OperationsWorkspace({
   const [detailBankOpen, setDetailBankOpen] = useState(false);
 
   const [depreciateAsset, setDepreciateAsset] = useState<Asset | null>(null);
+  const [disposeAsset, setDisposeAsset] = useState<Asset | null>(null);
   const [runRecurring, setRunRecurring] = useState<RecurringEntry | null>(null);
 
   const bankDetailQuery = useQuery({
@@ -312,7 +383,9 @@ function OperationsWorkspace({
         (row) =>
           (!taxStatusFilter || row.status === taxStatusFilter) &&
           (!taxTypeFilter || row.type === taxTypeFilter),
-      ),
+      )
+        // What is due next comes first; what is paid goes to the end.
+        .sort((a, b) => Number(a.status === "paid") - Number(b.status === "paid") || a.due_date.localeCompare(b.due_date)),
     [data.tax_obligations, taxStatusFilter, taxTypeFilter],
   );
 
@@ -408,7 +481,7 @@ function OperationsWorkspace({
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <MetricCard title="Tax balance due" value={<Money value={taxDue} />} description={`${data.tax_obligations.filter((item) => item.status !== "paid").length} open or filed obligation(s).`} status={taxDue > 0 ? "pending" : "clear"} />
       <MetricCard title="Integration review" value={pendingEvents} description="Source events awaiting mapping or retry." status={pendingEvents ? "pending" : "clear"} />
-      <MetricCard title="Net fixed assets" value={<Money value={netAssets} />} description={`${data.assets.length} registered asset(s).`} />
+      <MetricCard title="Net fixed assets" value={<Money value={netAssets} />} description={`${data.assets.filter((asset) => asset.status !== "disposed").length} registered asset(s).`} />
       <MetricCard title="Bank import queue" value={data.bank_transactions.filter((item) => item.status !== "matched").length} description="Unmatched or suggested transactions." />
     </div>
 
@@ -474,13 +547,14 @@ function OperationsWorkspace({
         </section>
       ) : null}
 
-    <section aria-labelledby="tax-obligations-heading" className="grid min-w-0 gap-6 xl:grid-cols-2">
+    <section aria-labelledby="tax-obligations-heading" className="grid min-w-0 gap-6">
         <Card>
           <CardHeader>
             <CardTitle>
               <h2 id="tax-obligations-heading">Tax obligations</h2>
             </CardTitle>
-            <CardDescription>VAT and withholding calculations with filing and settlement state.</CardDescription>
+            <CardDescription>What has to be declared and paid, by when. Amounts come from the books.</CardDescription>
+            {canManage ? <Button size="sm" variant="outline" className="mt-2 w-fit" disabled={anyBusy} onClick={() => run(() => financeOperationsApi.taxCalendar(), "Tax calendar", "tax:calendar")}><BusyLabel busy={busyKey === "tax:calendar"}>Prepare this year&apos;s tax calendar</BusyLabel></Button> : null}
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <div className="grid gap-4 sm:grid-cols-2">
@@ -497,8 +571,7 @@ function OperationsWorkspace({
                 <FieldLabel htmlFor="tax-type-filter">Tax type</FieldLabel>
                 <NativeSelect id="tax-type-filter" value={taxTypeFilter} onChange={(event) => setTaxTypeFilter(event.target.value)}>
                   <NativeSelectOption value="">All types</NativeSelectOption>
-                  <NativeSelectOption value="vat">VAT</NativeSelectOption>
-                  <NativeSelectOption value="withholding">Withholding</NativeSelectOption>
+                  {Object.entries(TAX_NAMES).map(([value, label]) => <NativeSelectOption key={value} value={value}>{label}</NativeSelectOption>)}
                 </NativeSelect>
               </Field>
             </div>
@@ -511,9 +584,9 @@ function OperationsWorkspace({
                 setDetailTax(row);
               }}
               columns={[
-        { key: "type", label: "Tax", render: (row) => row.type.replaceAll("_", " ") },
-        { key: "period", label: "Period", render: (row) => `${row.period_start} – ${row.period_end}` },
-        { key: "due", label: "Due", render: (row) => row.due_date },
+        { key: "type", label: "Tax", render: (row) => taxName(row.type) },
+        { key: "period", label: "Period", render: (row) => `${formatDate(row.period_start)} – ${formatDate(row.period_end)}` },
+        { key: "due", label: "Due", render: (row) => <span className={row.status !== "paid" && formatDate(row.due_date) < new Date().toLocaleDateString("en-CA") ? "font-medium text-destructive" : undefined}>{formatDate(row.due_date)}</span> },
         { key: "status", label: "Status", render: (row) => <FinanceStatus value={row.status} /> },
         { key: "balance", label: "Balance", align: "right", render: (row) => <Money value={Math.max(0, Number(row.tax_amount) - Number(row.paid_amount))} /> },
                 {
@@ -556,7 +629,7 @@ function OperationsWorkspace({
               }}
               columns={[
         { key: "pair", label: "Currency pair", render: (row) => <span className="font-mono">{row.base_currency}/{row.quote_currency}</span> },
-        { key: "date", label: "Effective", render: (row) => row.effective_date },
+        { key: "date", label: "Effective", render: (row) => row.effective_date?.slice(0, 10) },
         { key: "rate", label: "Rate", align: "right", render: (row) => Number(row.rate).toLocaleString("en-ET", { maximumFractionDigits: 8 }) },
         { key: "type", label: "Type", render: (row) => <FinanceStatus value={row.rate_type} /> },
         { key: "source", label: "Source", render: (row) => `${row.source}${row.is_official ? " · official" : ""}` },
@@ -602,12 +675,14 @@ function OperationsWorkspace({
                   label: "Action",
                   align: "right",
                   render: (row) => {
-                    if (!canManage || row.status !== "active") {
+                    if (!canManage || row.status === "disposed") {
                       return <span className="text-muted-foreground">—</span>;
                     }
                     const actionKey = `asset:${row.id}:depreciate`;
                     return (
-                      <Button size="sm" variant="outline" disabled={anyBusy} onClick={() => setDepreciateAsset(row)}>
+                      <div className="flex justify-end gap-2">
+                      <Button size="sm" variant="ghost" disabled={anyBusy} onClick={() => setDisposeAsset(row)}>Sell or remove</Button>
+                      {row.status === "active" ? <Button size="sm" variant="outline" disabled={anyBusy} onClick={() => setDepreciateAsset(row)}>
                         {busyKey === actionKey ? (
                           <BusyLabel busy>Depreciate</BusyLabel>
                         ) : (
@@ -616,7 +691,8 @@ function OperationsWorkspace({
                             Depreciate
                           </>
                         )}
-                      </Button>
+                      </Button> : null}
+                      </div>
                     );
                   },
                 },
@@ -755,7 +831,7 @@ function OperationsWorkspace({
               }}
               columns={[
         { key: "source", label: "Source event", render: (row) => `${row.source_module} · ${row.event}` },
-        { key: "date", label: "Date", render: (row) => row.event_date },
+        { key: "date", label: "Date", render: (row) => row.event_date?.slice(0, 10) },
         { key: "amount", label: "Value", align: "right", render: (row) => <Money value={row.amount} /> },
         { key: "status", label: "Status", render: (row) => <FinanceStatus value={row.status} /> },
                 {
@@ -833,7 +909,7 @@ function OperationsWorkspace({
               getKey={(row) => row.id}
               onRowClick={openBankDetail}
               columns={[
-        { key: "date", label: "Date", render: (row) => row.transaction_date },
+        { key: "date", label: "Date", render: (row) => row.transaction_date?.slice(0, 10) },
                 { key: "account", label: "Account", render: (row) => (row.account ? `${row.account.code} · ${row.account.name}` : String(row.account_id)) },
         { key: "description", label: "Description", render: (row) => row.description },
         { key: "amount", label: "Amount", align: "right", render: (row) => <Money value={row.amount} /> },
@@ -894,6 +970,17 @@ function OperationsWorkspace({
         }}
       />
 
+      <DisposeAssetDialog
+        key={`dispose-${disposeAsset?.id}`}
+        asset={disposeAsset}
+        onOpenChange={(open) => !open && setDisposeAsset(null)}
+        onSubmit={(payload) => {
+          if (!disposeAsset) return;
+          const { id } = disposeAsset;
+          setDisposeAsset(null);
+          run(() => financeOperationsApi.disposeAsset(id, payload), "Asset removal", `asset:${id}:dispose`);
+        }}
+      />
       <ThroughDateDialog
         key={depreciateAsset ? `dep-${depreciateAsset.id}` : "dep-none"}
         open={depreciateAsset !== null}
@@ -976,8 +1063,8 @@ function TaxDetailDialog({
             <div className="grid gap-4 sm:grid-cols-2">
               <DetailField label="Tax type">{obligation.type.replaceAll("_", " ")}</DetailField>
               <DetailField label="Status"><FinanceStatus value={obligation.status} /></DetailField>
-              <DetailField label="Period">{obligation.period_start} – {obligation.period_end}</DetailField>
-              <DetailField label="Due date">{obligation.due_date}</DetailField>
+              <DetailField label="Period">{formatDate(obligation.period_start)} – {formatDate(obligation.period_end)}</DetailField>
+              <DetailField label="Due date">{formatDate(obligation.due_date)}</DetailField>
               <DetailField label="Taxable amount"><Money value={obligation.taxable_amount} /></DetailField>
               <DetailField label="Tax amount"><Money value={obligation.tax_amount} /></DetailField>
               <DetailField label="Paid amount"><Money value={obligation.paid_amount} /></DetailField>
@@ -1007,7 +1094,7 @@ function ExchangeRateDetailDialog({ rate, onOpenChange }: { rate: ExchangeRate |
         {rate ? (
           <div className="grid gap-4 pb-2 sm:grid-cols-2">
             <DetailField label="Currency pair"><span className="font-mono">{rate.base_currency}/{rate.quote_currency}</span></DetailField>
-            <DetailField label="Effective date">{rate.effective_date}</DetailField>
+            <DetailField label="Effective date">{rate.effective_date?.slice(0, 10)}</DetailField>
             <DetailField label="Rate">{Number(rate.rate).toLocaleString("en-ET", { maximumFractionDigits: 8 })}</DetailField>
             <DetailField label="Rate type"><FinanceStatus value={rate.rate_type} /></DetailField>
             <DetailField label="Source">{rate.source}</DetailField>
@@ -1081,7 +1168,7 @@ function SourceEventDetailDialog({ event, onOpenChange }: { event: SourceEvent |
           <div className="grid gap-4 pb-2 sm:grid-cols-2">
             <DetailField label="Source module">{event.source_module}</DetailField>
             <DetailField label="Event">{event.event}</DetailField>
-            <DetailField label="Event date">{event.event_date}</DetailField>
+            <DetailField label="Event date">{event.event_date?.slice(0, 10)}</DetailField>
             <DetailField label="Amount"><Money value={event.amount} /></DetailField>
             <DetailField label="Status"><FinanceStatus value={event.status} /></DetailField>
             {event.journal ? (
@@ -1127,7 +1214,7 @@ function BankTransactionDetailDialog({
   const [selectedLineId, setSelectedLineId] = useState("");
   const transaction = detail?.transaction;
   const canMatch = transaction && ["unmatched", "suggested"].includes(transaction.status);
-  const matchedJournalNumber = transaction?.journalLine?.journal?.number;
+  const matchedJournalNumber = transaction?.journal_line?.journal?.number;
   const matchKey = transactionId !== null ? `bank:${transactionId}:match` : null;
   const ignoreKey = transactionId !== null ? `bank:${transactionId}:ignore` : null;
 
@@ -1152,7 +1239,7 @@ function BankTransactionDetailDialog({
         ) : transaction ? (
           <div className="flex flex-col gap-6 pb-2">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <DetailField label="Date">{transaction.transaction_date}</DetailField>
+              <DetailField label="Date">{transaction.transaction_date?.slice(0, 10)}</DetailField>
               <DetailField label="Account">
                 {transaction.account ? `${transaction.account.code} · ${transaction.account.name}` : transaction.account_id}
               </DetailField>
@@ -1402,8 +1489,7 @@ function TaxRefreshForm({ anyBusy, loading, onSubmit }: OperationFormProps) {
           <Field>
             <FieldLabel htmlFor="tax-operation-type">Tax type (required)</FieldLabel>
             <NativeSelect id="tax-operation-type" name="type" required defaultValue="vat">
-              <NativeSelectOption value="vat">VAT</NativeSelectOption>
-              <NativeSelectOption value="withholding">Withholding</NativeSelectOption>
+              {Object.entries(TAX_NAMES).map(([value, label]) => <NativeSelectOption key={value} value={value}>{label}</NativeSelectOption>)}
             </NativeSelect>
           </Field>
           <div className="grid gap-4 sm:grid-cols-3">
@@ -1428,6 +1514,7 @@ function AssetForm({ accounts, anyBusy, loading, onSubmit }: OperationFormProps 
               code: values.get("code"),
               name: values.get("name"),
               category: values.get("category") || undefined,
+              tax_class: values.get("tax_class") || undefined,
               acquired_on: values.get("acquired_on"),
               acquisition_cost: Number(values.get("acquisition_cost")),
               residual_value: Number(values.get("residual_value") || 0),
@@ -1448,6 +1535,17 @@ function AssetForm({ accounts, anyBusy, loading, onSubmit }: OperationFormProps 
               <FieldLabel htmlFor="asset-category">Category</FieldLabel>
               <Input id="asset-category" name="category" placeholder="Equipment, vehicles, buildings…" />
               <FieldDescription>Optional classification for reporting.</FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="asset-tax-class">Kind for tax depreciation</FieldLabel>
+              <NativeSelect id="asset-tax-class" name="tax_class" defaultValue="other">
+                <NativeSelectOption value="computer">Computers and software, 20%</NativeSelectOption>
+                <NativeSelectOption value="other">Vehicles, machines and other, 15%</NativeSelectOption>
+                <NativeSelectOption value="building">Buildings, 5%</NativeSelectOption>
+                <NativeSelectOption value="greenhouse">Greenhouses, 10%</NativeSelectOption>
+                <NativeSelectOption value="intangible">Intangible assets, 10%</NativeSelectOption>
+                <NativeSelectOption value="mining">Mining and petroleum, 25%</NativeSelectOption>
+              </NativeSelect>
             </Field>
             <RequiredInput id="asset-acquired" name="acquired_on" label="Acquisition date (required)" type="date" />
             <RequiredInput id="asset-cost" name="acquisition_cost" label="Acquisition cost (required)" type="number" min="0.01" step="0.01" />
@@ -1473,6 +1571,8 @@ function RecurringForm({ accounts, anyBusy, loading, onSubmit }: OperationFormPr
           name: values.get("name"),
           frequency: values.get("frequency"),
           starts_on: values.get("starts_on"),
+          ends_on: values.get("ends_on") || null,
+          auto_post: values.get("auto_post") === "yes",
           journal_template: {
             memo: values.get("name"),
             type: "recurring",
@@ -1496,6 +1596,17 @@ function RecurringForm({ accounts, anyBusy, loading, onSubmit }: OperationFormPr
               </NativeSelect>
             </Field>
             <RequiredInput id="recurring-start" name="starts_on" label="First run date (required)" type="date" />
+            <Field>
+              <FieldLabel htmlFor="recurring-auto">When it is due</FieldLabel>
+              <NativeSelect id="recurring-auto" name="auto_post" defaultValue="yes">
+                <NativeSelectOption value="yes">Post it by itself</NativeSelectOption>
+                <NativeSelectOption value="no">Wait until I run it</NativeSelectOption>
+              </NativeSelect>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="recurring-end">Last day</FieldLabel>
+              <Input id="recurring-end" name="ends_on" type="date" />
+            </Field>
           </div>
           <AccountSelect id="recurring-debit" name="debit_account_id" label="Debit account (required)" accounts={accounts} />
           <AccountSelect id="recurring-credit" name="credit_account_id" label="Credit account (required)" accounts={accounts} />

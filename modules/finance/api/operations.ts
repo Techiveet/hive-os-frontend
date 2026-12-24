@@ -24,7 +24,7 @@ export type FinanceOperations = {
   tax_obligations: Array<{ id: number; type: string; period_start: string; period_end: string; due_date: string; status: string; taxable_amount: string; tax_amount: string; paid_amount: string; filing_reference?: string | null }>;
   exchange_rates: Array<{ id: number; base_currency: string; quote_currency: string; effective_date: string; rate: string; rate_type: string; source: string; is_official: boolean }>;
   assets: Array<{ id: number; code: string; name: string; category?: string | null; acquired_on: string; acquisition_cost: string; residual_value: string; accumulated_depreciation: string; useful_life_months: number; status: string }>;
-  recurring_entries: Array<{ id: number; name: string; frequency: string; next_run_on: string; starts_on?: string; status: string; run_count: number }>;
+  recurring_entries: Array<{ id: number; name: string; frequency: string; next_run_on: string; starts_on?: string; status: string; run_count: number; auto_post?: boolean }>;
   source_events: Array<{ id: number; source_module: string; event: string; event_date: string; amount: string; status: string; error_message?: string | null; journal?: { id: number; number: string; status: string } | null }>;
   bank_transactions: Array<{
     id: number;
@@ -38,7 +38,7 @@ export type FinanceOperations = {
     status: string;
     match_confidence?: string | null;
     journal_line_id?: number | null;
-    journalLine?: { id: number; journal?: { id: number; number: string; entry_date: string; memo?: string | null } | null } | null;
+    journal_line?: { id: number; journal?: { id: number; number: string; entry_date: string; memo?: string | null } | null } | null;
   }>;
 };
 
@@ -62,6 +62,9 @@ export const financeOperationsApi = {
   exchangeRate: async (payload: Payload) => (await api.post("/finance/operations/exchange-rates", payload)).data,
   refreshTax: async (payload: Payload) => (await api.post("/finance/operations/tax-obligations/refresh", payload)).data,
   taxAction: async (id: number, action: "file" | "pay", payload: Payload = {}) => (await api.post(`/finance/operations/tax-obligations/${id}/actions/${action}`, payload)).data,
+  taxCalendar: async (date?: string) => (await api.post<FinanceOperations["tax_obligations"]>("/finance/year/tax-calendar", date ? { date } : {})).data,
+  disposeAsset: async (id: number, payload: Payload) => (await api.post(`/finance/operations/assets/${id}/dispose`, payload)).data,
+  registerEinvoice: async (documentId: number, payload: Payload) => (await api.post(`/finance/operations/documents/${documentId}/einvoice-registration`, payload)).data,
   asset: async (payload: Payload) => (await api.post("/finance/operations/assets", payload)).data,
   depreciateAsset: async (id: number, through_date: string) =>
     (await api.post<{ asset: FinanceOperations["assets"][number]; journals: unknown[]; processed: number }>(`/finance/operations/assets/${id}/depreciate`, { through_date })).data,
