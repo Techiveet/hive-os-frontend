@@ -27,7 +27,7 @@ export default function FinanceReportsPage() {
   const [budgetId, setBudgetId] = useState("");
   const [sourceModule, setSourceModule] = useState("");
   const [compare, setCompare] = useState("");
-  const [downloadingFormat, setDownloadingFormat] = useState<"csv" | "pdf" | null>(null);
+  const [downloadingFormat, setDownloadingFormat] = useState<"xlsx" | "csv" | "pdf" | null>(null);
   const { hasAnyPermission } = usePermissions(); const canExport = hasAnyPermission(["manage_finance", "export_finance_reports"]);
   const reportCatalog = useQuery({ queryKey: ["finance", "reports"], queryFn: () => financeApi.reports() });
   const accounts = useQuery({ queryKey: ["finance", "report-accounts"], queryFn: () => financeApi.accounts({ active: true, per_page: 200 }) });
@@ -62,7 +62,7 @@ export default function FinanceReportsPage() {
       return { key, label: headline(key), align: numeric ? ("right" as const) : ("left" as const), render: (row: Record<string, unknown>) => <span className={STRONG.has(String(row.row_type)) ? "font-semibold" : undefined}>{formatValue(row[key], numeric)}</span> };
     });
   }, [query.data]);
-  async function download(format: "csv" | "pdf") {
+  async function download(format: "xlsx" | "csv" | "pdf") {
     setDownloadingFormat(format);
     try {
       const response = await api.get(`/finance/reports/${report}/export/${format}`, { params: reportParams, responseType: "blob" });
@@ -78,7 +78,7 @@ export default function FinanceReportsPage() {
       setDownloadingFormat(null);
     }
   }
-  return <FinanceShell title="Financial reports" description="Statements, books, customer and supplier balances, budgets and tax lists, straight from the entries you posted." actions={canExport ? <><Button variant="outline" disabled={downloadingFormat !== null} onClick={() => download("csv")}>{downloadingFormat === "csv" ? <BusyLabel busy={true}>Exporting CSV</BusyLabel> : <><FileSpreadsheet data-icon="inline-start" aria-hidden="true" />Export CSV</>}</Button><Button disabled={downloadingFormat !== null} onClick={() => download("pdf")}>{downloadingFormat === "pdf" ? <BusyLabel busy={true}>Exporting PDF</BusyLabel> : <><Printer data-icon="inline-start" aria-hidden="true" />Export PDF</>}</Button></> : undefined}>
+  return <FinanceShell title="Financial reports" description="Statements, books, customer and supplier balances, budgets and tax lists, straight from the entries you posted." actions={canExport ? <><Button variant="outline" disabled={downloadingFormat !== null} onClick={() => download("xlsx")}>{downloadingFormat === "xlsx" ? <BusyLabel busy={true}>Exporting Excel</BusyLabel> : <><FileSpreadsheet data-icon="inline-start" aria-hidden="true" />Export Excel</>}</Button><Button variant="outline" disabled={downloadingFormat !== null} onClick={() => download("csv")}>{downloadingFormat === "csv" ? <BusyLabel busy={true}>Exporting CSV</BusyLabel> : <><FileSpreadsheet data-icon="inline-start" aria-hidden="true" />Export CSV</>}</Button><Button disabled={downloadingFormat !== null} onClick={() => download("pdf")}>{downloadingFormat === "pdf" ? <BusyLabel busy={true}>Exporting PDF</BusyLabel> : <><Printer data-icon="inline-start" aria-hidden="true" />Export PDF</>}</Button></> : undefined}>
     <Card><CardHeader><CardTitle><h2 className="text-base font-semibold">Report criteria</h2></CardTitle><CardDescription>Only posted journals affect statements. Draft activity stays outside financial reporting.</CardDescription></CardHeader><CardContent><FieldGroup><div className="grid gap-4 md:grid-cols-3"><Field><FieldLabel htmlFor="finance-report">Report (required)</FieldLabel><NativeSelect id="finance-report" value={report} onChange={(event) => setReport(event.target.value)}>{groups.map((group) => <optgroup key={group} label={group}>{reportOptions.filter((item) => (item.group ?? "Reports") === group).map((item) => <NativeSelectOption key={item.slug} value={item.slug}>{item.name}</NativeSelectOption>)}</optgroup>)}</NativeSelect></Field><Field><FieldLabel htmlFor="report-from">From date</FieldLabel><Input id="report-from" type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></Field><Field><FieldLabel htmlFor="report-to">To date</FieldLabel><Input id="report-to" type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} /></Field></div>
     {chosen?.filters?.length ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       {can("compare") ? <Field><FieldLabel htmlFor="report-compare">Compare with</FieldLabel><NativeSelect id="report-compare" value={compare} onChange={(event) => setCompare(event.target.value)}><NativeSelectOption value="">Nothing</NativeSelectOption><NativeSelectOption value="previous_period">The period before</NativeSelectOption><NativeSelectOption value="previous_year">The same time last year</NativeSelectOption></NativeSelect></Field> : null}
