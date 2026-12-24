@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { HrPayrollPanel } from "@/app/dashboard/human-resources/hr-payroll-panel";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -46,6 +45,7 @@ import {
   hrFetch,
 } from "@/modules/humanresources/api";
 import { payrollFetch } from "@/modules/payroll/api";
+import type { PayMonth } from "@/modules/payroll/types";
 
 type PayrollPeriod = {
   id: number;
@@ -127,20 +127,6 @@ const inputClass =
 const selectClass =
   "h-11 w-full rounded-md border border-slate-500 bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-700 dark:border-slate-400 dark:focus-visible:ring-cyan-300";
 
-function startOfMonth() {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), 1)
-    .toISOString()
-    .slice(0, 10);
-}
-
-function endOfMonth() {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth() + 1, 0)
-    .toISOString()
-    .slice(0, 10);
-}
-
 function formatMoney(value: string | number, currency = "ETB") {
   return new Intl.NumberFormat(undefined, {
     style: "currency",
@@ -159,7 +145,9 @@ function statusLabel(value: string) {
   return value.replaceAll("_", " ");
 }
 
-export function PayrollWorkspace() {
+/** Turns approved attendance and leave into overtime and unpaid time for the payslips. */
+export function PayrollWorkspace({ months }: { months: PayMonth[] }) {
+  const current = months.find((month) => month.is_current);
   const scope = getWorkspaceScopeKey();
   const queryClient = useQueryClient();
   const { hasPermission } = usePermissions();
@@ -168,12 +156,9 @@ export function PayrollWorkspace() {
   const [createOpen, setCreateOpen] = useState(false);
   const [adjustmentOpen, setAdjustmentOpen] = useState(false);
   const [periodForm, setPeriodForm] = useState({
-    name: `Payroll ${new Intl.DateTimeFormat(undefined, {
-      month: "long",
-      year: "numeric",
-    }).format(new Date())}`,
-    starts_on: startOfMonth(),
-    ends_on: endOfMonth(),
+    name: current?.name ?? "",
+    starts_on: current?.starts_on ?? "",
+    ends_on: current?.ends_on ?? "",
   });
   const [adjustmentForm, setAdjustmentForm] = useState({
     employee_id: "",
@@ -279,6 +264,16 @@ export function PayrollWorkspace() {
     onError: (error: Error) => toast.error(error.message),
   });
 
+  const decide = useMutation({
+    mutationFn: ({ id, decision }: { id: number; decision: "approved" | "rejected" }) =>
+      payrollFetch(`/adjustments/${id}/decision`, { method: "POST", body: JSON.stringify({ decision }) }),
+    onSuccess: (_, { decision }) => {
+      toast.success(decision === "approved" ? "Approved. The next payslip of this employee takes it." : "Rejected.");
+      refresh();
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
   const periodActions = useMemo(() => {
     if (!period || !canManage) return null;
     if (["draft", "review", "review_required"].includes(period.status)) {
@@ -334,38 +329,21 @@ export function PayrollWorkspace() {
   }
 
   return (
-    <main className="space-y-6 p-4 sm:p-6" aria-labelledby="payroll-heading">
-      <header className="rounded-2xl border border-slate-300 bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 p-6 text-white shadow-xl dark:border-slate-700">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-3xl">
-            <p className="text-sm font-semibold uppercase tracking-[0.18em] text-cyan-200">
-              Standalone module
-            </p>
-            <h1 id="payroll-heading" className="mt-2 text-3xl font-bold">
-              Payroll management
-            </h1>
-            <p className="mt-2 text-sm leading-6 text-slate-200">
-              Turn approved attendance and leave outcomes into traceable work
-              entries, reconcile every employee, then finalize and lock the
-              period. Locked payroll is changed only through an adjustment.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {canManage && (
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-11"
-                onClick={() => setCreateOpen(true)}
-              >
-                <Plus aria-hidden="true" className="mr-2 h-4 w-4" />
-                New period
-              </Button>
-            )}
-            {periodActions}
-          </div>
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Bring in approved attendance and leave, check each employee, then finalize the period. Payslips of the same days then pay the overtime and leave out the unpaid time.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {canManage && (
+            <Button type="button" variant="outline" className="min-h-11" onClick={() => setCreateOpen(true)}>
+              <Plus aria-hidden="true" className="mr-2 h-4 w-4" />
+              New period
+            </Button>
+          )}
+          {periodActions}
         </div>
-      </header>
+      </div>
 
       <section aria-labelledby="period-heading" className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -488,7 +466,6 @@ export function PayrollWorkspace() {
                 </TabsTrigger>
                 <TabsTrigger value="entries">Work entries</TabsTrigger>
                 <TabsTrigger value="adjustments">Adjustments</TabsTrigger>
-                <TabsTrigger value="payslips">Payslips</TabsTrigger>
               </TabsList>
 
               <TabsContent value="reconciliation">
@@ -646,7 +623,16 @@ export function PayrollWorkspace() {
                             <TableCell>
                               {formatMoney(item.amount, currency)}
                             </TableCell>
-                            <TableCell>{statusLabel(item.status)}</TableCell>
+                            <TableCell>
+                              {item.status === "pending" && canManage ? (
+                                <span className="flex gap-1">
+                                  <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ id: item.id, decision: "approved" })}>Approve</Button>
+                                  <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => decide.mutate({ id: item.id, decision: "rejected" })}>Reject</Button>
+                                </span>
+                              ) : (
+                                statusLabel(item.status)
+                              )}
+                            </TableCell>
                             <TableCell className="max-w-sm">
                               {item.reason}
                             </TableCell>
@@ -664,11 +650,6 @@ export function PayrollWorkspace() {
                 </div>
               </TabsContent>
 
-              <TabsContent value="payslips">
-                <HrPayrollPanel
-                  employees={employeesQuery.data?.data ?? []}
-                />
-              </TabsContent>
             </Tabs>
           </>
         )}
@@ -912,6 +893,6 @@ export function PayrollWorkspace() {
           </form>
         </DialogContent>
       </Dialog>
-    </main>
+    </div>
   );
 }

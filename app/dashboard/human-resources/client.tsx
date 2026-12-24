@@ -55,6 +55,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useOrganizationSector } from "@/modules/organization/sector-setting";
 import { getWorkspaceScopeKey } from "@/lib/runtime-context";
 import { cn } from "@/lib/utils";
 import {
@@ -364,6 +365,8 @@ function EmployeeDialog({
   const scope = getWorkspaceScopeKey();
   const errorRef = useRef<HTMLDivElement>(null);
   const [form, setForm] = useState<EmployeeForm>(EMPTY_EMPLOYEE);
+  const sector = useOrganizationSector().data?.sector;
+  const usualRegime = sector === "government" ? "ethiopia_civil_service" : EMPTY_EMPLOYEE.employment_regime;
   const [error, setError] = useState("");
   const unassignedUsersQuery = useQuery({
     queryKey: ["hr-unassigned-users", scope],
@@ -402,11 +405,12 @@ function EmployeeDialog({
           }
         : {
             ...EMPTY_EMPLOYEE,
+            employment_regime: usualRegime,
             hired_on: today(),
             contract_started_on: today(),
           },
     );
-  }, [employee, open]);
+  }, [employee, open, usualRegime]);
 
   const filteredPositions = useMemo(
     () =>
