@@ -3,6 +3,7 @@
 import { SourceLetterLink } from "@/modules/document-management/source-letter-link";
 
 import * as React from "react";
+import { usePermissions } from "@/hooks/use-permissions";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftRight, Plus, Loader2 } from "lucide-react";
@@ -10,7 +11,7 @@ import { toast } from "sonner";
 import { useTranslation } from "@/store/use-translation";
 
 import { DataTable, type DataTableQuery } from "@/components/datatable/data-table";
-import { PdfDocumentButton } from "@/components/documents/pdf-document-button";
+import { PrintDocumentButton } from "@/modules/shared/documents/print-document-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -110,6 +111,7 @@ function locationLabel(loc: WarehouseLocation): string {
 }
 
 export default function StockMovementsPage() {
+  const canSeal = usePermissions().hasAnyPermission(["manage_inventory"]);
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [tableQuery, setTableQuery] = React.useState<TableQueryState>(DEFAULT_QUERY);
@@ -244,12 +246,12 @@ export default function StockMovementsPage() {
           return (
             <div className="flex items-center gap-2">
               {["receive", "receipt", "issue", "move", "transfer", "adjustment"].includes(move.type) ? (
-                <PdfDocumentButton
-                  mode="print"
+                <PrintDocumentButton
+                  kind="store_documents"
+                  path={`/warehouse/stocks/movements/${move.id}/pdf`}
                   filename={`warehouse-movement-${move.id}.pdf`}
                   label={t("inventory.movements.print", "Print movement")}
-                  loadPdf={() => warehouseApi.movementPdf(move.id)}
-                  errorMessage={t("inventory.movements.pdf_error", "Could not open the movement PDF.")}
+                  canSeal={canSeal}
                 />
               ) : null}
               <SourceLetterLink source="warehouse" reference={`Movement #${move.id}`} />

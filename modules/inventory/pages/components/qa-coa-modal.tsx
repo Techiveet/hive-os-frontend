@@ -7,7 +7,6 @@ import {
   CheckCircle2, 
   XCircle, 
   AlertTriangle,
-  Download,
   ScrollText,
   ShieldCheck,
   FlaskConical
@@ -26,8 +25,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { fetchInventoryBatchCoa } from "@/modules/inventory/api";
 import { useTranslation } from "@/store/use-translation";
-import { authenticatedDownload } from "@/lib/authenticated-download";
-import { getAccessToken, getBackendApiRoot, getTenantHeaders } from "@/lib/runtime-context";
+import { usePermissions } from "@/hooks/use-permissions";
+import { PrintDocumentButton } from "@/modules/shared/documents/print-document-button";
 
 interface QaCoaModalProps {
   isOpen: boolean;
@@ -35,41 +34,17 @@ interface QaCoaModalProps {
   batchId: number | null;
 }
 
+const coaPdf = { format: "pdf" };
+
 export function QaCoaModal({ isOpen, onClose, batchId }: QaCoaModalProps) {
   const { t } = useTranslation();
-  const [isDownloading, setIsDownloading] = React.useState(false);
+  const { hasAnyPermission } = usePermissions();
 
   const coaQuery = useQuery({
     queryKey: ["inventory", "product-batches", batchId, "coa"],
     queryFn: () => fetchInventoryBatchCoa(batchId!),
     enabled: isOpen && !!batchId,
   });
-
-  const handleDownload = async () => {
-    if (!batchId) return;
-    
-    try {
-      setIsDownloading(true);
-      const token = getAccessToken();
-      const baseUrl = getBackendApiRoot();
-      const tenantHeaders = getTenantHeaders();
-      
-      await authenticatedDownload(
-        `${baseUrl}/inventory/product-batches/${batchId}/coa?format=pdf`,
-        {
-          filename: `CoA_Batch_${batchId}.pdf`,
-          headers: {
-            Authorization: `Bearer ${token}`,
-            ...tenantHeaders
-          }
-        }
-      );
-    } catch (error) {
-      console.error("CoA download failed:", error);
-    } finally {
-      setIsDownloading(false);
-    }
-  };
 
   const coa = coaQuery.data;
 
@@ -244,18 +219,7 @@ export function QaCoaModal({ isOpen, onClose, batchId }: QaCoaModalProps) {
           >
             {t("inventory.common.close", "Close Review")}
           </Button>
-          <Button 
-            className="rounded-full bg-primary px-8 font-black tracking-tight shadow-xl shadow-primary/20 hover:scale-105 active:scale-95 transition-all"
-            disabled={coaQuery.isLoading || coaQuery.isError || isDownloading}
-            onClick={handleDownload}
-          >
-            {isDownloading ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <Download className="mr-2 h-4 w-4" />
-            )}
-            {isDownloading ? t("inventory.common.downloading", "Downloading...") : t("inventory.qa.download_btn", "Download PDF CoA")}
-          </Button>
+          {batchId && coa ? <PrintDocumentButton kind="store_documents" path={`/inventory/product-batches/${batchId}/coa`} params={coaPdf} filename={`certificate-of-analysis-${batchId}.pdf`} label={t("inventory.qa.download_btn", "Download PDF CoA")} canSeal={hasAnyPermission(["manage_inventory"])} sealNote={coa.batch.qa_status === "qa_passed" ? undefined : "Only a certificate of a released batch can be stamped."} /> : null}
         </DialogFooter>
       </DialogContent>
     </Dialog>

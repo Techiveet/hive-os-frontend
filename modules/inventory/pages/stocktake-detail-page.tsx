@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2, ChevronRight, ClipboardList, Layers, Loader2, PlayCircle,
-  Send, ShieldCheck, XCircle,
+  Printer, Send, ShieldCheck, XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "@/store/use-translation";
@@ -21,6 +21,8 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
 import { usePermissions } from "@/hooks/use-permissions";
 import {
@@ -28,6 +30,10 @@ import {
   finalizeStocktake, generateStocktakeLines, submitStocktake,
 } from "@/modules/inventory/api";
 import type { InventoryCountLine } from "@/modules/inventory/operations-types";
+import { storeApi, type StoreGood } from "@/modules/inventory/api/store";
+import { GoodPicker } from "@/modules/inventory/pages/components/voucher-form";
+import api from "@/modules/shared/api/http";
+import { PrintDocumentDialog } from "@/modules/shared/documents/print-document-dialog";
 import { StocktakeStatusBadge } from "@/modules/inventory/pages/stocktakes-page";
 
 function CountLineRow({
@@ -146,6 +152,11 @@ export default function StocktakeDetailPage() {
   const canFinalize = hasAnyPermission(["finalize_inventory_counts", "manage_inventory"]);
 
   const [finalizeOpen, setFinalizeOpen] = React.useState(false);
+  const [paper, setPaper] = React.useState<"sheet" | "differences" | "handover" | null>(null);
+  const [found, setFound] = React.useState<StoreGood | null>(null);
+  const [place, setPlace] = React.useState("");
+  const [batch, setBatch] = React.useState("");
+  const stores = useQuery({ queryKey: ["store", "options"], queryFn: storeApi.options, enabled: found !== null });
 
   const countQuery = useQuery({
     queryKey: ["inventory", "stocktake", id],
@@ -180,6 +191,11 @@ export default function StocktakeDetailPage() {
   const finalizeM = useMutation({
     mutationFn: () => finalizeStocktake(id),
     onSuccess: () => { toast.success(t("inventory.stocktake.finalized", "Count finalized — stock adjusted.")); invalidate(); },
+    onError,
+  });
+  const addM = useMutation({
+    mutationFn: () => api.post(`/inventory/stocktakes/${id}/lines`, { good_id: found?.id, warehouse_location_id: Number(place), batch_number: batch || null }),
+    onSuccess: () => { toast.success(t("inventory.stocktake.line_added", "Added to the count.")); setFound(null); setBatch(""); invalidate(); },
     onError,
   });
   const cancelM = useMutation({
@@ -232,6 +248,16 @@ export default function StocktakeDetailPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          {status !== "draft" && status !== "cancelled" ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild><Button variant="outline" className="rounded-full"><Printer className="mr-2 h-4 w-4" aria-hidden="true" />{t("inventory.stocktake.print", "Print")}</Button></DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem className="min-h-11" onSelect={() => setPaper("sheet")}>{t("inventory.stocktake.sheet", "Counting sheet")}</DropdownMenuItem>
+                {status !== "counting" ? <DropdownMenuItem className="min-h-11" onSelect={() => setPaper("differences")}>{t("inventory.stocktake.result", "Count result")}</DropdownMenuItem> : null}
+                {status === "finalized" ? <DropdownMenuItem className="min-h-11" onSelect={() => setPaper("handover")}>{t("inventory.stocktake.handover", "Certificate of handing over")}</DropdownMenuItem> : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
           {status === "draft" && canManage ? (
             <Button className="rounded-full" disabled={anyBusy} onClick={() => generateM.mutate()}>
               {generateM.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PlayCircle className="mr-2 h-4 w-4" />}
@@ -323,6 +349,26 @@ export default function StocktakeDetailPage() {
           </div>
         </Card>
       )}
+
+      {status === "counting" && canEnter ? (
+        <Card className="space-y-3 rounded-3xl border-border/60 p-5">
+          {found ? (
+            <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); addM.mutate(); }}>
+              <p className="basis-full font-medium">{found.name}</p>
+              <label className="grid gap-1 text-sm">{t("inventory.stocktake.where_found", "Where it was found")}
+                <NativeSelect required value={place} onChange={(event) => setPlace(event.target.value)}>
+                  <NativeSelectOption value="">{t("inventory.stocktake.choose_place", "Choose a place")}</NativeSelectOption>
+                  {stores.data?.warehouses.filter((warehouse) => !count.warehouse_id || warehouse.id === count.warehouse_id).flatMap((warehouse) => warehouse.locations.map((spot) => <NativeSelectOption key={spot.id} value={String(spot.id)}>{warehouse.name}, {spot.code}</NativeSelectOption>))}
+                </NativeSelect>
+              </label>
+              {found.track_batches ? <label className="grid gap-1 text-sm">{t("inventory.common.batch", "Batch")}<Input required maxLength={100} value={batch} onChange={(event) => setBatch(event.target.value)} /></label> : null}
+              <Button disabled={addM.isPending}>{t("inventory.stocktake.add_line", "Add to the count")}</Button>
+              <Button type="button" variant="outline" onClick={() => setFound(null)}>{t("inventory.common.cancel", "Cancel")}</Button>
+            </form>
+          ) : <GoodPicker label={t("inventory.stocktake.found_goods", "Found goods that are not on this list? Add them by name, code or barcode")} onPick={setFound} />}
+        </Card>
+      ) : null}
+      {paper ? <PrintDocumentDialog kind="store_documents" path={`/inventory/stocktakes/${id}/pdf`} params={{ paper }} filename={`${count.reference}-${paper}.pdf`} canSeal={canFinalize} sealNote={paper === "sheet" ? "An empty counting sheet cannot be stamped." : undefined} onClose={() => setPaper(null)} /> : null}
 
       <AlertDialog open={finalizeOpen} onOpenChange={setFinalizeOpen}>
         <AlertDialogContent className="rounded-3xl">
