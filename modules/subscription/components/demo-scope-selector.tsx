@@ -15,7 +15,7 @@ import {
   FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import type { SignupCatalogModule } from "@/modules/subscription/components/signup-catalog-selector";
+import type { SignupCatalogModule } from "@/modules/subscription/onboarding/types";
 
 type DemoScopeSelectorProps = {
   modules: SignupCatalogModule[];

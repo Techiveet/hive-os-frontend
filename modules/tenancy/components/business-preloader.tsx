@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 
+import { cn } from "@/lib/utils";
 import { businessKind, workspaceName, type BusinessKind } from "@/modules/tenancy/business-kind";
 import css from "./business-preloader.module.css";
 
@@ -210,6 +211,17 @@ const SCENES: Record<BusinessKind, ReactNode> = {
   ),
 };
 
+/** Sets the colors of a kind of business on an element: --ground, --ink, --a and --b. */
+export const businessPalette = (kind: BusinessKind) => css[kind];
+
+export function BusinessScene({ kind, still = false, className }: { kind: BusinessKind; still?: boolean; className?: string }) {
+  return (
+    <svg className={cn(css.scene, still && css.still, className)} viewBox="0 0 240 200" aria-hidden="true">
+      {SCENES[kind]}
+    </svg>
+  );
+}
+
 export function BusinessPreloader({
   businessType,
   name,
@@ -224,9 +236,7 @@ export function BusinessPreloader({
 
   return (
     <div className={`${css.screen} ${css[kind]}`} role="status" aria-live="polite" data-business-kind={kind}>
-      <svg className={css.scene} viewBox="0 0 240 200" aria-hidden="true">
-        {SCENES[kind]}
-      </svg>
+      <BusinessScene kind={kind} className={css.full} />
       {title ? <p className={css.name}>{title}</p> : null}
       <span className="sr-only">Loading</span>
     </div>
