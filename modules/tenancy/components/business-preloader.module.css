@@ -1,0 +1,69 @@
+.screen { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(1.25rem, 5vh, 2.75rem); padding: 1.5rem; overflow: hidden; background: var(--ground); color: var(--ink) }
+.scene { width: min(68vw, 46vh, 20rem); height: auto; overflow: visible }
+.name { max-width: min(90vw, 34rem); font-family: var(--font-space), var(--font-inter), ui-sans-serif, sans-serif; font-size: clamp(1.5rem, 6vw, 2.5rem); font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; text-align: center; text-wrap: balance; overflow-wrap: anywhere }
+
+.dining { --ground: #4a0f1c; --ink: #ffe9cf; --a: #f2b65a; --b: #7d1f31 }
+.night { --ground: #14072b; --ink: #f6e9ff; --a: #ff3d9a; --b: #31d7e6 }
+.stay { --ground: #15304a; --ink: #fff3dc; --a: #ffcf70; --b: #264a6b }
+.water { --ground: #cfeefb; --ink: #06385c; --a: #0b84c9; --b: #7fd0f2 }
+.software { --ground: #14204f; --ink: #e9edff; --a: #6ff0c0; --b: #2c3c80 }
+.trade { --ground: #ffd23f; --ink: #2b1d00; --a: #b3541e; --b: #e08a3c }
+.learning { --ground: #e6e3ff; --ink: #1d0a55; --a: #6440fb; --b: #b9adff }
+.parking { --ground: #2b3036; --ink: #fff7d6; --a: #ffd21f; --b: #4a525b }
+.logistics { --ground: #0c4f49; --ink: #e4fff6; --a: #ff9a3d; --b: #1a7268 }
+.retail { --ground: #ffdfe6; --ink: #5a0b2b; --a: #e0245e; --b: #ffb1c5 }
+.factory { --ground: #dbe1e7; --ink: #1f2a35; --a: #ef6a1a; --b: #8b99a8 }
+.health { --ground: #d5f5ec; --ink: #07463b; --a: #0b9b7d; --b: #9fe0cf }
+.farm { --ground: #e3f1b8; --ink: #21400c; --a: #4f9a1f; --b: #8a5a2b }
+.office { --ground: #dfe7f5; --ink: #14284d; --a: #2f62d9; --b: #a9bfe8 }
+
+.scene * { transform-box: fill-box; transform-origin: center }
+
+.lift { animation: lift 2.8s ease-in-out infinite }
+.steam { animation: steam 2.8s ease-in-out infinite; opacity: 0 }
+.bar { transform-origin: bottom !important; animation: bar 0.9s ease-in-out infinite alternate }
+.blink { animation: blink 3.2s steps(1) infinite }
+.fill { transform-origin: bottom !important; animation: fill 3s ease-in-out infinite }
+.belt { animation: belt 3s ease-in-out infinite }
+.drip { animation: drip 0.75s ease-in infinite }
+.type { transform-origin: left !important; animation: type 3.6s ease-out infinite both }
+.drop { animation: drop 3s cubic-bezier(0.3, 1.3, 0.5, 1) infinite both }
+.tick { stroke-dasharray: 30; animation: tick 3.4s ease-out infinite both }
+.arm { transform-box: view-box !important; transform-origin: 178px 118px !important; animation: arm 3.6s ease-in-out infinite }
+.car { animation: car 3.6s ease-in-out infinite }
+.road { animation: road 0.7s linear infinite }
+.bounce { animation: bounce 0.35s ease-in-out infinite alternate }
+.wheel { animation: spin 0.8s linear infinite }
+.receipt { animation: receipt 3.4s steps(6) infinite }
+.gear { animation: spin 5s linear infinite }
+.back { animation: spin 5s linear infinite reverse }
+.pulse { stroke-dasharray: 420; animation: pulse 2.2s linear infinite }
+.heart { animation: heart 1.1s ease-in-out infinite }
+.grow { transform-origin: bottom !important; animation: grow 3.6s ease-out infinite both }
+.leaf { transform-origin: left bottom !important; animation: grow 3.6s ease-out infinite both }
+.leafLeft { transform-origin: right bottom !important; animation: grow 3.6s ease-out infinite both }
+
+@keyframes lift { 0%, 18%, 100% { transform: none } 45%, 78% { transform: translateY(-26px) rotate(-7deg) } }
+@keyframes steam { 0%, 30%, 100% { opacity: 0; transform: translateY(8px) } 55% { opacity: 0.9 } 80% { opacity: 0; transform: translateY(-14px) } }
+@keyframes bar { from { transform: scaleY(0.18) } to { transform: scaleY(1) } }
+@keyframes blink { 0%, 100% { opacity: 1 } 50% { opacity: 0.16 } }
+@keyframes fill { 0%, 12% { transform: scaleY(0) } 62%, 100% { transform: scaleY(1) } }
+@keyframes belt { 0% { transform: translateX(96px) } 12%, 76% { transform: none } 90%, 100% { transform: translateX(-110px) } }
+@keyframes drip { from { transform: none; opacity: 1 } to { transform: translateY(16px); opacity: 0 } }
+@keyframes type { 0% { transform: scaleX(0) } 28%, 88% { transform: scaleX(1); opacity: 1 } 100% { transform: scaleX(1); opacity: 0 } }
+@keyframes drop { 0% { transform: translateY(-70px); opacity: 0 } 22%, 86% { transform: none; opacity: 1 } 100% { transform: none; opacity: 0 } }
+@keyframes tick { 0% { stroke-dashoffset: 30 } 22%, 88% { stroke-dashoffset: 0; opacity: 1 } 100% { stroke-dashoffset: 0; opacity: 0 } }
+@keyframes arm { 0%, 22% { transform: none } 40%, 78% { transform: rotate(68deg) } 94%, 100% { transform: none } }
+@keyframes car { 0% { transform: translateX(-170px) } 24%, 40% { transform: translateX(-88px) } 78%, 100% { transform: translateX(210px) } }
+@keyframes road { to { transform: translateX(-40px) } }
+@keyframes bounce { to { transform: translateY(-2.5px) } }
+@keyframes spin { to { transform: rotate(360deg) } }
+@keyframes receipt { 0% { transform: translateY(-84px) } 60%, 90% { transform: none } 100% { transform: none } }
+@keyframes pulse { from { stroke-dashoffset: 420 } 70% { stroke-dashoffset: 0 } to { stroke-dashoffset: -420 } }
+@keyframes heart { 0%, 40%, 100% { transform: none } 20% { transform: scale(1.12) } }
+@keyframes grow { 0% { transform: scale(0) } 40%, 90% { transform: none; opacity: 1 } 100% { transform: none; opacity: 0 } }
+
+@media (prefers-reduced-motion: reduce) {
+  .scene * { animation: none !important }
+  .steam { opacity: 0.8 }
+}

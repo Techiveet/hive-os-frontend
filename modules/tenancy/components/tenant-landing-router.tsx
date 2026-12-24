@@ -3,16 +3,11 @@
 import React, { useEffect } from "react";
 import dynamic from "next/dynamic";
 import { useTranslation } from "@/store/use-translation";
+import { isLmsBusiness } from "@/modules/tenancy/business-kind";
+import { WorkspacePreloader } from "@/modules/tenancy/components/tenant-boot-provider";
 import { resolveLandingTemplate } from "@/modules/tenancy/landing-template";
 
-const TenantTemplateLoadingShell = () => (
-  <div className="flex min-h-screen w-full items-center justify-center bg-slate-950 text-white" role="status" aria-live="polite">
-    <div className="flex flex-col items-center gap-3">
-      <div className="h-9 w-9 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-      <p className="font-mono text-xs uppercase tracking-widest text-slate-400">Loading workspace...</p>
-    </div>
-  </div>
-);
+const TenantTemplateLoadingShell = () => <WorkspacePreloader />;
 
 const TenantBusinessLanding = dynamic(
   () =>
@@ -36,18 +31,6 @@ const LmsLandingTemplate = dynamic(
   () => import("@/modules/tenancy/components/lms-landing-template"),
   { ssr: false, loading: TenantTemplateLoadingShell },
 );
-const MarketplacePreloader = dynamic(
-  () =>
-    import("@/modules/b2b-marketplace/components/MarketplacePreloader").then(
-      (m) => m.MarketplacePreloader,
-    ),
-  { ssr: false, loading: TenantTemplateLoadingShell },
-);
-const LmsPreloader = dynamic(
-  () => import("@/modules/Lms/components/lms-preloader").then((m) => m.LmsPreloader),
-  { ssr: false, loading: TenantTemplateLoadingShell },
-);
-
 type TenantLandingFamily = "b2b" | "lms" | "hospitality" | "generic";
 
 const HOSPITALITY_TEMPLATE_KEYS = new Set([
@@ -120,19 +103,12 @@ function resolveTenantLandingFamily(input: {
   );
 }
 
-function RedirectToSignIn() {
+function RedirectToSignIn({ href }: { href: string }) {
   useEffect(() => {
-    window.location.replace("/sign-in");
-  }, []);
+    window.location.replace(`${href}${window.location.search}`);
+  }, [href]);
 
-  return (
-    <div className="flex h-screen w-screen items-center justify-center bg-slate-950 text-white">
-      <div className="flex flex-col items-center gap-3">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-        <p className="text-sm text-slate-400 font-medium">Redirecting to login...</p>
-      </div>
-    </div>
-  );
+  return <WorkspacePreloader />;
 }
 
 export interface TenantLandingRouterProps {
@@ -163,52 +139,14 @@ export function TenantLandingRouter({
   const isHospitalityTemplate = landingFamily === "hospitality";
   const isLmsTemplate = landingFamily === "lms";
   const isB2BTemplate = landingFamily === "b2b";
-  const hasCustomCode =
-    (resolvedTemplate.rendering.mode === "custom_code" ||
-      resolvedTemplate.rendering.mode === "raw_package") &&
-    Boolean(resolvedTemplate.rendering.html?.trim());
-
   if (isLoadingTenantLanding) {
-    const name = brandSettings?.app_title || detectedTenantSlug;
-    if (isLmsTemplate) return <LmsPreloader brandName={name} />;
-    if (isHospitalityTemplate) return <TenantTemplateLoadingShell />;
-    return <MarketplacePreloader brandName={name} />;
+    return <WorkspacePreloader name={brandSettings?.app_title} businessType={businessType} />;
   }
 
-  const hasAssignedTemplate = Boolean(
-    (tenantLandingPayload?.has_template && tenantLandingPayload?.landing_page_template) ||
-      isHospitalityTemplate ||
-      isLmsTemplate ||
-      isB2BTemplate ||
-      hasCustomCode ||
-      [
-        "lms-academy",
-        "savory-lounge-nightclub",
-        "b2b-marketplace",
-        "restaurant-modern",
-        "hotel-hospitality",
-        "water-beverage",
-        "technology-company",
-        "lms",
-        "savory-lounge",
-        "b2b",
-        "restaurant",
-        "water-bottling",
-        "software-development",
-      ].includes(selectedTemplateKey) ||
-      [
-        "lanouveil",
-        "global-b2b",
-        "savory-lounge",
-        "aquauno",
-        "aquavivo",
-        "techive",
-        "lms-demo",
-      ].includes(detectedTenantSlug),
-  );
-
-  if (!hasAssignedTemplate) {
-    return <RedirectToSignIn />;
+  // A landing page is shown to businesses that asked for one. Everyone else's
+  // address opens their sign-in page; proxy.ts normally does this first.
+  if (!tenantLandingPayload?.has_template) {
+    return <RedirectToSignIn href={isLmsBusiness(businessType) ? "/lms-login" : "/sign-in"} />;
   }
 
   if (isLmsTemplate) {

@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
+import { fetchTenantBoot } from '@/lib/tenant-boot';
+import { isLmsBusiness } from '@/modules/tenancy/business-kind';
+
 /**
  * Extracts a clean hostname from a URL string or hostname string.
  */
@@ -23,8 +26,21 @@ const extractHost = (value?: string | null): string | null => {
     }
 };
 
-export function proxy(req: NextRequest) {
+export async function proxy(req: NextRequest) {
     const url = req.nextUrl;
+
+    // A workspace without a landing page opens on its sign-in page. Decided
+    // here, before anything is drawn, so no other page flashes first. When the
+    // backend cannot say (hasLanding is null), the page itself decides.
+    if (url.pathname === '/') {
+        const boot = await fetchTenantBoot(req.headers);
+        if (boot?.hasLanding === false) {
+            const target = url.clone();
+            target.pathname = isLmsBusiness(boot.businessType) ? '/lms-login' : '/sign-in';
+            return NextResponse.redirect(target);
+        }
+    }
+
     
     // Get the hostname (e.g., 'techive.techiveet.com' or 'localhost')
     const hostname = req.headers.get('host') || ''; 

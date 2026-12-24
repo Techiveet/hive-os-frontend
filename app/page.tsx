@@ -59,6 +59,7 @@ import {
   isTenantHost,
 } from "@/lib/runtime-context";
 import { formatDocumentTitle } from "@/lib/document-title";
+import { useTenantBoot, WorkspacePreloader } from "@/modules/tenancy/components/tenant-boot-provider";
 import { PUBLIC_CATALOG_QUERY_KEY, PUBLIC_CATALOG_STALE_TIME_MS } from "@/modules/subscription/public-catalog-query";
 
 // Code-split below-the-fold interactive widgets and tenant-only templates with
@@ -105,21 +106,12 @@ const SupportWebchatWidget = dynamic(
   { ssr: false, loading: () => null },
 );
 
-const TenantLoadingFallback = () => (
-  <div className="flex min-h-screen w-full items-center justify-center bg-slate-950 text-white" role="status" aria-live="polite">
-    <div className="flex flex-col items-center gap-3">
-      <div className="h-9 w-9 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-      <p className="font-mono text-xs uppercase tracking-widest text-slate-400">Loading workspace...</p>
-    </div>
-  </div>
-);
-
 const TenantLandingRouter = dynamic(
   () =>
     import("@/modules/tenancy/components/tenant-landing-router").then(
       (m) => m.TenantLandingRouter,
     ),
-  { ssr: false, loading: TenantLoadingFallback },
+  { ssr: false, loading: () => <WorkspacePreloader /> },
 );
 
 /**
@@ -2027,5 +2019,9 @@ function LandingUI({
 }
 
 export default function Page() {
-  return <LandingUI />;
+  // Without this the server drew the platform's own landing page on every
+  // workspace address, and it flashed before the workspace's page replaced it.
+  const boot = useTenantBoot();
+
+  return <LandingUI initialIsTenant={boot !== null} initialTenantSlug={boot?.slug} />;
 }
