@@ -1,5 +1,6 @@
 "use client";
 
+import { SealSetting } from "@/modules/shared/documents/seal-setting";
 import { OrganizationSectorSetting } from "@/modules/organization/sector-setting";
 import React, { useState, useEffect, useMemo, Suspense } from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
@@ -986,7 +987,7 @@ function BrandSettings() {
               {t("settings.doc_branding", "Document & Letterhead Branding")}
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Upload Letterhead Header & Footer banner images from File Manager for HR Letters & PDF Documents.
+              Upload Letterhead Header & Footer banner images from File Manager for HR letters and PDF documents. People choose the letterhead and the seal when they download a document.
             </p>
           </div>
         </div>
@@ -1013,6 +1014,17 @@ function BrandSettings() {
             fallback="NO FOOTER BANNER"
           />
         </div>
+
+        <SealSetting
+          picker={(isOpen, onClose, onSelect) => (
+            <BrandAssetPickerModal
+              isOpen={isOpen}
+              onClose={onClose}
+              onSelect={onSelect}
+              access={{ canRead: canBrowseBrandLibrary, canManage: canManageStorage }}
+            />
+          )}
+        />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 border-t border-border/50">
           <div className="space-y-2">

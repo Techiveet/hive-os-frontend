@@ -1,5 +1,6 @@
 "use client";
 
+import { PrintDocumentDialog } from "@/modules/shared/documents/print-document-dialog";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
@@ -16,6 +17,7 @@ import { PayTable, SectionHead, money, payrollKey } from "./payroll-ui";
 type Cell = string | number | null;
 
 export function DeclarationsSection({ months, canManage }: { months: PayMonth[]; canManage: boolean }) {
+  const [printing, setPrinting] = useState(false);
   const current = months.find((month) => month.is_current) ?? months[0];
   const [report, setReport] = useState("income-tax");
   const [from, setFrom] = useState(current.starts_on);
@@ -37,8 +39,9 @@ export function DeclarationsSection({ months, canManage }: { months: PayMonth[];
       </div>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">{chosen?.description}{result?.due_on ? <strong className="text-foreground"> Due by {result.due_on}.</strong> : null}</p>
-        {canManage ? <div className="flex gap-2">{(["xlsx", "pdf", "csv"] as const).map((format) => <Button key={format} size="sm" variant="outline" disabled={!result?.rows.length} onClick={() => void payrollDownload(`/statutory/${report}/export?from=${from}&to=${to}&format=${format}`, `${report}.${format}`).catch((error: Error) => toast.error(error.message))}><Download aria-hidden="true" />{{ xlsx: "Excel", pdf: "PDF", csv: "CSV" }[format]}</Button>)}</div> : null}
+        {canManage ? <div className="flex gap-2">{(["xlsx", "pdf", "csv"] as const).map((format) => <Button key={format} size="sm" variant="outline" disabled={!result?.rows.length} onClick={() => format === "pdf" ? setPrinting(true) : void payrollDownload(`/statutory/${report}/export?from=${from}&to=${to}&format=${format}`, `${report}.${format}`).catch((error: Error) => toast.error(error.message))}><Download aria-hidden="true" />{{ xlsx: "Excel", pdf: "PDF", csv: "CSV" }[format]}</Button>)}</div> : null}
       </div>
+      {printing ? <PrintDocumentDialog path={`/payroll/statutory/${report}/export`} params={{ from, to, format: "pdf" }} filename={`${report}.pdf`} canSeal={canManage} onClose={() => setPrinting(false)} /> : null}
       {result?.drafts ? <p className="rounded-lg border border-destructive/40 p-3 text-sm">{result.drafts} payslips of this period are still drafts and are not in this list. Approve them first.</p> : null}
       {data.isError ? <p role="alert" className="text-sm text-destructive">{data.error.message}</p> : null}
       {valid ? <PayTable<Cell[]>

@@ -1,5 +1,6 @@
 "use client";
 
+import { PrintDocumentDialog } from "@/modules/shared/documents/print-document-dialog";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Download, Gift, Plus, RefreshCw } from "lucide-react";
@@ -45,6 +46,7 @@ export function PayslipsSection({ months, canManage }: { months: PayMonth[]; can
   const drafts = idsOf("draft");
   const approved = idsOf("approved");
 
+  const [printing, setPrinting] = useState<{ path: string; filename: string; sealNote?: string } | null>(null);
   const download = (path: string, name: string) => payrollDownload(path, name).catch((error: Error) => toast.error(error.message));
 
   return (
@@ -56,7 +58,7 @@ export function PayslipsSection({ months, canManage }: { months: PayMonth[]; can
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="outline" disabled={payslips.length === 0}><Download aria-hidden="true" />Payroll sheet<ChevronDown aria-hidden="true" /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {(["xlsx", "pdf", "csv"] as const).map((format) => <DropdownMenuItem key={format} onSelect={() => void download(`/payslips/export?format=${format}&pay_period_start=${month.starts_on}&pay_period_end=${month.ends_on}`, `payroll-sheet.${format}`)}>{{ xlsx: "Excel", pdf: "PDF", csv: "CSV" }[format]}</DropdownMenuItem>)}
+            {(["xlsx", "pdf", "csv"] as const).map((format) => <DropdownMenuItem key={format} onSelect={() => format === "pdf" ? setPrinting({ path: `/payroll/payslips/export?format=pdf&pay_period_start=${month.starts_on}&pay_period_end=${month.ends_on}`, filename: "payroll-sheet.pdf", sealNote: drafts.length ? "Approve every payslip on the sheet before stamping it." : undefined }) : void download(`/payslips/export?format=${format}&pay_period_start=${month.starts_on}&pay_period_end=${month.ends_on}`, `payroll-sheet.${format}`)}>{{ xlsx: "Excel", pdf: "PDF", csv: "CSV" }[format]}</DropdownMenuItem>)}
           </DropdownMenuContent>
         </DropdownMenu>
       </SectionHead>
@@ -104,6 +106,7 @@ export function PayslipsSection({ months, canManage }: { months: PayMonth[]; can
 
       {open === "single" ? <SinglePayslip month={month} onClose={() => setOpen(null)} /> : null}
       {open === "bonus" ? <BonusRun month={month} onClose={() => setOpen(null)} onDone={report} /> : null}
+      {printing ? <PrintDocumentDialog {...printing} canSeal={canManage} onClose={() => setPrinting(null)} /> : null}
       {viewing ? (
         <Dialog open onOpenChange={(isOpen) => { if (!isOpen) setViewing(null); }}>
           <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
@@ -111,7 +114,7 @@ export function PayslipsSection({ months, canManage }: { months: PayMonth[]; can
             <PayslipLines payslip={viewing} />
             {viewing.calculation?.warnings?.length ? <ul className="space-y-1 rounded-lg border border-destructive/40 p-3 text-sm">{viewing.calculation.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul> : null}
             <DialogFooter className="flex-wrap">
-              <Button variant="outline" onClick={() => void download(`/payslips/${viewing.id}/pdf`, `${viewing.payslip_number}.pdf`)}><Download aria-hidden="true" />PDF</Button>
+              <Button variant="outline" onClick={() => setPrinting({ path: `/payroll/payslips/${viewing.id}/pdf`, filename: `${viewing.payslip_number}.pdf`, sealNote: ["approved", "paid"].includes(viewing.status) ? undefined : "Approve the payslip before stamping it." })}><Download aria-hidden="true" />PDF</Button>
               {canManage && viewing.status === "approved" ? <Button variant="outline" disabled={change.isPending} onClick={() => change.mutate({ path: `/payslips/${viewing.id}/status`, method: "PATCH", body: { status: "draft" } })}>Return to draft</Button> : null}
               {canManage && viewing.status === "draft" ? <Button disabled={change.isPending} onClick={() => change.mutate({ path: `/payslips/${viewing.id}/status`, method: "PATCH", body: { status: "approved" } })}>Approve</Button> : null}
               {canManage && viewing.status === "approved" ? <Button disabled={change.isPending} onClick={() => change.mutate({ path: `/payslips/${viewing.id}/status`, method: "PATCH", body: { status: "paid" } })}>Mark as paid</Button> : null}

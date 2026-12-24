@@ -1,5 +1,6 @@
 "use client";
 
+import { blobToDataUrl, fetchDocumentSeal, normalizeSealDataUrl } from "@/modules/shared/documents/seal";
 import { useOrganizationSector } from "@/modules/organization/sector-setting";
 import { sanitizeRichText } from "@/lib/security/sanitize-rich-text";
 import api from "@/lib/api";
@@ -141,8 +142,6 @@ type LetterFileManagerFile = {
 const DEFAULT_SEAL_SIZE_MM = 29;
 const MIN_SEAL_SIZE_MM = 15;
 const MAX_SEAL_SIZE_MM = 100;
-const MAX_NORMALIZED_SEAL_EDGE_PX = 640;
-const MAX_NORMALIZED_SEAL_DATA_LENGTH = 2_900_000;
 
 function clampNumber(value: number, minimum: number, maximum: number): number {
   return Math.min(Math.max(value, minimum), maximum);
@@ -151,62 +150,6 @@ function clampNumber(value: number, minimum: number, maximum: number): number {
 function normalizeDegrees(value: number): number {
   const normalized = ((value + 180) % 360 + 360) % 360 - 180;
   return Math.round(normalized);
-}
-
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error("Unable to read branding image."));
-    reader.readAsDataURL(blob);
-  });
-}
-
-function normalizeSealDataUrl(source: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.decoding = "async";
-    image.onload = () => {
-      const naturalWidth = image.naturalWidth;
-      const naturalHeight = image.naturalHeight;
-      if (naturalWidth < 1 || naturalHeight < 1) {
-        reject(new Error("The selected seal image has invalid dimensions."));
-        return;
-      }
-
-      const longestEdge = Math.max(naturalWidth, naturalHeight);
-      const canvasEdge = Math.max(1, Math.min(MAX_NORMALIZED_SEAL_EDGE_PX, longestEdge));
-      const scale = canvasEdge / longestEdge;
-      const drawWidth = Math.max(1, Math.round(naturalWidth * scale));
-      const drawHeight = Math.max(1, Math.round(naturalHeight * scale));
-      const canvas = document.createElement("canvas");
-      canvas.width = canvasEdge;
-      canvas.height = canvasEdge;
-      const context = canvas.getContext("2d");
-      if (!context) {
-        reject(new Error("The browser could not prepare the seal image."));
-        return;
-      }
-
-      context.clearRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(
-        image,
-        Math.round((canvasEdge - drawWidth) / 2),
-        Math.round((canvasEdge - drawHeight) / 2),
-        drawWidth,
-        drawHeight,
-      );
-      const normalized = canvas.toDataURL("image/png");
-      if (normalized.length > MAX_NORMALIZED_SEAL_DATA_LENGTH) {
-        reject(new Error("The seal image is too detailed for reliable PDF output."));
-        return;
-      }
-
-      resolve(normalized);
-    };
-    image.onerror = () => reject(new Error("The selected seal image could not be decoded."));
-    image.src = source;
-  });
 }
 
 function getLocalDateInputValue(): string {
@@ -785,6 +728,7 @@ export function HrFormsPanel({
       : null
   );
   const [sealRotationDeg, setSealRotationDeg] = useState(initial?.seal_rotation_deg ?? 0);
+  const savedSeal = useQuery({ queryKey: ["document-seal", scope], queryFn: fetchDocumentSeal, retry: false });
   const [includeSeal, setIncludeSeal] = useState(initial?.include_seal ?? !registry);
   const [sealAnchor, setSealAnchor] = useState(initial?.seal_anchor ?? null);
   const [watermarkImage, setWatermarkImage] = useState(initial?.watermark_image ?? null);
@@ -2229,6 +2173,23 @@ export function HrFormsPanel({
                   <FolderOpen aria-hidden="true" className="mr-2 h-4 w-4" />
                   Choose seal from File Manager
                 </Button>
+                {savedSeal.data?.image ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11 w-full text-xs font-bold"
+                    onClick={() => {
+                      setSealImage(savedSeal.data.image);
+                      setSealSizeMm(savedSeal.data.size);
+                      setSealRotationDeg(savedSeal.data.rotation);
+                      setSealPosition(null);
+                      setSealAnchor("signer");
+                      setIncludeSeal(true);
+                    }}
+                  >
+                    Use the seal from Settings
+                  </Button>
+                ) : null}
               </div>
 
               <div className="flex min-h-11 items-center gap-2 pt-1">

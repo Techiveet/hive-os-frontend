@@ -28,6 +28,8 @@ test("MFA material never survives offline query persistence or legacy hydration"
     unsubscribe = subscribeToPersistedQueryCache(client);
     client.setQueryData(["twoFactorDetails", "central"], { secret: "synthetic-new-mfa-fixture" });
     client.setQueryData(["twoFactorStatus", "central"], { secret: "synthetic-rollback-mfa-fixture" });
+    client.setQueryData(["document-seal", "central"], { image: "synthetic-seal-fixture" });
+    client.setQueryData(["document-pdf", "central"], { file: "synthetic-pdf-fixture" });
     client.setQueryData(["ordinary-summary"], { count: 4 });
     const stored = values.get(key)!;
     assert.ok(stored.includes("ordinary-summary"));

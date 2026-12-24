@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentLoadingTask, RenderTask } from "pdfjs-dist";
 
-export function LetterPrintLayout({ pdf, signerPage = false }: { pdf: Blob; signerPage?: boolean }) {
+export function LetterPrintLayout({ pdf, signerPage = false, onSize }: { pdf: Blob; signerPage?: boolean; onSize?: (width: number, height: number) => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
 
@@ -39,6 +39,7 @@ export function LetterPrintLayout({ pdf, signerPage = false }: { pdf: Blob; sign
       const viewport = page.getViewport({ scale: 1.5 });
       canvas.width = Math.ceil(viewport.width);
       canvas.height = Math.ceil(viewport.height);
+      onSize?.(viewport.width, viewport.height);
       const canvasContext = canvas.getContext("2d", { alpha: true });
       if (!canvasContext) throw new Error("The browser could not prepare the A4 page.");
       render = page.render({ canvas, canvasContext, viewport, background: "rgba(0, 0, 0, 0)" });
@@ -54,7 +55,7 @@ export function LetterPrintLayout({ pdf, signerPage = false }: { pdf: Blob; sign
       render?.cancel();
       void load?.destroy();
     };
-  }, [pdf, signerPage]);
+  }, [pdf, signerPage, onSize]);
 
   return (
     <>
