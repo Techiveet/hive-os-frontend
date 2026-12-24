@@ -96,8 +96,6 @@ const CATEGORIES: Category[] = [
     gradient: "from-amber-500/10 to-yellow-500/5",
     converters: [
       { label: "Unit Converter", href: "/dashboard/tools/converters/unit" },
-      { label: "Time Converter", href: "/dashboard/tools/converters/time" },
-      { label: "Archive Converter", href: "/dashboard/tools/converters/archive" },
     ],
   },
 ];

@@ -214,7 +214,7 @@ export default function HospitalityDashboardPage() {
               Financial Overview
             </h2>
             <p className="text-sm text-muted-foreground font-medium">
-              Monitor sales income, operational expenses, and net revenue.
+              Sales income, goods bought, and what is left before wages, rent and other running costs.
             </p>
           </div>
           <div className="inline-flex rounded-full border border-border/60 bg-background/50 p-1">
@@ -256,11 +256,11 @@ export default function HospitalityDashboardPage() {
           <div className="relative overflow-hidden rounded-[2rem] border border-rose-500/20 bg-gradient-to-br from-rose-500/10 to-rose-500/5 p-6 transition-all hover:scale-[1.02]">
             <div className="flex items-start justify-between">
               <div className="space-y-2">
-                <p className="text-[11px] font-black uppercase tracking-[0.2em] text-rose-600/80 dark:text-rose-400/80">Total Expenses</p>
+                <p className="text-[11px] font-black uppercase tracking-[0.2em] text-rose-600/80 dark:text-rose-400/80">Stock Purchases</p>
                 <h3 className="text-3xl font-black tracking-tight">
                   ETB {(overview.financials?.[financialPeriod]?.expenses || 0).toLocaleString()}
                 </h3>
-                <p className="text-xs text-muted-foreground font-bold">COGS, purchases & operating costs</p>
+                <p className="text-xs text-muted-foreground font-bold">Goods received into stock</p>
               </div>
               <div className="rounded-2xl bg-rose-500/10 p-3 text-rose-500">
                 <TrendingDown className="h-6 w-6" />
@@ -293,11 +293,11 @@ export default function HospitalityDashboardPage() {
           )}>
             <div className="flex items-start justify-between">
               <div className="space-y-2">
-                <p className="text-[11px] font-black uppercase tracking-[0.2em] text-indigo-600/80 dark:text-indigo-400/80">Net Revenue</p>
+                <p className="text-[11px] font-black uppercase tracking-[0.2em] text-indigo-600/80 dark:text-indigo-400/80">Income After Purchases</p>
                 <h3 className="text-3xl font-black tracking-tight">
                   ETB {(overview.financials?.[financialPeriod]?.net_revenue || 0).toLocaleString()}
                 </h3>
-                <p className="text-xs text-muted-foreground font-bold">Net take-home profit margins</p>
+                <p className="text-xs text-muted-foreground font-bold">Before wages, rent and other running costs</p>
               </div>
               <div className={cn(
                 "rounded-2xl p-3",
@@ -317,7 +317,7 @@ export default function HospitalityDashboardPage() {
                 {
                   name: "Financial Comparison",
                   Income: overview.financials?.[financialPeriod]?.income || 0,
-                  Expenses: overview.financials?.[financialPeriod]?.expenses || 0,
+                  Purchases: overview.financials?.[financialPeriod]?.expenses || 0,
                   Profit: overview.financials?.[financialPeriod]?.net_revenue || 0,
                 }
               ]}
@@ -331,7 +331,7 @@ export default function HospitalityDashboardPage() {
                 formatter={(val: any) => `ETB ${val.toLocaleString()}`}
               />
               <Bar dataKey="Income" fill="#10b981" name="Sales Income" radius={[8, 8, 0, 0]} maxBarSize={80} />
-              <Bar dataKey="Expenses" fill="#f43f5e" name="Total Expenses" radius={[8, 8, 0, 0]} maxBarSize={80} />
+              <Bar dataKey="Purchases" fill="#f43f5e" name="Stock Purchases" radius={[8, 8, 0, 0]} maxBarSize={80} />
               <Bar dataKey="Profit" fill="#6366f1" name="Net Revenue" radius={[8, 8, 0, 0]} maxBarSize={80} />
             </BarChart>
           </ResponsiveContainer>

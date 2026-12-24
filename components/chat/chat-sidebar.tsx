@@ -148,7 +148,7 @@ export default function ChatSidebar() {
         <Tooltip>
           <TooltipTrigger asChild>
             <Button asChild variant="ghost" size="sm" className="min-h-10 w-full justify-center px-2 text-muted-foreground lg:justify-start">
-              <Link href="/dashboard/settings/branding" aria-label="Open branding settings">
+              <Link href="/dashboard/settings?tab=brand" aria-label="Open branding settings">
                 <Settings aria-hidden="true" data-icon="inline-start" />
                 <span className="hidden lg:inline">Brand settings</span>
               </Link>
