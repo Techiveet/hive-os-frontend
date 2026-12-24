@@ -652,15 +652,7 @@ function SupplierCard({ supplier }: { supplier: Supplier }) {
             View Supplier <ArrowUpRight className="h-3.5 w-3.5 ml-1" />
           </Link>
         </Button>
-      ) : (
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-full h-9 rounded-xl text-xs font-bold group-hover:bg-primary group-hover:text-primary-foreground group-hover:border-primary transition-all"
-        >
-          View Supplier <ArrowUpRight className="h-3.5 w-3.5 ml-1" />
-        </Button>
-      )}
+      ) : null}
     </motion.div>
   );
 }
@@ -1632,7 +1624,7 @@ export default function B2BLandingTemplate({
               </p>
             </div>
             <Button asChild variant="ghost" className="rounded-full font-bold gap-1">
-              <Link href="/marketplace/suppliers">
+              <Link href="/marketplace/supplier">
                 Browse all suppliers <ChevronRight className="h-4 w-4" />
               </Link>
             </Button>
@@ -1645,7 +1637,7 @@ export default function B2BLandingTemplate({
           </div>
           <div className="mt-8 flex justify-center">
             <Button asChild variant="outline" className="rounded-full font-bold gap-1.5">
-              <Link href="/marketplace/suppliers">
+              <Link href="/marketplace/supplier">
                 See all suppliers <ArrowRight className="h-4 w-4" />
               </Link>
             </Button>
@@ -1975,7 +1967,6 @@ export default function B2BLandingTemplate({
                 <li><a href="#escrow" className="hover:text-primary transition-colors">How Escrow Works</a></li>
                 <li><a href="#escrow" className="hover:text-primary transition-colors">Trade Assurance</a></li>
                 <li><a href="#faq" className="hover:text-primary transition-colors">FAQ</a></li>
-                <li><a href="#" className="hover:text-primary transition-colors">Dispute Center</a></li>
               </ul>
             </div>
             <div>
@@ -1984,7 +1975,7 @@ export default function B2BLandingTemplate({
                 <li><Link href="/marketplace/register" className="hover:text-primary transition-colors">Create Account</Link></li>
                 <li><Link href="/sign-in" className="hover:text-primary transition-colors">Sign In</Link></li>
                 <li><Link href="/request-demo" className="hover:text-primary transition-colors">Request Demo</Link></li>
-                <li><a href="#" className="hover:text-primary transition-colors">Contact Sales</a></li>
+                <li><Link href="/request-demo" className="hover:text-primary transition-colors">Contact Sales</Link></li>
               </ul>
             </div>
           </div>
@@ -1994,9 +1985,6 @@ export default function B2BLandingTemplate({
               © {new Date().getFullYear()} {brandName} · All rights reserved
             </p>
             <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
-              <a href="#" className="hover:text-foreground">Privacy</a>
-              <a href="#" className="hover:text-foreground">Terms</a>
-              <a href="#" className="hover:text-foreground">Cookies</a>
             </div>
           </div>
         </div>

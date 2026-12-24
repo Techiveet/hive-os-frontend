@@ -9,7 +9,6 @@ import {
   GraduationCap,
   HelpCircle,
   LayoutDashboard,
-  LifeBuoy,
   Package,
   PlayCircle,
   Route,
@@ -370,12 +369,6 @@ export function buildLandingNav(t: Translate): LandingNavItem[] {
           heading: t("landing.nav.group.support", "Support"),
           links: [
             {
-              label: t("landing.nav.proof", "Customer outcomes"),
-              description: t("landing.nav.proof_desc", "What teams running Hive report back."),
-              icon: LifeBuoy,
-              section: "proof",
-            },
-            {
               label: t("landing.nav.contact", "Contact us"),
               description: t("landing.nav.contact_desc", "Addis Ababa HQ, sales and support."),
               icon: Building2,
@@ -399,7 +392,6 @@ export const LANDING_SECTION_IDS = [
   "architecture",
   "field",
   "security",
-  "proof",
   "compare",
   "how-it-works",
   "pricing",

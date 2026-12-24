@@ -215,6 +215,8 @@ interface CreateTaskModalProps {
   onClose: () => void;
   projectId: string;
   columnId: string;
+  /** Put the task in the product backlog instead of on the board. */
+  toBacklog?: boolean;
   projectMembers?: User[];
   projectStartDate?: Date;
   projectEndDate?: Date;
@@ -280,6 +282,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
   onClose,
   projectId,
   columnId,
+  toBacklog = false,
   projectMembers = [],
   projectStartDate,
   projectEndDate,
@@ -377,7 +380,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
             ? null
             : values.environment,
         pr_url: values.pr_url || null,
-        is_backlog: false,
+        is_backlog: toBacklog,
         tags: [],
         attachments: attachments,
       };

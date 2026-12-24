@@ -9,7 +9,7 @@ import { Project } from "../types";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { projectApi } from "../api";
 import { toast } from "sonner";
-import { CreateAutomationModal } from "./CreateAutomationModal";
+import { CreateAutomationModal, type AutomationRule } from "./CreateAutomationModal";
 import { useTranslation } from "@/store/use-translation";
 
 interface ProjectAutomationsProps {
@@ -20,6 +20,7 @@ export function ProjectAutomations({ project }: ProjectAutomationsProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [editing, setEditing] = useState<AutomationRule | null>(null);
 
   const { data: automations = [] } = useQuery({
     queryKey: ["project-automations", project.id],
@@ -62,8 +63,13 @@ export function ProjectAutomations({ project }: ProjectAutomationsProps) {
       </div>
 
       <CreateAutomationModal 
-        isOpen={isCreateModalOpen} 
-        onClose={() => setIsCreateModalOpen(false)} 
+        key={editing?.id ?? "new"}
+        automation={editing}
+        isOpen={isCreateModalOpen || editing !== null}
+        onClose={() => {
+          setIsCreateModalOpen(false);
+          setEditing(null);
+        }}
         projectId={project.id}
       />
 
@@ -100,7 +106,13 @@ export function ProjectAutomations({ project }: ProjectAutomationsProps) {
                 />
               </div>
               <div className="flex gap-1">
-                <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground hover:text-primary">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t('project_management.edit', 'Edit')}
+                  onClick={() => setEditing(automation)}
+                  className="h-9 w-9 text-muted-foreground hover:text-primary"
+                >
                   <Edit2 className="h-4 w-4" />
                 </Button>
                 <Button 
@@ -125,8 +137,8 @@ export function ProjectAutomations({ project }: ProjectAutomationsProps) {
             <p className="text-sm text-muted-foreground mt-2 max-w-sm">
               {t('project_management.create_first_automation_desc', 'Create your first automation to handle repetitive status changes, notifications, or subtask creation.')}
             </p>
-            <Button variant="outline" className="mt-6 rounded-xl border-dashed">
-              {t('project_management.explore_templates', 'Explore Templates')}
+            <Button variant="outline" className="mt-6 rounded-xl border-dashed" onClick={() => setIsCreateModalOpen(true)}>
+              {t('project_management.create_automation', 'Create Automation')}
             </Button>
           </div>
         )}

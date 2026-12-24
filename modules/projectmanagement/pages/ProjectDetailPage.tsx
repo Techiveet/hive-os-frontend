@@ -677,6 +677,7 @@ export default function ProjectDetailPage({ id }: ProjectDetailPageProps) {
     }
   }, [view]);
   const [isCreateTaskOpen, setIsCreateTaskOpen] = useState(false);
+  const [addsToBacklog, setAddsToBacklog] = useState(false);
   const [isEditProjectOpen, setIsEditProjectOpen] = useState(false);
   const [selectedColumnId, setSelectedColumnId] = useState<string | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -766,11 +767,12 @@ export default function ProjectDetailPage({ id }: ProjectDetailPageProps) {
     }
   };
 
-  const handleAddTask = async (columnId?: string | null) => {
+  const handleAddTask = async (columnId?: string | null, toBacklog = false) => {
     const nextColumnId = columnId || columns[0]?.id || await ensureDefaultTaskColumn();
     if (!nextColumnId) return;
 
     setSelectedColumnId(nextColumnId);
+    setAddsToBacklog(toBacklog);
     setIsCreateTaskOpen(true);
   };
 
@@ -1070,7 +1072,7 @@ export default function ProjectDetailPage({ id }: ProjectDetailPageProps) {
 
       {view === "backlog" && isSoftwareDev && (
         <div id="tour-pm-backlog" className="animate-in fade-in slide-in-from-bottom-4 duration-500 h-[calc(100vh-16rem)]">
-          <BacklogView project={definedProject} tasks={allTasks} onTaskClick={handleTaskClick} />
+          <BacklogView project={definedProject} tasks={allTasks} onTaskClick={handleTaskClick} onAddTask={() => handleAddTask(null, true)} />
         </div>
       )}
 
@@ -1101,6 +1103,7 @@ export default function ProjectDetailPage({ id }: ProjectDetailPageProps) {
           }}
           projectId={id}
           columnId={selectedColumnId}
+          toBacklog={addsToBacklog}
           projectMembers={definedProject.members?.map(m => m.user).filter((u): u is NonNullable<typeof u> => u != null) || []}
           projectStartDate={definedProject.start_date ? new Date(definedProject.start_date) : undefined}
           projectEndDate={definedProject.end_date ? new Date(definedProject.end_date) : undefined}

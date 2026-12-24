@@ -51,7 +51,6 @@ import {
   ArrowLeftRight,
   Search,
   Plus,
-  Filter,
   ArrowRight,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -2882,7 +2881,7 @@ export function EmployeeTransfersPanel() {
         </div>
 
         {/* Filters and Search Bar */}
-        <div className="grid gap-4 md:grid-cols-[1fr_250px_auto]">
+        <div className="grid gap-4 md:grid-cols-[1fr_250px]">
           <div className="relative">
             <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
             <Input
@@ -2904,9 +2903,6 @@ export function EmployeeTransfersPanel() {
               </option>
             ))}
           </select>
-          <Button variant="outline" className="h-11 px-4 gap-2">
-            <Filter className="h-4 w-4" /> Filter
-          </Button>
         </div>
 
         {/* Transfers DataTable */}

@@ -82,7 +82,7 @@ export default function SuppliersPage() {
     // Any filter change returns to page 1.
     if (!("page" in next)) q.delete("page");
     const qs = q.toString();
-    router.replace(qs ? `/marketplace/suppliers?${qs}` : "/marketplace/suppliers");
+    router.replace(qs ? `/marketplace/supplier?${qs}` : "/marketplace/suppliers");
   };
 
   useEffect(() => {

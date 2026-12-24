@@ -2073,10 +2073,6 @@ export function RestaurantLandingTemplate({
           <p className="text-muted-foreground font-medium">
             {brandSettings?.footer_text || `© ${new Date().getFullYear()} ${brandName}. All rights reserved.`}
           </p>
-          <div className="flex gap-8 text-muted-foreground font-medium">
-            <a href="#" className="hover:text-foreground transition-colors">Privacy</a>
-            <a href="#" className="hover:text-foreground transition-colors">Terms</a>
-          </div>
         </div>
       </footer>
 

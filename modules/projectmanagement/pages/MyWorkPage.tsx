@@ -5,8 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { projectApi } from "../api";
 import { 
   CheckCircle2, 
-  Clock, 
-  Filter, 
+  Clock,  
   Layout, 
   Search, 
   Trophy, 
@@ -166,10 +165,6 @@ export default function MyWorkPage() {
               className="h-9 rounded-lg px-4 transition-all"
             >
               {t('project_management.completed_status', 'Completed')}
-            </Button>
-            <div className="h-4 w-px bg-white/10 mx-1" />
-            <Button variant="ghost" size="icon" className="h-9 w-9 rounded-lg">
-              <Filter className="h-4 w-4" />
             </Button>
           </div>
         </div>
