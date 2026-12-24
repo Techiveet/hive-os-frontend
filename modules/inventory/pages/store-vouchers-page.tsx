@@ -76,12 +76,12 @@ function VoucherList({ options, onOpen }: { options: StoreOptions; onOpen: (id: 
         <p className="py-8 text-center text-muted-foreground">{filters.kind || filters.status || filters.search ? "No voucher matches this choice." : "No vouchers yet. Start with the goods you receive."}</p>
       ) : (
         <Table>
-          <TableHeader><TableRow><TableHead>Number</TableHead><TableHead>Kind</TableHead><TableHead>Date</TableHead><TableHead>Supplier or department</TableHead><TableHead>Store</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>Number</TableHead><TableHead>Kind</TableHead><TableHead>Date</TableHead><TableHead>From or to</TableHead><TableHead>Store</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
           <TableBody>
             {list.data.data.map((voucher) => (
               <TableRow key={voucher.id}>
                 <TableCell><button type="button" className="min-h-11 font-medium underline underline-offset-4" onClick={() => onOpen(voucher.id)}>{voucher.number}</button></TableCell>
-                <TableCell>{voucher.title}</TableCell><TableCell className="tabular-nums">{voucher.voucher_date}</TableCell><TableCell>{voucher.party || "—"}</TableCell><TableCell>{voucher.warehouse?.name}</TableCell>
+                <TableCell>{voucher.title}</TableCell><TableCell className="tabular-nums">{voucher.voucher_date}</TableCell><TableCell>{voucher.party || voucher.to_location?.warehouse?.name || "—"}</TableCell><TableCell>{voucher.warehouse?.name}</TableCell>
                 <TableCell><Badge variant={voucher.status === "posted" ? "secondary" : "outline"}>{statuses[voucher.status]}</Badge></TableCell>
               </TableRow>
             ))}

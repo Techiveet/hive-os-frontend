@@ -50,11 +50,11 @@ function CountLineRow({
   onSaved: () => void;
 }) {
   const { t } = useTranslation();
-  const [counted, setCounted] = React.useState<string>(line.counted_quantity ?? "");
+  const [counted, setCounted] = React.useState<string>(line.counted_quantity == null ? "" : String(Number(line.counted_quantity)));
   const [serials, setSerials] = React.useState<string>((line.observed_serials ?? []).join("\n"));
 
   React.useEffect(() => {
-    setCounted(line.counted_quantity ?? "");
+    setCounted(line.counted_quantity == null ? "" : String(Number(line.counted_quantity)));
     setSerials((line.observed_serials ?? []).join("\n"));
   }, [line.id, line.counted_quantity, line.observed_serials]);
 
@@ -87,7 +87,7 @@ function CountLineRow({
         {line.batch_number ? <p className="font-mono text-xs text-muted-foreground">{t("inventory.common.batch", "Batch")}: {line.batch_number}</p> : null}
         {line.is_serial ? <Badge variant="outline" className="mt-1 rounded-full text-[10px]">{t("inventory.stocktake.serialized", "Serialized")}</Badge> : null}
       </td>
-      <td className="py-3 pr-3 text-right font-mono">{line.snapshot_quantity ?? "—"}</td>
+      <td className="py-3 pr-3 text-right font-mono">{line.snapshot_quantity == null ? "—" : Number(line.snapshot_quantity)}</td>
       <td className="py-3 pr-3">
         {line.is_serial ? (
           <Textarea
@@ -113,7 +113,7 @@ function CountLineRow({
           <span className="text-muted-foreground">—</span>
         ) : (
           <span className={cn("font-mono font-semibold", variance === 0 ? "text-muted-foreground" : variance > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400")}>
-            {variance > 0 ? "+" : ""}{line.variance}
+            {variance > 0 ? "+" : ""}{variance}
           </span>
         )}
         {line.is_serial && ((line.missing_serials?.length ?? 0) > 0 || (line.unexpected_serials?.length ?? 0) > 0) ? (
@@ -387,7 +387,7 @@ export default function StocktakeDetailPage() {
                   <li key={l.id} className="flex items-center justify-between gap-2">
                     <span className="truncate">{l.good?.name ?? `#${l.good_id}`}</span>
                     <span className={cn("font-mono font-semibold", Number(l.variance) > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400")}>
-                      {Number(l.variance) > 0 ? "+" : ""}{l.variance}
+                      {Number(l.variance) > 0 ? "+" : ""}{Number(l.variance)}
                     </span>
                   </li>
                 ))}
