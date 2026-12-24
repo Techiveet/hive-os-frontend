@@ -902,7 +902,7 @@ export function canAccessDashboardRoute(
       hasSubscribedModule(access, "sales_management") &&
       hasSubscribedModule(access, "warehouse_management") &&
       hasSubscribedModule(access, "financial_management") &&
-      access.hasAnyPermission(["manage_sales"])
+      access.hasAnyPermission(["use_pos", "approve_pos", "manage_pos", "manage_sales"])
     );
   }
 

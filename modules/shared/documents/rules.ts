@@ -2,6 +2,7 @@ import api from "@/modules/shared/api/http";
 
 export const documentKinds = {
   sales: "Quotes, invoices and receipts",
+  pos_receipts: "Receipts and shift reports of the till",
   purchases: "Purchase orders, bills and payments",
   finance_reports: "Finance reports",
   payslips: "Payslips",
