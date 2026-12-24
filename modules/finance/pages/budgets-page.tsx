@@ -14,7 +14,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { getErrorMessage } from "@/lib/errors";
 import { usePermissions } from "@/hooks/use-permissions";
 import { financeApi } from "@/modules/finance/api";
-import type { FinanceAccount, FinanceBudget } from "@/modules/finance/types";
+import type { FinanceAccount, FinanceBudget, FinanceBudgetDetail } from "@/modules/finance/types";
 import { BusyLabel, FinanceError, FinanceShell, FinanceStatus, FinanceTable, FinanceTableSkeleton, Money, useDebouncedValue } from "@/modules/finance/pages/components/finance-shell";
 import { notifyMutationOutcome } from "@/modules/workflow/utils/mutation-outcome";
 
@@ -38,6 +38,12 @@ export default function FinanceBudgetsPage() {
     queryKey: ["finance", "budgets", "detail", detailBudgetId],
     enabled: detailOpen && detailBudgetId !== null,
     queryFn: () => financeApi.getBudget(detailBudgetId!),
+  });
+  const sector = useQuery({ queryKey: ["finance", "year"], queryFn: financeApi.year }).data?.sector;
+  const transfer = useMutation({
+    mutationFn: ({ id, payload }: { id: number; payload: Record<string, unknown> }) => financeApi.transferBudget(id, payload),
+    onSuccess: async () => { await client.invalidateQueries({ queryKey: ["finance"] }); toast.success("Budget changed."); },
+    onError: (error) => toast.error(getErrorMessage(error, "The budget could not be changed.")),
   });
   const accounts = useQuery({ queryKey: ["finance", "budget-accounts"], queryFn: () => financeApi.accounts({ active: true, per_page: 200 }) });
 
@@ -74,7 +80,7 @@ export default function FinanceBudgetsPage() {
   const accountList = accounts.data?.data ?? [];
 
   return (
-    <FinanceShell title="Budgets and variance" description="Set period and departmental budgets against ledger accounts, approve a baseline, lock it, and compare actual financial activity with plan." actions={canManage ? <BudgetFormDialog mode="create" open={createOpen} onOpenChange={setCreateOpen} accounts={accountList} busy={create.isPending} onSubmit={(payload) => create.mutate(payload)} /> : undefined}>
+    <FinanceShell title="Budgets and variance" description="Set period and departmental budgets against ledger accounts, approve a baseline, lock it, and compare actual financial activity with plan." actions={canManage ? <BudgetFormDialog mode="create" open={createOpen} onOpenChange={setCreateOpen} accounts={accountList} busy={create.isPending} defaultControl={sector === "government" ? "block" : "none"} onSubmit={(payload) => create.mutate(payload)} /> : undefined}>
       <Card>
         <CardHeader><CardTitle>Budget register</CardTitle></CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -94,7 +100,7 @@ export default function FinanceBudgetsPage() {
               }}
               columns={[
       { key: "name", label: "Budget", render: (row) => <div className="flex flex-col gap-1"><span className="font-medium">{row.name}</span><span className="text-xs text-muted-foreground">{row.department || "All departments"}</span></div> },
-      { key: "period", label: "Period", render: (row) => `${row.starts_on} – ${row.ends_on}` },
+      { key: "period", label: "Period", render: (row) => `${row.starts_on.slice(0, 10)} – ${row.ends_on.slice(0, 10)}` },
       { key: "lines", label: "Lines", align: "right", render: (row) => row.lines.length },
       { key: "total", label: "Budget", align: "right", render: (row) => <Money value={row.total_amount} currency={row.currency} /> },
       { key: "status", label: "Status", render: (row) => <FinanceStatus value={row.status} /> },
@@ -194,7 +200,7 @@ export default function FinanceBudgetsPage() {
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle>Budget details</DialogTitle>
-            <DialogDescription>Budget header, lines, and variance report.</DialogDescription>
+            <DialogDescription>What was approved, promised, spent and is left on every line.</DialogDescription>
           </DialogHeader>
 
           {detailQuery.isPending ? (
@@ -206,62 +212,13 @@ export default function FinanceBudgetsPage() {
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div><div className="text-sm text-muted-foreground">Name</div><div className="font-medium">{detailQuery.data.budget.name}</div></div>
                 <div><div className="text-sm text-muted-foreground">Status</div><div><FinanceStatus value={detailQuery.data.budget.status} /></div></div>
-                <div><div className="text-sm text-muted-foreground">Period</div><div className="font-medium">{detailQuery.data.budget.starts_on} – {detailQuery.data.budget.ends_on}</div></div>
+                <div><div className="text-sm text-muted-foreground">Period</div><div className="font-medium">{detailQuery.data.budget.starts_on.slice(0, 10)} – {detailQuery.data.budget.ends_on.slice(0, 10)}</div></div>
                 <div><div className="text-sm text-muted-foreground">Total budget</div><div className="font-medium"><Money value={detailQuery.data.budget.total_amount} currency={detailQuery.data.budget.currency} /></div></div>
                 <div><div className="text-sm text-muted-foreground">Department</div><div className="font-medium">{detailQuery.data.budget.department || "All departments"}</div></div>
               </div>
 
-              <div className="rounded-md border">
-                <div className="border-b px-3 py-2 text-sm font-medium">Budget lines</div>
-                <div className="overflow-x-auto">
-                  <table className="min-w-full text-sm">
-                    <thead>
-                      <tr className="border-b">
-                        <th className="px-3 py-2 text-left font-medium">Account ID</th>
-                        <th className="px-3 py-2 text-right font-medium">Amount</th>
-                        <th className="px-3 py-2 text-left font-medium">Notes</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {detailQuery.data.budget.lines.map((line, index) => (
-                        <tr key={index} className="border-b last:border-b-0">
-                          <td className="px-3 py-2">{line.account_id}</td>
-                          <td className="px-3 py-2 text-right tabular-nums"><Money value={line.amount} currency={detailQuery.data.budget.currency} /></td>
-                          <td className="px-3 py-2">{line.notes || "—"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="rounded-md border">
-                <div className="border-b px-3 py-2 text-sm font-medium">Variance</div>
-                {detailQuery.data.variance.rows.length === 0 ? (
-                  <div className="px-3 py-3 text-sm text-muted-foreground">No variance rows available yet.</div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="min-w-full text-sm">
-                      <thead>
-                        <tr className="border-b">
-                          {Object.keys(detailQuery.data.variance.rows[0] ?? {}).map((key) => (
-                            <th key={key} className="px-3 py-2 text-left font-medium">{key.replaceAll("_", " ")}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {detailQuery.data.variance.rows.map((row, rowIdx) => (
-                          <tr key={rowIdx} className="border-b last:border-b-0">
-                            {Object.keys(detailQuery.data.variance.rows[0] ?? {}).map((key) => (
-                              <td key={key} className="px-3 py-2">{String((row as Record<string, unknown>)[key] ?? "—")}</td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
+              <BudgetExecution detail={detailQuery.data} accounts={accountList} />
+              {canApprove && ["approved", "locked"].includes(detailQuery.data.budget.status) ? <BudgetTransferForm key={detailQuery.dataUpdatedAt} budget={detailQuery.data.budget} accounts={accountList} busy={transfer.isPending} onSubmit={(payload) => transfer.mutate({ id: detailQuery.data!.budget.id, payload })} /> : null}
             </div>
           ) : null}
         </DialogContent>
@@ -270,7 +227,59 @@ export default function FinanceBudgetsPage() {
   );
 }
 
-function BudgetFormDialog({ mode, open, onOpenChange, accounts, busy, onSubmit, budget }: {
+function BudgetExecution({ detail, accounts }: { detail: FinanceBudgetDetail; accounts: FinanceAccount[] }) {
+  const rows = detail.execution.rows as Array<{ code: string; name: string; approved: number; transfers: number; committed: number; spent: number; available: number; used_percent: number | null }>;
+  const name = (id: number | null) => accounts.find((account) => account.id === id)?.name ?? "outside the budget";
+  const money = (value: number) => <Money value={value} currency={detail.budget.currency} />;
+  return (
+    <>
+      <FinanceTable
+        caption="Available is the approved amount with its transfers, less orders and spending."
+        rows={rows}
+        getKey={(row) => row.code}
+        columns={[
+          { key: "account", label: "Account", render: (row) => <span><span className="font-mono">{row.code}</span> {row.name}</span> },
+          { key: "approved", label: "Approved", align: "right", render: (row) => money(row.approved) },
+          { key: "transfers", label: "Transfers", align: "right", render: (row) => money(row.transfers) },
+          { key: "committed", label: "Ordered", align: "right", render: (row) => money(row.committed) },
+          { key: "spent", label: "Spent", align: "right", render: (row) => money(row.spent) },
+          { key: "available", label: "Available", align: "right", render: (row) => <span className={row.available < 0 ? "font-medium text-destructive" : "font-medium"}>{money(row.available)}</span> },
+        ]}
+      />
+      {(detail.budget.transfers ?? []).length ? (
+        <ul className="divide-y rounded-md border text-sm">
+          {detail.budget.transfers!.map((row) => <li key={row.id} className="flex flex-wrap justify-between gap-2 px-3 py-2"><span>{row.transfer_date.slice(0, 10)}: from {name(row.from_account_id)} to {name(row.to_account_id)}. {row.reason}</span>{money(Number(row.amount))}</li>)}
+        </ul>
+      ) : null}
+    </>
+  );
+}
+
+function BudgetTransferForm({ budget, accounts, busy, onSubmit }: { budget: FinanceBudget; accounts: FinanceAccount[]; busy: boolean; onSubmit: (payload: Record<string, unknown>) => void }) {
+  const choices = (label: string) => <><NativeSelectOption value="">{label}</NativeSelectOption>{accounts.filter((account) => ["expense", "revenue", "asset"].includes(account.type)).map((account) => <NativeSelectOption key={account.id} value={String(account.id)}>{account.code} · {account.name}</NativeSelectOption>)}</>;
+  return (
+    <form className="flex flex-col gap-4 rounded-md border p-4" onSubmit={(event) => {
+      event.preventDefault();
+      const values = new FormData(event.currentTarget);
+      const id = (key: string) => (values.get(key) ? Number(values.get(key)) : null);
+      onSubmit({ from_account_id: id("from_account_id"), to_account_id: id("to_account_id"), amount: Number(values.get("amount")), transfer_date: values.get("transfer_date"), reference: values.get("reference") || null, reason: values.get("reason") });
+    }}>
+      <div><h3 className="text-sm font-medium">Move or add budget</h3><p className="text-sm text-muted-foreground">Leave the first box as it is to add a supplement, or the second to take money back.</p></div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field><FieldLabel htmlFor="transfer-from">From</FieldLabel><NativeSelect id="transfer-from" name="from_account_id">{choices("New money")}</NativeSelect></Field>
+        <Field><FieldLabel htmlFor="transfer-to">To</FieldLabel><NativeSelect id="transfer-to" name="to_account_id">{choices("Out of this budget")}</NativeSelect></Field>
+        <Field><FieldLabel htmlFor="transfer-amount">Amount (required)</FieldLabel><Input id="transfer-amount" name="amount" type="number" min="0.01" step="0.01" required /></Field>
+        <Field><FieldLabel htmlFor="transfer-date">Date (required)</FieldLabel><Input id="transfer-date" name="transfer_date" type="date" required min={budget.starts_on.slice(0, 10)} max={budget.ends_on.slice(0, 10)} /></Field>
+        <Field><FieldLabel htmlFor="transfer-reason">Reason (required)</FieldLabel><Input id="transfer-reason" name="reason" required maxLength={1000} /></Field>
+        <Field><FieldLabel htmlFor="transfer-reference">Letter number</FieldLabel><Input id="transfer-reference" name="reference" maxLength={120} /></Field>
+      </div>
+      <Button type="submit" className="self-start" disabled={busy}><BusyLabel busy={busy}>Save change</BusyLabel></Button>
+    </form>
+  );
+}
+
+function BudgetFormDialog({ mode, open, onOpenChange, accounts, busy, onSubmit, budget, defaultControl = "none" }: {
+  defaultControl?: "none" | "block";
   mode: "create" | "edit";
   open: boolean;
   onOpenChange: (value: boolean) => void;
@@ -301,6 +310,8 @@ function BudgetFormDialog({ mode, open, onOpenChange, accounts, busy, onSubmit, 
       department: values.get("department") || null,
       cost_center: values.get("cost_center") || null,
       currency: values.get("currency") || "ETB",
+      control: values.get("control") || undefined,
+      source_of_finance: values.get("source_of_finance") || null,
       lines: lineIds.map((id) => ({
         account_id: Number(values.get(`account_${id}`)),
         amount: Number(values.get(`amount_${id}`)),
@@ -357,6 +368,21 @@ function BudgetFormDialog({ mode, open, onOpenChange, accounts, busy, onSubmit, 
               <Field>
                 <FieldLabel htmlFor="budget-currency">Currency</FieldLabel>
                 <Input id="budget-currency" name="currency" defaultValue={budget?.currency ?? "ETB"} maxLength={3} />
+              </Field>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="budget-control">When spending goes above the budget</FieldLabel>
+                <NativeSelect id="budget-control" name="control" defaultValue={budget?.control ?? defaultControl}>
+                  <NativeSelectOption value="none">Allow it</NativeSelectOption>
+                  <NativeSelectOption value="warn">Allow it with a warning</NativeSelectOption>
+                  <NativeSelectOption value="block">Stop it</NativeSelectOption>
+                </NativeSelect>
+                <FieldDescription>Orders count as soon as they are approved.</FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="budget-source">Source of finance</FieldLabel>
+                <Input id="budget-source" name="source_of_finance" placeholder="Treasury, assistance, loan, own revenue" maxLength={120} defaultValue={budget?.source_of_finance ?? ""} />
               </Field>
             </div>
             <FieldSet>

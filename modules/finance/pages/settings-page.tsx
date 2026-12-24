@@ -32,6 +32,7 @@ import {
   FinanceTableSkeleton,
   useDebouncedValue,
 } from "@/modules/finance/pages/components/finance-shell";
+import { YearSection } from "@/modules/finance/pages/components/year-section";
 
 type RunFn = (task: () => Promise<unknown>, label: string, busyKey: string) => void;
 
@@ -327,7 +328,7 @@ export default function FinanceSettingsPage() {
   return (
     <FinanceShell
       title="Finance settings"
-      description="Configure VAT, cost centers, fiscal periods, source-module account mappings, unlock governance, and posting integrations without weakening ledger controls."
+      description="Say who you are and how you pay tax, start and close your year, and set tax rates, cost centers, periods and account mappings."
     >
     {query.isPending ? (
       <div className="grid min-w-0 gap-6 xl:grid-cols-2">
@@ -338,6 +339,7 @@ export default function FinanceSettingsPage() {
       <FinanceError error={query.error} />
     ) : (
       <div className="grid min-w-0 max-w-full gap-6 *:min-w-0 [&_[data-slot=card]]:min-w-0 [&_[data-slot=card-content]]:min-w-0 [&_[data-slot=card-content]]:max-w-full">
+        <YearSection canManage={canManage} canPeriods={canPeriods} canReopen={canApproveUnlock} />
         <div className="grid min-w-0 gap-6 xl:grid-cols-2 *:min-w-0">
             <Card>
               <CardHeader>
@@ -449,7 +451,7 @@ export default function FinanceSettingsPage() {
                   }}
                   columns={[
                     { key: "name", label: "Period", render: (row) => <span className="font-medium">{row.name}</span> },
-                    { key: "dates", label: "Dates", render: (row) => `${row.starts_on} – ${row.ends_on}` },
+                    { key: "dates", label: "Dates", render: (row) => `${row.starts_on.slice(0, 10)} – ${row.ends_on.slice(0, 10)}` },
                     { key: "status", label: "Status", render: (row) => <FinanceStatus value={row.status} /> },
                     {
                       key: "actions",

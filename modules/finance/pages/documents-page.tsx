@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Ban, Check, Download, Edit, MoreVertical, Plus, Send, Trash2, WalletCards } from "lucide-react";
+import { ArrowRightLeft, Ban, Check, Download, Edit, Hash, Link2, MoreVertical, Plus, Send, Trash2, WalletCards } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -15,14 +15,30 @@ import { getErrorMessage } from "@/lib/errors";
 import { usePermissions } from "@/hooks/use-permissions";
 import api from "@/modules/shared/api/http";
 import { financeApi } from "@/modules/finance/api";
+import { financeOperationsApi } from "@/modules/finance/api/operations";
 import type { FinanceAccount, FinanceContact, FinanceDocument } from "@/modules/finance/types";
 import { BusyLabel, FinanceError, FinanceShell, FinanceStatus, FinanceTable, FinanceTableSkeleton, Money, useDebouncedValue } from "@/modules/finance/pages/components/finance-shell";
+import { ApplyDialog, EinvoiceDialog, PaymentDialog, SettleDialog, leftOf, today } from "@/modules/finance/pages/components/payment-dialogs";
 import { notifyMutationOutcome } from "@/modules/workflow/utils/mutation-outcome";
 
 const types = {
   sales: [["sales_quote", "Sales quote"], ["sales_order", "Sales order"], ["sales_invoice", "Sales invoice"], ["customer_receipt", "Customer receipt"], ["credit_note", "Credit note"]],
-  purchases: [["purchase_order", "Purchase order"], ["purchase_bill", "Purchase bill"], ["vendor_payment", "Vendor payment"], ["expense", "Expense"], ["debit_note", "Debit note"]],
+  purchases: [["purchase_order", "Purchase order"], ["purchase_bill", "Purchase bill"], ["vendor_payment", "Supplier payment"], ["expense", "Expense"], ["debit_note", "Debit note"]],
 } as const;
+
+const conversions: Record<string, Array<[string, string]>> = {
+  sales_quote: [["sales_order", "Make sales order"], ["sales_invoice", "Make invoice"]],
+  sales_order: [["sales_invoice", "Make invoice"]],
+  sales_invoice: [["credit_note", "Make credit note"]],
+  purchase_order: [["purchase_bill", "Make bill"]],
+  purchase_bill: [["debit_note", "Make debit note"]],
+};
+
+const receivables = ["customer_receipt", "credit_note", "vendor_payment", "debit_note"];
+
+function showWarnings(document: FinanceDocument) {
+  for (const warning of document.warnings ?? []) toast.warning(warning, { duration: 9000 });
+}
 
 export default function FinanceDocumentsPage({ group }: { group: "sales" | "purchases" }) {
   const [searchInput, setSearchInput] = useState("");
@@ -36,6 +52,10 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
   const [deleteTarget, setDeleteTarget] = useState<FinanceDocument | null>(null);
   const [paying, setPaying] = useState<FinanceDocument | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [settling, setSettling] = useState(false);
+  const [applying, setApplying] = useState<FinanceDocument | null>(null);
+  const [registering, setRegistering] = useState<FinanceDocument | null>(null);
+  const [voiding, setVoiding] = useState<FinanceDocument | null>(null);
 
   const client = useQueryClient();
   const { hasAnyPermission } = usePermissions();
@@ -45,6 +65,8 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
 
   const query = useQuery({ queryKey: ["finance", "documents", group, search, statusFilter, typeFilter], queryFn: () => financeApi.documents({ group, search: search || undefined, status: statusFilter || undefined, type: typeFilter || undefined, per_page: 100 }) });
   const contacts = useQuery({ queryKey: ["finance", "document-contacts", group], queryFn: () => financeApi.contacts({ type: group === "sales" ? "customer" : "vendor", active: true, per_page: 200 }) });
+  const year = useQuery({ queryKey: ["finance", "year"], queryFn: financeApi.year });
+  const baseCurrency = useQuery({ queryKey: ["finance", "base-currency"], queryFn: financeApi.baseCurrency }).data?.base_currency ?? "ETB";
   const accounts = useQuery({ queryKey: ["finance", "document-accounts"], queryFn: () => financeApi.accounts({ active: true, per_page: 200 }) });
   const detailQuery = useQuery({
     queryKey: ["finance", "documents", "detail", detailDocId],
@@ -54,7 +76,7 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
 
   const create = useMutation({
     mutationFn: financeApi.createDocument,
-    onSuccess: async () => { await client.invalidateQueries({ queryKey: ["finance"] }); setCreateOpen(false); toast.success("Financial document created."); },
+    onSuccess: async (document) => { await client.invalidateQueries({ queryKey: ["finance"] }); setCreateOpen(false); toast.success(`${document.number} created.`); showWarnings(document); },
     onError: (error) => toast.error(getErrorMessage(error, "The document could not be created.")),
   });
 
@@ -70,14 +92,27 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
     onError: (error) => { toast.error(getErrorMessage(error, "The document could not be deleted.")); setDeleteTarget(null); setBusyId(null); },
   });
 
+  const extra = useMutation({
+    mutationFn: ({ task }: { task: () => Promise<FinanceDocument>; done: (document: FinanceDocument) => string }) => task(),
+    onSuccess: async (document, { done }) => {
+      await client.invalidateQueries({ queryKey: ["finance"] });
+      setSettling(false); setApplying(null); setRegistering(null); setBusyId(null);
+      toast.success(done(document));
+    },
+    onError: (error) => { toast.error(getErrorMessage(error, "This could not be saved.")); setBusyId(null); },
+  });
+
   const action = useMutation({
     mutationFn: ({ document, action, payload = {} }: { document: FinanceDocument; action: "approve" | "post" | "pay" | "void"; payload?: Record<string, unknown> }) => financeApi.documentAction(document.id, action, payload),
     onMutate: ({ document }) => setBusyId(document.id),
     onSuccess: async (data, variables) => {
       await client.invalidateQueries({ queryKey: ["finance"] });
       setPaying(null);
+      setVoiding(null);
       setBusyId(null);
-      notifyMutationOutcome(data, { savedMessage: `Document ${variables.action === "pay" ? "payment recorded" : `${variables.action}ed`}.`, queryClient: client });
+      const done = { approve: "approved", post: "posted", pay: "payment recorded", void: "voided" }[variables.action];
+      notifyMutationOutcome(data, { savedMessage: `Document ${done}.`, queryClient: client });
+      if (variables.action === "approve") showWarnings(data);
     },
     onError: (error) => {
       const msg = getErrorMessage(error, "The document action could not be completed.");
@@ -111,11 +146,15 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
   const anyBusy = busyId !== null;
   const contactList = contacts.data?.data ?? [];
   const accountList = accounts.data?.data ?? [];
+  const bankAccounts = accountList.filter((account) => account.is_bank);
   const title = group === "sales" ? "Sales and receivables" : "Purchases and payables";
   const description = group === "sales" ? "Move quotes and orders into tax-ready invoices, receipts, credit notes, and receivable settlements." : "Control purchase orders, supplier bills, expenses, debit notes, and payable settlements.";
 
   return (
-    <FinanceShell title={title} description={description} actions={canManage ? <DocumentFormDialog mode="create" group={group} open={createOpen} onOpenChange={setCreateOpen} contacts={contactList} accounts={accountList} busy={create.isPending} onSubmit={(payload) => create.mutate(payload)} /> : undefined}>
+    <FinanceShell title={title} description={description} actions={<>
+      {canPay ? <Button variant="outline" onClick={() => setSettling(true)}><WalletCards data-icon="inline-start" aria-hidden="true" />{group === "sales" ? "Receive money" : "Pay bills"}</Button> : null}
+      {canManage ? <DocumentFormDialog mode="create" group={group} open={createOpen} onOpenChange={setCreateOpen} contacts={contactList} accounts={accountList} busy={create.isPending} baseCurrency={baseCurrency} defaultTax={group === "sales" && year.data?.sector === "private" && year.data.tax_settings.is_vat_registered ? 15 : 0} onSubmit={(payload) => create.mutate(payload)} /> : null}
+    </>}>
       <Card>
         <CardHeader><CardTitle>{group === "sales" ? "Sales document register" : "Purchase document register"}</CardTitle></CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -137,7 +176,7 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
               columns={[
         { key: "number", label: "Document", render: (row) => <div className="flex flex-col gap-1"><span className="font-mono font-medium">{row.number}</span><span className="text-xs text-muted-foreground">{row.type.replaceAll("_", " ")}</span></div> },
         { key: "contact", label: group === "sales" ? "Customer" : "Vendor", render: (row) => row.contact?.name || "Not assigned" },
-        { key: "date", label: "Date", render: (row) => row.document_date },
+        { key: "date", label: "Date", render: (row) => row.document_date?.slice(0, 10) },
         { key: "total", label: "Total", align: "right", render: (row) => <Money value={row.total} currency={row.currency} /> },
         { key: "balance", label: "Balance", align: "right", render: (row) => <Money value={Number(row.total) - Number(row.paid_amount)} currency={row.currency} /> },
         { key: "status", label: "Status", render: (row) => <FinanceStatus value={row.status} /> },
@@ -168,9 +207,18 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
                   if (["posted", "partially_paid"].includes(row.status) && canPay && ["sales_invoice", "purchase_bill"].includes(row.type)) {
                     items.push({ label: "Record payment", icon: <WalletCards className="h-4 w-4" />, onClick: () => setPaying(row) });
                   }
+                  if (canPay && row.status !== "voided" && row.status !== "draft" && receivables.includes(row.type) && row.journal_id && leftOf(row) > 0) {
+                    items.push({ label: "Use against invoices", icon: <Link2 className="h-4 w-4" />, onClick: () => setApplying(row) });
+                  }
+                  if (canManage && !["draft", "voided"].includes(row.status)) {
+                    for (const [type, label] of conversions[row.type] ?? []) {
+                      items.push({ label, icon: <ArrowRightLeft className="h-4 w-4" />, onClick: () => { setBusyId(row.id); extra.mutate({ task: () => financeApi.convertDocument(row.id, type), done: (made) => `${made.number} is ready as a draft.` }); } });
+                    }
+                    if (["sales_invoice", "credit_note"].includes(row.type)) items.push({ label: "E-invoice numbers", icon: <Hash className="h-4 w-4" />, onClick: () => setRegistering(row) });
+                  }
                   items.push({ label: "Download PDF", icon: <Download className="h-4 w-4" />, onClick: () => download(row) });
                   if (!["draft", "voided"].includes(row.status) && canApprove) {
-                    items.push({ label: "Void", icon: <Ban className="h-4 w-4" />, onClick: () => action.mutate({ document: row, action: "void" }), variant: "destructive" });
+                    items.push({ label: "Void", icon: <Ban className="h-4 w-4" />, onClick: () => setVoiding(row), variant: "destructive" });
                   }
                   if (row.status === "draft" && canManage) {
                     items.push({ label: "Delete", icon: <Trash2 className="h-4 w-4" />, onClick: () => setDeleteTarget(row), variant: "destructive" });
@@ -217,6 +265,8 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
         contacts={contactList}
         accounts={accountList}
         busy={update.isPending}
+        baseCurrency={baseCurrency}
+        defaultTax={0}
         document={editDoc}
         onSubmit={(payload) => editDoc && update.mutate({ id: editDoc.id, payload })}
       />
@@ -237,8 +287,23 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
         </DialogContent>
       </Dialog>
 
-      {/* Payment dialog */}
-      <PaymentDialog document={paying} accounts={accountList.filter((a) => a.is_bank)} busy={action.isPending} onOpenChange={(next) => { if (!next) setPaying(null); }} onSubmit={(payload) => { if (paying) action.mutate({ document: paying, action: "pay", payload }); }} />
+      <Dialog open={voiding !== null} onOpenChange={(open) => { if (!open) setVoiding(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Void {voiding?.number}</DialogTitle>
+            <DialogDescription>A reversing entry takes it out of the books and the document stays in the list as void. This cannot be undone.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setVoiding(null)}>Cancel</Button>
+            <Button variant="destructive" disabled={action.isPending} onClick={() => voiding && action.mutate({ document: voiding, action: "void" })}><BusyLabel busy={action.isPending}>Void document</BusyLabel></Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <PaymentDialog key={`pay-${paying?.id}`} document={paying} accounts={bankAccounts} baseCurrency={baseCurrency} busy={action.isPending} onOpenChange={(next) => { if (!next) setPaying(null); }} onSubmit={(payload) => { if (paying) action.mutate({ document: paying, action: "pay", payload }); }} />
+      {settling ? <SettleDialog open group={group} contacts={contactList} accounts={bankAccounts} baseCurrency={baseCurrency} busy={extra.isPending} onOpenChange={setSettling} onSubmit={(payload) => extra.mutate({ task: () => financeApi.settle(payload), done: (made) => `${made.number} recorded.` })} /> : null}
+      <ApplyDialog key={`apply-${applying?.id}`} document={applying} busy={extra.isPending} onOpenChange={(next) => { if (!next) setApplying(null); }} onSubmit={(allocations) => { if (applying) extra.mutate({ task: () => financeApi.applyDocument(applying.id, allocations), done: (made) => `${made.number} was used.` }); }} />
+      <EinvoiceDialog key={`irn-${registering?.id}`} document={registering} busy={extra.isPending} onOpenChange={(next) => { if (!next) setRegistering(null); }} onSubmit={(payload) => { if (registering) extra.mutate({ task: () => financeOperationsApi.registerEinvoice(registering.id, payload), done: () => "E-invoice numbers saved." }); }} />
 
       {/* Details dialog */}
       <Dialog
@@ -266,9 +331,9 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
                 <div><div className="text-sm text-muted-foreground">Document</div><div className="font-mono font-medium">{detailQuery.data.number}</div></div>
                 <div><div className="text-sm text-muted-foreground">Type</div><div className="font-medium">{detailQuery.data.type.replaceAll("_", " ")}</div></div>
                 <div><div className="text-sm text-muted-foreground">Status</div><div><FinanceStatus value={detailQuery.data.status} /></div></div>
-                <div><div className="text-sm text-muted-foreground">Date</div><div className="font-medium">{detailQuery.data.document_date}</div></div>
+                <div><div className="text-sm text-muted-foreground">Date</div><div className="font-medium">{detailQuery.data.document_date?.slice(0, 10)}</div></div>
                 <div><div className="text-sm text-muted-foreground">Contact</div><div className="font-medium">{detailQuery.data.contact?.name || "Not assigned"}</div></div>
-                <div><div className="text-sm text-muted-foreground">Bank account</div><div className="font-medium">{detailQuery.data.bankAccount ? `${detailQuery.data.bankAccount.code} · ${detailQuery.data.bankAccount.name}` : "System default / not set"}</div></div>
+                <div><div className="text-sm text-muted-foreground">Bank account</div><div className="font-medium">{detailQuery.data.bank_account ? `${detailQuery.data.bank_account.code} · ${detailQuery.data.bank_account.name}` : "System default / not set"}</div></div>
                 <div><div className="text-sm text-muted-foreground">Total</div><div className="font-medium"><Money value={detailQuery.data.total} currency={detailQuery.data.currency} /></div></div>
                 <div><div className="text-sm text-muted-foreground">Paid</div><div className="font-medium"><Money value={detailQuery.data.paid_amount} currency={detailQuery.data.currency} /></div></div>
               </div>
@@ -300,6 +365,8 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
                   </table>
                 </div>
               </div>
+
+              <RelatedDocuments document={detailQuery.data} />
 
               <div className="rounded-md border">
                 <div className="border-b px-3 py-2 text-sm font-medium">Posting journal</div>
@@ -338,7 +405,30 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
   );
 }
 
-function DocumentFormDialog({ mode, group, open, onOpenChange, contacts, accounts, busy, onSubmit, document: doc }: {
+/** Where the document came from, what was made of it, and what paid it. */
+function RelatedDocuments({ document }: { document: FinanceDocument }) {
+  const rows = [
+    ...(document.parent ? [{ key: "parent", label: "Made from", number: document.parent.number, note: "", amount: null as string | null }] : []),
+    ...(document.children ?? []).map((child) => ({ key: `child-${child.id}`, label: child.type.replaceAll("_", " "), number: child.number, note: child.status?.replaceAll("_", " ") ?? "", amount: null })),
+    ...(document.settlements ?? []).map((row) => ({ key: `paid-${row.id}`, label: "Settled by", number: row.payment?.number ?? "", note: [row.payment?.document_date?.slice(0, 10), row.payment?.payment_reference, Number(row.withholding_amount) + Number(row.vat_withheld_amount) > 0 ? "with tax kept back" : null].filter(Boolean).join(", "), amount: row.amount })),
+    ...(document.allocations ?? []).map((row) => ({ key: `used-${row.id}`, label: "Used for", number: row.document?.number ?? "", note: row.document?.document_date?.slice(0, 10) ?? "", amount: row.amount })),
+  ];
+  const facts = [["Income tax to withhold", document.withholding_amount], ["VAT to withhold", document.vat_withholding_amount]].filter(([, value]) => Number(value) > 0);
+  const numbers = [["Fiscal receipt", document.fiscal_receipt_number], ["Machine", document.fiscal_machine_number], ["IRN", document.einvoice_reference], ["RRN", document.einvoice_receipt_number], ["Certificate", document.withholding_certificate], ["Payment reference", document.payment_reference]].filter(([, value]) => value);
+  if (!rows.length && !facts.length && !numbers.length) return null;
+  return (
+    <div className="rounded-md border text-sm">
+      <div className="border-b px-3 py-2 font-medium">Payments, taxes and related documents</div>
+      <dl className="divide-y">
+        {facts.map(([label, value]) => <div key={label} className="flex justify-between gap-3 px-3 py-2"><dt className="text-muted-foreground">{label}</dt><dd><Money value={value} currency={document.currency} /></dd></div>)}
+        {numbers.map(([label, value]) => <div key={label} className="flex justify-between gap-3 px-3 py-2"><dt className="text-muted-foreground">{label}</dt><dd className="min-w-0 break-all text-right font-mono">{value}</dd></div>)}
+        {rows.map((row) => <div key={row.key} className="flex flex-wrap justify-between gap-x-3 px-3 py-2"><dt className="text-muted-foreground"><span className="capitalize">{row.label}</span> <span className="font-mono text-foreground">{row.number}</span>{row.note ? `, ${row.note}` : ""}</dt>{row.amount ? <dd><Money value={row.amount} currency={document.currency} /></dd> : null}</div>)}
+      </dl>
+    </div>
+  );
+}
+
+function DocumentFormDialog({ mode, group, open, onOpenChange, contacts, accounts, busy, onSubmit, baseCurrency, defaultTax, document: doc }: {
   mode: "create" | "edit";
   group: "sales" | "purchases";
   open: boolean;
@@ -347,8 +437,12 @@ function DocumentFormDialog({ mode, group, open, onOpenChange, contacts, account
   accounts: FinanceAccount[];
   busy: boolean;
   onSubmit: (payload: Record<string, unknown>) => void;
+  baseCurrency: string;
+  defaultTax: number;
   document?: FinanceDocument | null;
 }) {
+  const [currency, setCurrency] = useState(doc?.currency ?? "");
+  const usedCurrency = currency || baseCurrency;
   const [lineIds, setLineIds] = useState<number[]>(() => doc?.items?.length ? doc.items.map((_, i) => i) : [0]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -367,7 +461,11 @@ function DocumentFormDialog({ mode, group, open, onOpenChange, contacts, account
       contact_id: values.get("contact_id") ? Number(values.get("contact_id")) : null,
       document_date: values.get("document_date"),
       due_date: values.get("due_date") || null,
-      currency: values.get("currency") || "ETB",
+      currency: usedCurrency,
+      exchange_rate: values.get("exchange_rate") ? Number(values.get("exchange_rate")) : null,
+      fiscal_receipt_number: values.get("fiscal_receipt_number") || null,
+      fiscal_machine_number: values.get("fiscal_machine_number") || null,
+      payment_reference: values.get("payment_reference") || null,
       bank_account_id: values.get("bank_account_id") ? Number(values.get("bank_account_id")) : null,
       reference: values.get("reference") || null,
       goods_receipt_reference: values.get("goods_receipt_reference") || null,
@@ -398,7 +496,7 @@ function DocumentFormDialog({ mode, group, open, onOpenChange, contacts, account
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Field>
                 <FieldLabel htmlFor="document-type">Document type (required)</FieldLabel>
-                <NativeSelect id="document-type" name="type" required defaultValue={doc?.type ?? types[group][0][0]}>
+                <NativeSelect id="document-type" name="type" required defaultValue={doc?.type ?? (group === "sales" ? "sales_invoice" : "purchase_bill")}>
                   {types[group].map(([value, label]) => <NativeSelectOption key={value} value={value}>{label}</NativeSelectOption>)}
                 </NativeSelect>
               </Field>
@@ -411,7 +509,7 @@ function DocumentFormDialog({ mode, group, open, onOpenChange, contacts, account
               </Field>
               <Field>
                 <FieldLabel htmlFor="document-date">Document date (required)</FieldLabel>
-                <Input id="document-date" name="document_date" type="date" required defaultValue={doc?.document_date?.slice(0, 10) ?? new Date().toISOString().slice(0, 10)} />
+                <Input id="document-date" name="document_date" type="date" required defaultValue={doc?.document_date?.slice(0, 10) ?? today()} />
               </Field>
               <Field>
                 <FieldLabel htmlFor="document-due">Due date</FieldLabel>
@@ -420,10 +518,10 @@ function DocumentFormDialog({ mode, group, open, onOpenChange, contacts, account
             </div>
             <div className="grid gap-4 sm:grid-cols-3">
               <Field><FieldLabel htmlFor="document-reference">Reference</FieldLabel><Input id="document-reference" name="reference" defaultValue={doc?.reference ?? ""} /></Field>
-              <Field><FieldLabel htmlFor="document-currency">Currency</FieldLabel><Input id="document-currency" name="currency" defaultValue={doc?.currency ?? "ETB"} maxLength={3} /></Field>
+              <Field><FieldLabel htmlFor="document-currency">Currency</FieldLabel><Input id="document-currency" name="currency" value={usedCurrency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} required minLength={3} maxLength={3} /></Field>
               <Field>
                 <FieldLabel htmlFor="document-bank">Cash or bank account</FieldLabel>
-                <NativeSelect id="document-bank" name="bank_account_id" defaultValue="">
+                <NativeSelect id="document-bank" name="bank_account_id" defaultValue={doc?.bank_account_id ? String(doc.bank_account_id) : ""}>
                   <NativeSelectOption value="">Use system default</NativeSelectOption>
                   {accounts.filter((a) => a.is_bank).map((a) => <NativeSelectOption key={a.id} value={String(a.id)}>{a.code} · {a.name}</NativeSelectOption>)}
                 </NativeSelect>
@@ -455,15 +553,19 @@ function DocumentFormDialog({ mode, group, open, onOpenChange, contacts, account
                   <NativeSelectOption value="cash">Cash</NativeSelectOption>
                 </NativeSelect>
               </Field>
-              <Field>
+              {group === "purchases" ? <Field>
                 <FieldLabel htmlFor="document-goods-receipt">Goods receipt reference</FieldLabel>
-                <Input id="document-goods-receipt" name="goods_receipt_reference" />
+                <Input id="document-goods-receipt" name="goods_receipt_reference" defaultValue={doc?.goods_receipt_reference ?? ""} />
                 <FieldDescription>Required with a purchase-order reference for three-way matching.</FieldDescription>
-              </Field>
+              </Field> : null}
+              <Field><FieldLabel htmlFor="document-fiscal-receipt">Fiscal receipt number</FieldLabel><Input id="document-fiscal-receipt" name="fiscal_receipt_number" maxLength={80} defaultValue={doc?.fiscal_receipt_number ?? ""} /></Field>
+              <Field><FieldLabel htmlFor="document-fiscal-machine">Cash register machine number</FieldLabel><Input id="document-fiscal-machine" name="fiscal_machine_number" maxLength={80} defaultValue={doc?.fiscal_machine_number ?? ""} /></Field>
+              <Field><FieldLabel htmlFor="document-payment-reference">Cheque or transfer number</FieldLabel><Input id="document-payment-reference" name="payment_reference" maxLength={120} defaultValue={doc?.payment_reference ?? ""} /></Field>
+              {usedCurrency.length === 3 && usedCurrency !== baseCurrency ? <Field><FieldLabel htmlFor="document-rate">{baseCurrency} for one {usedCurrency}</FieldLabel><Input id="document-rate" name="exchange_rate" type="number" min="0" step="any" defaultValue={doc && Number(doc.exchange_rate) !== 1 ? Number(doc.exchange_rate) : ""} /><FieldDescription>Leave empty to use the rate saved for this date.</FieldDescription></Field> : null}
             </div>
             <FieldSet>
               <FieldLegend>Document lines (required)</FieldLegend>
-              <FieldDescription>Add item descriptions, quantities, unit prices, discounts, and VAT rates. Purchase lines can target a specific expense or inventory account.</FieldDescription>
+              <FieldDescription>Add item descriptions, quantities, unit prices, discounts, and VAT rates. Choose the account when a line is not ordinary sales or expense.</FieldDescription>
               <div className="flex flex-col gap-4">
                 {lineIds.map((id, index) => {
                   const line = doc?.items?.[id];
@@ -480,16 +582,16 @@ function DocumentFormDialog({ mode, group, open, onOpenChange, contacts, account
                         <Field><FieldLabel htmlFor={`document-quantity-${id}`}>Quantity</FieldLabel><Input id={`document-quantity-${id}`} name={`quantity_${id}`} type="number" min="0.001" step="0.001" defaultValue={line?.quantity ?? 1} required /></Field>
                         <Field><FieldLabel htmlFor={`document-price-${id}`}>Unit price</FieldLabel><Input id={`document-price-${id}`} name={`unit_price_${id}`} type="number" min="0" step="0.01" defaultValue={line?.unit_price ?? 0} required /></Field>
                         <Field><FieldLabel htmlFor={`document-discount-${id}`}>Discount</FieldLabel><Input id={`document-discount-${id}`} name={`discount_${id}`} type="number" min="0" step="0.01" defaultValue={line?.discount ?? 0} /></Field>
-                        <Field><FieldLabel htmlFor={`document-tax-${id}`}>VAT %</FieldLabel><Input id={`document-tax-${id}`} name={`tax_rate_${id}`} type="number" min="0" max="100" step="0.01" defaultValue={line?.tax_rate ?? 0} /></Field>
-                        {group === "purchases" ? (
+                        <Field><FieldLabel htmlFor={`document-tax-${id}`}>VAT %</FieldLabel><Input id={`document-tax-${id}`} name={`tax_rate_${id}`} type="number" min="0" max="100" step="0.01" defaultValue={line?.tax_rate ?? defaultTax} /></Field>
+                        {(
                           <Field className="lg:col-span-3">
                             <FieldLabel htmlFor={`document-account-${id}`}>Posting account</FieldLabel>
                             <NativeSelect id={`document-account-${id}`} name={`account_${id}`} defaultValue={line?.account_id ? String(line.account_id) : ""}>
-                              <NativeSelectOption value="">Operating expense default</NativeSelectOption>
-                              {accounts.filter((a) => ["asset", "expense"].includes(a.type)).map((a) => <NativeSelectOption key={a.id} value={String(a.id)}>{a.code} · {a.name}</NativeSelectOption>)}
+                              <NativeSelectOption value="">{group === "purchases" ? "General expense" : "General sales"}</NativeSelectOption>
+                              {accounts.filter((a) => !a.is_control && !a.is_bank && (group === "purchases" ? ["asset", "expense"] : ["revenue", "liability"]).includes(a.type)).map((a) => <NativeSelectOption key={a.id} value={String(a.id)}>{a.code} · {a.name}</NativeSelectOption>)}
                             </NativeSelect>
                           </Field>
-                        ) : null}
+                        )}
                       </CardContent>
                     </Card>
                   );
@@ -499,57 +601,13 @@ function DocumentFormDialog({ mode, group, open, onOpenChange, contacts, account
                 <Plus data-icon="inline-start" aria-hidden="true" />Add line
               </Button>
             </FieldSet>
-            <Field><FieldLabel htmlFor="document-notes">Notes</FieldLabel><Input id="document-notes" name="notes" defaultValue="" /></Field>
+            <Field><FieldLabel htmlFor="document-notes">Notes</FieldLabel><Input id="document-notes" name="notes" defaultValue={doc?.notes ?? ""} /></Field>
           </FieldGroup>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
             <Button type="submit" disabled={busy}>
               <BusyLabel busy={busy}>{isEdit ? "Save changes" : "Create document"}</BusyLabel>
             </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function PaymentDialog({ document, accounts, busy, onOpenChange, onSubmit }: { document: FinanceDocument | null; accounts: FinanceAccount[]; busy: boolean; onOpenChange: (open: boolean) => void; onSubmit: (payload: Record<string, unknown>) => void }) {
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const values = new FormData(event.currentTarget);
-    onSubmit({ amount: Number(values.get("amount")), bank_account_id: Number(values.get("bank_account_id")), payment_method: values.get("payment_method") || "bank_transfer" });
-  }
-  const remaining = document ? Number(document.total) - Number(document.paid_amount) : 0;
-  return (
-    <Dialog open={Boolean(document)} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <form onSubmit={submit} className="flex flex-col gap-5">
-          <DialogHeader>
-            <DialogTitle>Record payment</DialogTitle>
-            <DialogDescription>Apply a payment to {document?.number}. The remaining balance is <Money value={remaining} currency={document?.currency} />. Cash above the configured Ethiopian limit is blocked.</DialogDescription>
-          </DialogHeader>
-          <FieldGroup>
-            <Field><FieldLabel htmlFor="payment-amount">Payment amount (required)</FieldLabel><Input id="payment-amount" name="amount" type="number" min="0.01" max={remaining} step="0.01" defaultValue={remaining} required autoFocus /></Field>
-            <Field>
-              <FieldLabel htmlFor="payment-bank">Cash or bank account (required)</FieldLabel>
-              <NativeSelect id="payment-bank" name="bank_account_id" required defaultValue="">
-                <NativeSelectOption value="" disabled>Select an account</NativeSelectOption>
-                {accounts.map((a) => <NativeSelectOption key={a.id} value={String(a.id)}>{a.code} · {a.name}</NativeSelectOption>)}
-              </NativeSelect>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="payment-method">Payment method (required)</FieldLabel>
-              <NativeSelect id="payment-method" name="payment_method" required defaultValue={document?.payment_method ?? "bank_transfer"}>
-                <NativeSelectOption value="bank_transfer">Bank transfer</NativeSelectOption>
-                <NativeSelectOption value="account_payee_cheque">Account-payee cheque</NativeSelectOption>
-                <NativeSelectOption value="nbe_authorized">NBE-authorized payment</NativeSelectOption>
-                <NativeSelectOption value="cash">Cash</NativeSelectOption>
-              </NativeSelect>
-            </Field>
-          </FieldGroup>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button type="submit" disabled={busy || accounts.length === 0}><BusyLabel busy={busy}>Record payment</BusyLabel></Button>
           </DialogFooter>
         </form>
       </DialogContent>

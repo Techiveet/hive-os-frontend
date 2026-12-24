@@ -40,8 +40,8 @@ export type FinanceContact = {
   payment_terms_days: number;
   address?: string | null;
   is_active: boolean;
-  receivableAccount?: Pick<FinanceAccount, "id" | "code" | "name"> | null;
-  payableAccount?: Pick<FinanceAccount, "id" | "code" | "name"> | null;
+  receivable_account?: Pick<FinanceAccount, "id" | "code" | "name"> | null;
+  payable_account?: Pick<FinanceAccount, "id" | "code" | "name"> | null;
   documents?: FinanceDocument[];
 };
 
@@ -104,9 +104,32 @@ export type FinanceDocument = {
   total: string;
   paid_amount: string;
   reference?: string | null;
+  notes?: string | null;
+  goods_receipt_reference?: string | null;
+  exchange_rate?: string;
+  bank_account_id?: number | null;
+  journal_id?: number | null;
+  payment_reference?: string | null;
+  withholding_settled?: string;
+  vat_withholding_amount?: string;
+  vat_withholding_settled?: string;
+  withholding_certificate?: string | null;
+  fiscal_receipt_number?: string | null;
+  fiscal_machine_number?: string | null;
+  einvoice_reference?: string | null;
+  einvoice_receipt_number?: string | null;
   journal?: FinanceJournal | null;
-  bankAccount?: Pick<FinanceAccount, "id" | "code" | "name"> | null;
+  bank_account?: Pick<FinanceAccount, "id" | "code" | "name"> | null;
+  parent?: FinanceDocumentLink | null;
+  children?: FinanceDocumentLink[];
+  settlements?: Array<FinanceAllocation & { payment?: FinanceDocumentLink & { document_date: string; payment_method?: string | null; payment_reference?: string | null } }>;
+  allocations?: Array<FinanceAllocation & { document?: FinanceDocumentLink & { document_date: string } }>;
+  warnings?: string[];
 };
+
+export type FinanceDocumentLink = { id: number; number: string; type: string; status?: string };
+
+export type FinanceAllocation = { id: number; amount: string; withholding_amount: string; vat_withheld_amount: string };
 
 export type FinanceBudget = {
   id: number;
@@ -119,11 +142,15 @@ export type FinanceBudget = {
   currency: string;
   lines: Array<{ account_id: number; amount: number; notes?: string }>;
   total_amount: string;
+  control: "none" | "warn" | "block";
+  source_of_finance?: string | null;
+  transfers?: Array<{ id: number; from_account_id: number | null; to_account_id: number | null; amount: string; transfer_date: string; reference?: string | null; reason: string }>;
 };
 
 export type FinanceBudgetDetail = {
   budget: FinanceBudget;
   variance: FinanceReport;
+  execution: FinanceReport;
 };
 
 export type FinanceBankReconciliationItem = {
@@ -142,6 +169,7 @@ export type FinanceBankReconciliation = {
   difference: string;
   status: string;
   items?: FinanceBankReconciliationItem[];
+  cleared_line_ids?: number[] | null;
   completed_at?: string | null;
 };
 
@@ -190,8 +218,40 @@ export type FinanceDashboard = {
   recent_documents: FinanceDocument[];
 };
 
+export type FinanceReportOption = { slug: string; name: string; group?: string; filters?: string[] };
+
+export type FinanceBankLine = { id: number; date: string; journal: string; description: string | null; contact: string | null; debit: number; credit: number };
+
+export type FinanceTaxSettings = {
+  taxpayer_type: "body" | "individual";
+  activity: "general" | "professional";
+  fiscal_calendar: "ethiopian" | "gregorian";
+  prior_year_tax: string | number;
+  loss_carried_forward: string | number;
+  minimum_tax_credit: string | number;
+  is_vat_registered: boolean;
+  is_vat_withholding_agent?: boolean | null;
+};
+
+export type FinanceYear = {
+  sector: "private" | "government";
+  tax_settings: FinanceTaxSettings;
+  withholds_vat: boolean;
+  fiscal_year: { from: string; to: string };
+  opening_balances: Array<Pick<FinanceAccount, "id" | "code" | "name" | "type" | "opening_debit" | "opening_credit">>;
+  closed_years: Array<{ id: number; number: string; entry_date: string; memo: string }>;
+};
+
+export type OrganizationSectorState = {
+  sector: "private" | "government";
+  options: Array<{ value: "private" | "government"; label: string }>;
+  can_change: boolean;
+  lock_reason: string | null;
+};
+
 export type FinanceReport = {
   report: string;
+  title?: string;
   generated_at: string;
   filters: Record<string, unknown>;
   rows: Array<Record<string, unknown>>;

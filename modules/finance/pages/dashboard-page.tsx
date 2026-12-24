@@ -67,7 +67,7 @@ function Dashboard({ data }: { data: Awaited<ReturnType<typeof financeApi.dashbo
     <div className="grid min-w-0 gap-6 xl:grid-cols-2">
       <Card><CardHeader><CardTitle>Recent journal entries</CardTitle><CardDescription>Latest draft, posted, reversed, and source-module entries.</CardDescription></CardHeader><CardContent><FinanceTable<FinanceJournal> caption="Recent journal entries, newest first." rows={data.recent_journals} getKey={(row) => row.id} columns={[
         { key: "number", label: "Journal", render: (row) => <span className="font-medium">{row.number}</span> },
-        { key: "date", label: "Date", render: (row) => row.entry_date },
+        { key: "date", label: "Date", render: (row) => row.entry_date?.slice(0, 10) },
         { key: "status", label: "Status", render: (row) => <FinanceStatus value={row.status} /> },
         { key: "total", label: "Total", align: "right", render: (row) => <Money value={row.debit_total} /> },
       ]} /></CardContent></Card>
