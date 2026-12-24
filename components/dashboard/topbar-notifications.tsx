@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,12 +16,15 @@ import {
   Database,
   Volume2,
   VolumeX,
+  PackageMinus,
+  Receipt,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { toast } from "sonner";
 import { useMessageSound } from "@/hooks/use-message-sound";
 import { cn } from "@/lib/utils";
 import { getAccessToken } from "@/lib/runtime-context";
+import { desktopNotificationState, requestDesktopNotifications, showDesktopNotification } from "@/lib/desktop-notifications";
 import { getUserNotificationChannelNames, initEcho } from "@/lib/echo";
 import {
   fetchNotificationCenter,
@@ -110,6 +113,12 @@ function categoryIcon(category: string) {
       return Mail;
     case "workflow":
       return ClipboardCheck;
+    case "stock_low":
+    case "stock_expiring":
+      return PackageMinus;
+    case "invoice_overdue":
+    case "bill_due":
+      return Receipt;
     case "backup":
       return Database;
     case "backup_failed":
@@ -130,6 +139,11 @@ function categoryTone(category: string) {
       return "bg-emerald-50 border-emerald-100 text-emerald-600";
     case "demo":
       return "bg-purple-50 border-purple-100 text-purple-600";
+    case "stock_low":
+    case "stock_expiring":
+    case "invoice_overdue":
+    case "bill_due":
+      return "bg-amber-50 border-amber-100 text-amber-600";
     case "backup":
       return "bg-indigo-50 border-indigo-100 text-indigo-600";
     case "backup_failed":
@@ -147,6 +161,8 @@ export function TopbarNotificationsIcon({
   const router = useRouter();
   const queryClient = useQueryClient();
   const [isOpen, setIsOpen] = useState(false);
+  const [desktop, setDesktop] = useState<ReturnType<typeof desktopNotificationState>>("unsupported");
+  useEffect(() => setDesktop(desktopNotificationState()), []);
   const messageSound = useMessageSound(`staff:${activeUser?.id ?? "guest"}`);
   const observed = useRef<Set<string> | null>(null);
   const listeningSince = useRef(Date.now());
@@ -174,6 +190,54 @@ export function TopbarNotificationsIcon({
     (item) => !item.read_at,
   );
   const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
+
+  const applyReadState = useCallback((unread_count: number, removedIds: string[]) => {
+    queryClient.setQueryData<NotificationCenterResponse | undefined>(
+      ["dashboard-notifications"],
+      (current) => {
+        if (!current) return current;
+
+        return {
+          data: {
+            unread_count,
+            notifications: current.data.notifications.filter(
+              (item) => !removedIds.includes(item.id),
+            ),
+          },
+        };
+      },
+    );
+    queryClient.invalidateQueries({ queryKey: ["notifications-list"] });
+  }, [queryClient]);
+
+  // Whatever way it arrived, live or with the regular check, a notification is announced once.
+  const announce = useCallback(
+    (item: TopbarNotification) => {
+      const page = pathnameRef.current;
+      const ownPage =
+        (item.category === "chat" && page.startsWith("/dashboard/chat")) ||
+        (item.category === "mail" && page.startsWith("/dashboard/mail")) ||
+        (item.category === "workflow" && page.startsWith("/dashboard/workflow/approvals"));
+      // Chat, mail and approvals show and sound their own while they are open.
+      if (ownPage) return;
+      messageSound.play(item.id);
+
+      const href = item.category === "support_chat" && item.url ? item.url : notificationDetailPath(item.id);
+      const show = item.category === "backup_failed" ? toast.error : item.category === "backup" ? toast.success : toast.info;
+      show(item.title || "New notification", {
+        id: item.id,
+        description: item.body,
+        action: { label: "View", onClick: () => router.push(href) },
+      });
+      showDesktopNotification(item, () => router.push(href));
+    },
+    [messageSound.play, router],
+  );
+
   useEffect(() => {
     if (!isFetched) return;
     const items = notificationCenter?.data?.notifications ?? [];
@@ -184,10 +248,9 @@ export function TopbarNotificationsIcon({
     for (const item of items) {
       if (observed.current.has(item.id)) continue;
       observed.current.add(item.id);
-      if (item.category === "support_chat" && !item.read_at &&
-          Date.parse(item.created_at ?? "") >= listeningSince.current) messageSound.play(item.id);
+      if (!item.read_at && Date.parse(item.created_at ?? "") >= listeningSince.current - 60_000) announce(item);
     }
-  }, [isFetched, notificationCenter, messageSound.play]);
+  }, [isFetched, notificationCenter, announce]);
 
   useEffect(() => {
     if (!activeUser?.id) return;
@@ -199,7 +262,6 @@ export function TopbarNotificationsIcon({
       const echo = initEcho(token);
       if (!echo) return;
       const channelNames = getUserNotificationChannelNames(activeUser.id);
-      const seenNotificationIds = new Set<string>();
       channelNames.forEach((channelName) => echo.leave(channelName));
 
       const handleNotification = (payload: IncomingNotificationPayload) => {
@@ -210,11 +272,9 @@ export function TopbarNotificationsIcon({
           });
           return;
         }
-        if (seenNotificationIds.has(incoming.id)) {
-          return;
-        }
-        seenNotificationIds.add(incoming.id);
-        if (incoming.category === "support_chat") messageSound.play(incoming.id);
+        if (observed.current?.has(incoming.id)) return;
+        observed.current?.add(incoming.id);
+        announce(incoming);
 
         // Only patch the cache after the first server fetch so login badge stays accurate.
         queryClient.setQueryData<NotificationCenterResponse | undefined>(
@@ -246,49 +306,18 @@ export function TopbarNotificationsIcon({
           },
         );
 
-        const isWorkflowPage = pathname.startsWith(
-          "/dashboard/workflow/approvals",
-        );
-
-        if (
-          incoming.category === "chat" ||
-          incoming.category === "mail" ||
-          (incoming.category === "workflow" && isWorkflowPage)
-        ) {
-          // List/count only — chat/mail/workflow pages toast themselves.
-        } else if (incoming.category === "backup") {
-          toast.success(incoming.title || "Backup Completed", {
-            description: incoming.body,
-            action: {
-              label: "View",
-              onClick: () => router.push(notificationDetailPath(incoming.id)),
-            },
-          });
-        } else if (incoming.category === "backup_failed") {
-          toast.error(incoming.title || "Backup Failed", {
-            description: incoming.body,
-            action: {
-              label: "View",
-              onClick: () => router.push(notificationDetailPath(incoming.id)),
-            },
-          });
-        } else {
-          toast.info(incoming.title || "New notification", {
-            description: incoming.body,
-            action: {
-              label: "View",
-              onClick: () => router.push(notificationDetailPath(incoming.id)),
-            },
-          });
-        }
-
         queryClient.invalidateQueries({
           queryKey: ["dashboard-notifications"],
         });
       };
 
       channelNames.forEach((channelName) => {
-        echo.private(channelName).notification(handleNotification);
+        echo
+          .private(channelName)
+          .notification(handleNotification)
+          .listen(".NotificationsSettled", (event: { ids: string[]; unread_count: number }) => {
+            applyReadState(event.unread_count, event.ids);
+          });
       });
 
       return () => {
@@ -297,26 +326,7 @@ export function TopbarNotificationsIcon({
     } catch (error) {
       console.log("Echo notification initialization failed", error);
     }
-  }, [activeUser?.id, queryClient, pathname, router, messageSound.play]);
-
-  const applyReadState = (unread_count: number, removedIds: string[]) => {
-    queryClient.setQueryData<NotificationCenterResponse | undefined>(
-      ["dashboard-notifications"],
-      (current) => {
-        if (!current) return current;
-
-        return {
-          data: {
-            unread_count,
-            notifications: current.data.notifications.filter(
-              (item) => !removedIds.includes(item.id),
-            ),
-          },
-        };
-      },
-    );
-    queryClient.invalidateQueries({ queryKey: ["notifications-list"] });
-  };
+  }, [activeUser?.id, queryClient, announce, applyReadState]);
 
   const markAsRead = async (notificationId: string) => {
     try {
@@ -403,17 +413,23 @@ export function TopbarNotificationsIcon({
         </div>
 
         <div className="flex items-center justify-between gap-2 border-b px-4 py-1">
-          <span className="text-xs text-muted-foreground">Support message sounds</span>
+          <span className="text-xs text-muted-foreground">Sound for new notifications</span>
           <button
             type="button"
             onClick={messageSound.toggle}
-            aria-label={messageSound.enabled ? "Mute support message sounds" : "Enable support message sounds"}
-            title={messageSound.enabled ? "Mute support message sounds" : "Enable support message sounds"}
+            aria-label={messageSound.enabled ? "Turn notification sound off" : "Turn notification sound on"}
+            title={messageSound.enabled ? "Turn notification sound off" : "Turn notification sound on"}
             className="flex h-11 w-11 items-center justify-center rounded-md bg-white text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 dark:focus-visible:outline-sky-300"
           >
             {messageSound.enabled ? <Volume2 className="h-5 w-5" aria-hidden="true" /> : <VolumeX className="h-5 w-5" aria-hidden="true" />}
           </button>
         </div>
+        {desktop === "default" ? (
+          <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
+            <span className="text-xs text-muted-foreground">Also show them when Hive is in the background</span>
+            <Button type="button" size="sm" variant="outline" className="h-11" onClick={() => void requestDesktopNotifications().then(setDesktop)}>Turn on</Button>
+          </div>
+        ) : null}
         <div className="flex max-h-[360px] flex-col overflow-y-auto">
           {isLoading ? (
             <div className="flex justify-center items-center py-8 text-muted-foreground">
