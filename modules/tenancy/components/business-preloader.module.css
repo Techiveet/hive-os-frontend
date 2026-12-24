@@ -1,5 +1,6 @@
 .screen { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(1.25rem, 5vh, 2.75rem); padding: 1.5rem; overflow: hidden; background: var(--ground); color: var(--ink) }
-.scene { width: min(68vw, 46vh, 20rem); height: auto; overflow: visible }
+.scene { height: auto; overflow: visible }
+.full { width: min(68vw, 46vh, 20rem) }
 .name { max-width: min(90vw, 34rem); font-family: var(--font-space), var(--font-inter), ui-sans-serif, sans-serif; font-size: clamp(1.5rem, 6vw, 2.5rem); font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; text-align: center; text-wrap: balance; overflow-wrap: anywhere }
 
 .dining { --ground: #4a0f1c; --ink: #ffe9cf; --a: #f2b65a; --b: #7d1f31 }
@@ -42,6 +43,11 @@
 .grow { transform-origin: bottom !important; animation: grow 3.6s ease-out infinite both }
 .leaf { transform-origin: left bottom !important; animation: grow 3.6s ease-out infinite both }
 .leafLeft { transform-origin: right bottom !important; animation: grow 3.6s ease-out infinite both }
+
+/* A finished frame, for small pictures that must not all move at once. */
+.still * { animation: none !important }
+.still .steam { opacity: 0 }
+.still .bar:nth-child(odd) { transform: scaleY(0.6) }
 
 @keyframes lift { 0%, 18%, 100% { transform: none } 45%, 78% { transform: translateY(-26px) rotate(-7deg) } }
 @keyframes steam { 0%, 30%, 100% { opacity: 0; transform: translateY(8px) } 55% { opacity: 0.9 } 80% { opacity: 0; transform: translateY(-14px) } }

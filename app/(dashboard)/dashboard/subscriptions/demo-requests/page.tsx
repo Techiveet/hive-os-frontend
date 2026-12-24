@@ -30,7 +30,7 @@ import {
   updateDemoRequest,
 } from "@/modules/subscription/api";
 import { DemoScopeSelector } from "@/modules/subscription/components/demo-scope-selector";
-import type { SignupCatalogModule } from "@/modules/subscription/components/signup-catalog-selector";
+import type { SignupCatalogModule } from "@/modules/subscription/onboarding/types";
 
 type DemoRequest = {
   id: number;

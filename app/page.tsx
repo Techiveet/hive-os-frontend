@@ -39,7 +39,7 @@ import { LandingMetrics } from "@/modules/landing/components/landing-metrics";
 import { ErpSubdomainChecker } from "@/modules/landing/components/erp-subdomain-checker";
 import { HiveBeacon, HiveLockup, HiveMark } from "@/modules/landing/components/hive-mark";
 import { AnnualPrice } from "@/modules/subscription/components/annual-price";
-import type { SignupCatalogModule } from "@/modules/subscription/components/signup-catalog-selector";
+import type { SignupCatalogModule } from "@/modules/subscription/onboarding/types";
 import { Reveal, RevealGroup, RevealItem, SpotlightCard } from "@/modules/landing/components/reveal";
 import {
   Eyebrow,

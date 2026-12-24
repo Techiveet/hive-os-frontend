@@ -29,7 +29,7 @@ jobs:
         run: npx tsx --test tests/query-client-ssr.test.ts
 
       - name: Workspace opening screen and landing choice
-        run: npx tsx --test tests/tenant-boot.test.ts
+        run: npx tsx --test tests/tenant-boot.test.ts tests/signup-onboarding.test.ts
 
       - name: Hikvision registration regression
         run: npx tsx tests/attendance/hikvision-registration.test.ts
