@@ -290,9 +290,6 @@ export function canDownloadInventoryDocumentPdf(type: string): boolean {
   return inventoryPdfResources.has(type);
 }
 
-export async function fetchInventoryDocumentPdf(id: number, type: string): Promise<Blob> {
-  const resource = inventoryPdfResources.get(type);
-  if (!resource) throw new Error("This document type has no PDF format.");
-  const response = await api.get<Blob>(`/inventory/exports/${resource}/${id}/pdf`, { responseType: "blob" });
-  return response.data;
+export function inventoryDocumentPdfPath(id: number, type: string): string {
+  return `/inventory/exports/${inventoryPdfResources.get(type)}/${id}/pdf`;
 }

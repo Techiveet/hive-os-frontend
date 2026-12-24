@@ -1,4 +1,4 @@
-import { Barcode, Boxes, ClipboardCheck, Coins, Gauge, Layers, LayoutDashboard, Link2, PackageSearch, Route, Scale, Shapes, SlidersHorizontal, Tags, Truck } from "lucide-react";
+import { Barcode, Boxes, ChartColumn, ClipboardCheck, Coins, Gauge, Layers, LayoutDashboard, Link2, PackageSearch, ReceiptText, Route, Scale, Shapes, SlidersHorizontal, Tags, Truck } from "lucide-react";
 import type { FrontendModuleDefinition } from "@/modules/types";
 
 export const inventoryModule: FrontendModuleDefinition = {
@@ -16,6 +16,8 @@ export const inventoryModule: FrontendModuleDefinition = {
     "/dashboard/inventory/inventory",
     "/dashboard/inventory/qa",
     "/dashboard/inventory/documents",
+    "/dashboard/inventory/store",
+    "/dashboard/inventory/reports",
     "/dashboard/inventory/serials",
     "/dashboard/inventory/batches",
     "/dashboard/inventory/valuation",
@@ -46,6 +48,26 @@ export const inventoryModule: FrontendModuleDefinition = {
       href: "/dashboard/inventory/overview",
       icon: Gauge,
       permissions: ["view_inventory", "manage_inventory", "view_finance"],
+      subscriptionSlug: "inventory_control",
+      placement: "primary",
+    },
+    {
+      moduleId: "inventory",
+      translationKey: "nav.inventory_store",
+      fallbackLabel: "Store Vouchers",
+      href: "/dashboard/inventory/store",
+      icon: ReceiptText,
+      permissions: ["view_inventory", "manage_inventory", "manage_store_vouchers", "approve_store_vouchers", "request_store_goods"],
+      subscriptionSlug: "inventory_control",
+      placement: "primary",
+    },
+    {
+      moduleId: "inventory",
+      translationKey: "nav.inventory_store_reports",
+      fallbackLabel: "Stock Reports",
+      href: "/dashboard/inventory/reports",
+      icon: ChartColumn,
+      permissions: ["view_inventory", "manage_inventory"],
       subscriptionSlug: "inventory_control",
       placement: "primary",
     },

@@ -7,6 +7,8 @@ export const documentKinds = {
   payslips: "Payslips",
   payroll_reports: "Payroll sheets and declarations",
   attendance_reports: "Attendance reports",
+  store_documents: "Store vouchers and stock papers",
+  inventory_reports: "Stock reports",
 } as const;
 
 export type DocumentKind = keyof typeof documentKinds;

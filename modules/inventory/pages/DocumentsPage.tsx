@@ -3,6 +3,7 @@
 import { SourceLetterLink } from "@/modules/document-management/source-letter-link";
 
 import * as React from "react";
+import { usePermissions } from "@/hooks/use-permissions";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -19,7 +20,7 @@ import { toast } from "sonner";
 import { useTranslation } from "@/store/use-translation";
 
 import { DataTable, type DataTableQuery } from "@/components/datatable/data-table";
-import { PdfDocumentButton } from "@/components/documents/pdf-document-button";
+import { PrintDocumentButton } from "@/modules/shared/documents/print-document-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -43,7 +44,7 @@ import {
 import {
   canDownloadInventoryDocumentPdf,
   fetchInventoryDocument,
-  fetchInventoryDocumentPdf,
+  inventoryDocumentPdfPath,
   fetchInventoryDocuments,
   runInventoryDocumentAction,
 } from "@/modules/inventory/api";
@@ -183,6 +184,7 @@ function formatTypeLabel(type: string) {
 }
 
 export default function InventoryDocumentsPage() {
+  const { hasAnyPermission } = usePermissions();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [tableQuery, setTableQuery] = React.useState<TableQueryState>(DEFAULT_QUERY);
@@ -466,11 +468,12 @@ export default function InventoryDocumentsPage() {
               {detail ? (
                 <div className="flex flex-wrap items-center gap-2">
                   {canDownloadInventoryDocumentPdf(detail.type) ? (
-                    <PdfDocumentButton
+                    <PrintDocumentButton
+                      kind="store_documents"
+                      path={inventoryDocumentPdfPath(detail.id, detail.type)}
                       filename={`${detail.document_number}.pdf`}
                       label={t("inventory.docs.download_pdf", "Download PDF")}
-                      loadPdf={() => fetchInventoryDocumentPdf(detail.id, detail.type)}
-                      errorMessage={t("inventory.docs.pdf_error", "Could not download the inventory document PDF.")}
+                      canSeal={hasAnyPermission(["manage_inventory"])}
                     />
                   ) : null}
                   {detailWaiting ? (
