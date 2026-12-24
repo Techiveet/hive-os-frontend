@@ -54,7 +54,7 @@ export function ReportView({ report }: { report: ShiftReport }) {
       <section className="space-y-2"><h3 className="font-semibold">Payments</h3>
         {report.payments.length || report.tables ? <Rows rows={[...report.payments.map((row): [string, string] => [`${name(row.method)} (${row.count})`, money(row.amount)]), ...(report.tables ? [[`Tables (${report.tables.orders})`, money(report.tables.total)] as [string, string]] : [])]} /> : <p className="text-sm text-muted-foreground">Nothing sold yet.</p>}</section>
       <section className="space-y-2"><h3 className="font-semibold">Cash in the drawer</h3>
-        <Rows rows={[["At the start", money(cash.float)], ["Cash sales", money(cash.sales)], ...(report.tables ? [["Cash from tables", money(cash.tables)] as [string, string]] : []), ["Put in", money(cash.in)], ["Paid out", money(-cash.out)], ["Taken to the bank", money(-cash.drop)], ["Should be there", money(cash.expected), true], ...(cash.counted === null ? [] : [["Counted", money(cash.counted)], ["Difference", money(cash.difference)]] as [string, string][])]} />
+        <Rows rows={[["At the start", money(cash.float)], ["Cash sales", money(cash.sales)], ...(report.tables ? [["Cash from tables", money(cash.tables)] as [string, string]] : []), ["Put in", money(cash.in)], ["Paid out", money(cash.out ? -cash.out : 0)], ["Taken to the bank", money(cash.drop ? -cash.drop : 0)], ["Should be there", money(cash.expected), true], ...(cash.counted === null ? [] : [["Counted", money(cash.counted)], ["Difference", money(cash.difference)]] as [string, string][])]} />
         {cash.reason ? <p className="text-sm">Reason: {cash.reason}</p> : null}</section>
     </div>
   );

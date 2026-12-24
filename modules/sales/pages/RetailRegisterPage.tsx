@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { WifiOff } from "lucide-react";
+import { Maximize2, Minimize2, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/errors";
@@ -37,12 +38,17 @@ export default function RetailRegisterPage() {
   }, [client]);
   const queue = useSending(sent);
   const data = options.data;
+  // While selling, the till has the whole screen; the rest of the system is one press away.
+  const [menu, setMenu] = useState(false), whole = Boolean(data?.shift) && !menu;
 
-  return (
-    <main className="mx-auto w-full max-w-[110rem] space-y-4 p-4 sm:p-6">
+  const till = (
+    <main className={cn("w-full space-y-4 p-4 sm:p-6", whole ? "fixed inset-0 z-50 overflow-y-auto bg-background sm:py-4" : "mx-auto max-w-[110rem]", whole && !online && "pt-24 sm:pt-24")}>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div><h1 className="text-2xl font-semibold">Point of sale</h1>{data?.shift ? <p className="text-sm text-muted-foreground">{data.shift.register.name}, {data.cashier.name}</p> : null}</div>
+        <div className="flex max-w-full items-center gap-2">
         {data ? <nav aria-label="Point of sale" className="flex max-w-full gap-1 overflow-x-auto rounded-lg border bg-card p-1">{(Object.entries(views) as [View, string][]).filter(([key]) => key !== "setup" || data.can_manage).map(([key, name]) => <button key={key} type="button" aria-current={view === key ? "page" : undefined} className={cn("min-h-11 shrink-0 rounded-md px-4 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary", view === key && "bg-primary text-primary-foreground hover:bg-primary")} onClick={() => router.push(`/dashboard/sales/register${key === "sell" ? "" : `?view=${key}`}`)}>{name}{key === "shifts" && data.waiting ? ` (${data.waiting})` : ""}</button>)}</nav> : null}
+        {data?.shift ? <Button variant="outline" size="icon" className="size-11 shrink-0" aria-label={whole ? "Show the menu of the system" : "Use the whole screen"} title={whole ? "Show the menu of the system" : "Use the whole screen"} onClick={() => setMenu(whole)}>{whole ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}</Button> : null}
+        </div>
       </header>
       {!online || queue.waiting ? <p role="status" className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted px-4 py-2 text-sm"><WifiOff className="size-4" aria-hidden="true" /><span className="flex-1">{online ? "" : "No connection. You can go on selling for cash, card, Telebirr and bank. "}{queue.waiting ? `${queue.waiting} sale(s) wait on this device.` : ""}</span>{online && queue.waiting ? <Button size="sm" variant="outline" className="h-11" onClick={() => void queue.go()}>Send now</Button> : null}</p> : null}
       <Problem>{queue.problem}</Problem>
@@ -56,4 +62,5 @@ export default function RetailRegisterPage() {
                 : data.can_manage ? <Setup options={data} /> : <p>No till is set up yet. Ask a manager to add one.</p> : null}
     </main>
   );
+  return whole ? createPortal(till, document.body) : till;
 }

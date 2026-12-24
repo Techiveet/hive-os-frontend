@@ -83,7 +83,7 @@ export function Sell({ options, shift }: { options: Options; shift: Shift }) {
     const weighed = /^2\d{12}$/.test(code) ? (all.data ?? []).find((one) => one.barcode === code.slice(0, 7) && one.measured) : undefined;
     if (weighed) { put(weighed, Number(code.slice(7, 12)) / 1000); setText(""); } else if (products.length === 1) { put(products[0], 1); setText(""); } else setError("Nothing has this barcode.");
   }
-  function empty() { setLines([]); setWhole(""); setCustomer(register.customer_id); setHeld(undefined); setEditing(null); setCartShown(false); setNotice(""); setError(""); }
+  function empty() { setLines([]); setText(""); setWhole(""); setCustomer(register.customer_id); setHeld(undefined); setEditing(null); setCartShown(false); setNotice(""); setError(""); }
   async function hold(event: FormEvent) {
     event.preventDefault();
     try { await pos.hold(label.trim(), { lines, customer, discount }); if (held) await pos.dropHeld(held).catch(() => undefined); empty(); setLabel(""); setOpen(null); void heldSales.refetch(); } catch (failure) { setError(getErrorMessage(failure, "The sale could not be kept.")); }
@@ -130,7 +130,7 @@ export function Sell({ options, shift }: { options: Options; shift: Shift }) {
         {products.length > 120 ? <p className="text-sm text-muted-foreground">Showing 120 of {products.length}. Type a name to find the others.</p> : null}
       </section>
 
-      <section aria-label="This sale" className={cn("flex min-w-0 flex-col rounded-xl border bg-card lg:sticky lg:top-20 lg:max-h-[calc(100dvh-7rem)]", !cartShown && "max-lg:hidden")}>
+      <section aria-label="This sale" className={cn("flex min-w-0 flex-col rounded-xl border bg-card lg:sticky lg:top-0 lg:max-h-[calc(100dvh-7rem)]", !cartShown && "max-lg:hidden")}>
         <header className="flex items-center gap-2 border-b p-3">
           <Button type="button" size="icon" variant="ghost" className="size-11 lg:hidden" aria-label="Back to the products" onClick={() => setCartShown(false)}><ArrowLeft aria-hidden="true" /></Button>
           <NativeSelect aria-label="Customer" className="h-11 w-full" value={customer} onChange={(event) => setCustomer(Number(event.target.value))} disabled={!online}>
@@ -179,7 +179,7 @@ export function Sell({ options, shift }: { options: Options; shift: Shift }) {
       </section>
 
       {!cartShown ? (
-        <div className="sticky bottom-0 z-20 -mx-4 border-t bg-background p-3 lg:hidden">
+        <div className="sticky -bottom-4 z-20 -mx-4 border-t bg-background p-3 pr-20 sm:-bottom-6 lg:hidden">
           <Button type="button" className="h-14 w-full justify-between text-lg tabular-nums" onClick={() => setCartShown(true)}><span className="flex items-center gap-2"><ShoppingCart aria-hidden="true" />{lines.length ? `${plain(count)} item${count === 1 ? "" : "s"}` : "Nothing yet"}</span>{money(sum.total)}</Button>
         </div>
       ) : null}
