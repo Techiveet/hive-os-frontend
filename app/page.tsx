@@ -92,10 +92,6 @@ const LandingSecurity = dynamic(
   () => import("@/modules/landing/components/landing-security").then((m) => m.LandingSecurity),
   { ssr: false, loading: SectionSkeleton },
 );
-const LandingProof = dynamic(
-  () => import("@/modules/landing/components/landing-proof").then((m) => m.LandingProof),
-  { ssr: false, loading: SectionSkeleton },
-);
 const LandingCompare = dynamic(
   () => import("@/modules/landing/components/landing-compare").then((m) => m.LandingCompare),
   { ssr: false, loading: SectionSkeleton },
@@ -1422,11 +1418,6 @@ function LandingUI({
         <LandingSecurity />
       </DeferUntilVisible>
 
-      {/* --- CUSTOMER PROOF --- */}
-      <DeferUntilVisible id="proof" minHeight="32rem">
-        <LandingProof />
-      </DeferUntilVisible>
-
       {/* --- POSITIONING TABLE --- */}
       {!initialIsTenant && (
         <DeferUntilVisible id="compare" minHeight="36rem">
@@ -1973,7 +1964,6 @@ function LandingUI({
               { label: t("landing.footer.sales", "Contact Sales"), href: "/request-demo" },
               { label: t("landing.nav.demo", "Request a demo"), href: "/request-demo" },
               { label: t("landing.nav.faq", "FAQ"), section: "faq" },
-              { label: t("landing.nav.proof", "Customer outcomes"), section: "proof" },
             ]}
             onSection={scrollToSection}
           />

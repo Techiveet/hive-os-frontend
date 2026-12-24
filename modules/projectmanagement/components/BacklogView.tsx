@@ -37,9 +37,10 @@ interface BacklogViewProps {
   project: Project;
   tasks: Task[];
   onTaskClick: (task: Task) => void;
+  onAddTask: () => void;
 }
 
-export function BacklogView({ project, tasks, onTaskClick }: BacklogViewProps) {
+export function BacklogView({ project, tasks, onTaskClick, onAddTask }: BacklogViewProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [expandedSprints, setExpandedSprints] = useState<Record<string, boolean>>({ backlog: true });
@@ -147,7 +148,15 @@ export function BacklogView({ project, tasks, onTaskClick }: BacklogViewProps) {
               </Badge>
             </div>
             <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" className="h-8 gap-2 font-bold text-[11px] uppercase tracking-widest hover:bg-background shadow-sm border border-transparent hover:border-border/40">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={(event) => {
+                  // The header around it opens and closes the list.
+                  event.stopPropagation();
+                  onAddTask();
+                }}
+                className="h-8 gap-2 font-bold text-[11px] uppercase tracking-widest hover:bg-background shadow-sm border border-transparent hover:border-border/40">
                 <Plus className="h-3.5 w-3.5" />
                 Quick Add
               </Button>

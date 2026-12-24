@@ -4,7 +4,7 @@ import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { Column, Task } from "../types";
 import { KanbanTask } from "./KanbanTask";
 import { Button } from "@/components/ui/button";
-import { Plus, MoreHorizontal } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useTranslation } from "@/store/use-translation";
 
 interface KanbanColumnProps {
@@ -41,9 +41,6 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({ column, tasks, onAdd
             {tasks.length}
           </span>
         </div>
-        <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground">
-          <MoreHorizontal className="h-4 w-4" />
-        </Button>
       </div>
 
       <div 

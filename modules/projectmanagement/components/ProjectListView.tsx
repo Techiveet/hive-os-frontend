@@ -11,8 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Task } from "../types";
 import { format } from "date-fns";
-import { MoreHorizontal, Calendar, AlertCircle } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Calendar, AlertCircle } from "lucide-react";
 import { GitStatusBadge } from "./GitStatusBadge";
 import { useUser } from "@/hooks/use-user";
 import { cn } from "@/lib/utils";
@@ -134,11 +133,7 @@ export const ProjectListView: React.FC<ProjectListViewProps> = ({ tasks, onTaskC
                     </span>
                   </div>
                 </TableCell>
-                <TableCell className="text-right">
-                  <Button variant="ghost" size="icon" className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <MoreHorizontal className="h-4 w-4" />
-                  </Button>
-                </TableCell>
+                <TableCell />
               </TableRow>
             ))
           )}

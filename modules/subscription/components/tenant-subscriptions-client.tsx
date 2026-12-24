@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   BadgeCheck, Check, Clock3, CreditCard, ExternalLink,
   HardDrive, Layers, Loader2, Mail, Rocket, ShieldCheck,
-  Sparkles, Star, WandSparkles, Zap, ArrowRight, Crown,
+  Sparkles, Star, WandSparkles, Zap, Crown,
   Lock, ListChecks, Search, Filter, X, ChevronDown, ChevronUp,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -215,9 +215,9 @@ function PlanCard({
       ) : null}
 
       {isUpgrade && (
-        <Button size="sm" variant="outline" className={cn("mt-5 w-full rounded-xl text-xs font-bold gap-1.5 border-current/20 hover:bg-gradient-to-br hover:border-transparent transition-all", meta.color, `hover:${meta.bg}`)}>
-          Upgrade to {meta.label} <ArrowRight className="h-3.5 w-3.5" />
-        </Button>
+        <p className={cn("mt-5 text-center text-xs font-bold", meta.color)}>
+          Contact our team to move to {meta.label}
+        </p>
       )}
     </div>
   );

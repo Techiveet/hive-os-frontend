@@ -42,10 +42,14 @@ const automationSchema = z.object({
 
 type AutomationFormValues = z.infer<typeof automationSchema>;
 
+export type AutomationRule = AutomationFormValues & { id: number };
+
 interface CreateAutomationModalProps {
   isOpen: boolean;
   onClose: () => void;
   projectId: string;
+  /** The rule to change; without one, a new rule is made. */
+  automation?: AutomationRule | null;
 }
 
 const triggers = [
@@ -68,29 +72,31 @@ const actions = [
   { value: "change_status", label: "Move to specific column" },
 ];
 
-export function CreateAutomationModal({ isOpen, onClose, projectId }: CreateAutomationModalProps) {
+export function CreateAutomationModal({ isOpen, onClose, projectId, automation }: CreateAutomationModalProps) {
   const queryClient = useQueryClient();
   const form = useForm<AutomationFormValues>({
     resolver: zodResolver(automationSchema),
     defaultValues: {
-      name: "",
-      trigger: "",
-      action: "",
-      is_active: true,
+      name: automation?.name ?? "",
+      trigger: automation?.trigger ?? "",
+      action: automation?.action ?? "",
+      is_active: automation?.is_active ?? true,
     },
   });
 
   const createMutation = useMutation({
     mutationFn: (values: AutomationFormValues) => 
-      projectApi.createAutomation(projectId, values),
+      automation?.id
+        ? projectApi.updateAutomation(automation.id, values)
+        : projectApi.createAutomation(projectId, values),
     onSuccess: () => {
-      toast.success("Automation created successfully");
+      toast.success(automation ? "Automation updated" : "Automation created successfully");
       queryClient.invalidateQueries({ queryKey: ["project-automations", projectId] });
       form.reset();
       onClose();
     },
     onError: (error: any) => {
-      toast.error(error.message || "Failed to create automation");
+      toast.error(error.message || "The automation could not be saved");
     },
   });
 
@@ -106,7 +112,7 @@ export function CreateAutomationModal({ isOpen, onClose, projectId }: CreateAuto
             <div className="p-2 rounded-xl bg-primary/10 text-primary">
               <Zap className="h-5 w-5" />
             </div>
-            <DialogTitle className="text-xl font-bold">New Automation</DialogTitle>
+            <DialogTitle className="text-xl font-bold">{automation ? "Edit automation" : "New automation"}</DialogTitle>
           </div>
         </DialogHeader>
 
@@ -182,10 +188,10 @@ export function CreateAutomationModal({ isOpen, onClose, projectId }: CreateAuto
                 {createMutation.isPending ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Creating...
+                    Saving...
                   </>
                 ) : (
-                  "Activate Rule"
+                  automation ? "Save changes" : "Activate Rule"
                 )}
               </Button>
             </DialogFooter>
