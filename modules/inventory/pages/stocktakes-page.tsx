@@ -179,7 +179,7 @@ export default function StocktakesPage() {
         <div>
           <h1 className="text-3xl font-black tracking-tight">{t("inventory.stocktake.title", "Stocktakes")}</h1>
           <p className="text-sm text-muted-foreground">
-            {t("inventory.stocktake.subtitle", "Physical and cycle counts. Snapshots and variances are computed by the backend.")}
+            {t("inventory.stocktake.subtitle", "Physical and cycle counts. Compare what is on the shelves with the books.")}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -236,7 +236,7 @@ export default function StocktakesPage() {
           <DialogHeader>
             <DialogTitle>{t("inventory.stocktake.create_title", "New Stocktake")}</DialogTitle>
             <DialogDescription>
-              {t("inventory.stocktake.create_desc", "Create a count, then generate the snapshot. Expected quantities are captured by the backend.")}
+              {t("inventory.stocktake.create_desc", "Create a count, then generate the snapshot. The quantities in the books are kept as they are at that moment.")}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
