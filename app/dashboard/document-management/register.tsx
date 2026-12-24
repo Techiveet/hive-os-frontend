@@ -8,6 +8,7 @@ import { PdfDocumentButton } from "@/components/documents/pdf-document-button";
 import type { LetterField } from "@/modules/humanresources/letter-fields";
 import type { LetterArtworkSettings } from "@/modules/humanresources/letter-artwork";
 import { emptyLetterCorrespondence, LetterCorrespondenceFields, LetterDistribution, normalizeLetterCorrespondence, type LetterCorrespondence } from "@/modules/humanresources/letter-correspondence";
+import { DocumentSettings } from "@/modules/document-management/document-settings";
 import { LetterPdfAttachment } from "@/modules/document-management/letter-pdf-attachment";
 import {
   HrFormsPanel,
@@ -77,6 +78,8 @@ type Detail = Summary & {
   correspondence_details?: LetterCorrespondence;
   letter_design: LetterDesign | null;
   workflow_run_id: string | null;
+  document_kind: string | null;
+  waiting_for: string;
   dispatched_at: string | null;
   acknowledged_at: string | null;
   registered_pdf_sha256: string | null;
@@ -195,7 +198,7 @@ export function DocumentRegister({
   const review = hasPermission("review_document_register");
   const cache = useQueryClient();
   const [mode, setMode] = useState<
-    "register" | "record" | "editor" | "templates"
+    "register" | "record" | "editor" | "templates" | "settings"
   >(initialRecord ? "record" : "register");
   const [key, setKey] = useState<number | null>(initialRecord);
   const [version, setVersion] = useState(0);
@@ -429,6 +432,11 @@ export function DocumentRegister({
           {mode === "register" && (
             <Button variant="outline" onClick={() => changeMode("templates")}>
               Letter templates
+            </Button>
+          )}
+          {mode === "register" && (manage || hasPermission("manage_brand_settings")) && (
+            <Button variant="outline" onClick={() => changeMode("settings")}>
+              Document settings
             </Button>
           )}
           {manage && mode === "register" && (
@@ -916,6 +924,7 @@ export function DocumentRegister({
                 </code>
               </details>
             )}
+            {record.waiting_for && <p>Waiting for the signature of {record.waiting_for}.</p>}
             {record.workflow_run_id && (
               <p>
                 <Link
@@ -927,7 +936,7 @@ export function DocumentRegister({
               </p>
             )}
             {record.status === "draft" && manage && (
-              <p>Next step: submit this draft for review.</p>
+              <p>{record.document_kind ? "This document was returned. Correct it where it was made, then send it for signing again." : "Next step: submit this draft for review."}</p>
             )}
             {record.status === "approved" && manage && (
               <p>
@@ -971,7 +980,7 @@ export function DocumentRegister({
                   Download original PDF
                 </Button>
               )}
-              {manage && record.status === "draft" && (
+              {manage && record.status === "draft" && !record.document_kind && (
                 <Button
                   variant="outline"
                   disabled={busy}
@@ -1092,7 +1101,7 @@ export function DocumentRegister({
                 .filter((a) =>
                   a === "approve" || a === "return"
                     ? review && !record.workflow_run_id
-                    : manage,
+                    : manage && !(a === "submit" && record.document_kind),
                 )
                 .map((a) => (
                   <Button
@@ -1149,6 +1158,7 @@ export function DocumentRegister({
           </section>
         </>
       )}
+      {mode === "settings" && <DocumentSettings />}
       {mode === "templates" && (
         <section className={panel}>
           <h2 className="text-xl font-semibold">Letter templates</h2>

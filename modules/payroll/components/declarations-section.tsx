@@ -41,7 +41,7 @@ export function DeclarationsSection({ months, canManage }: { months: PayMonth[];
         <p className="text-sm text-muted-foreground">{chosen?.description}{result?.due_on ? <strong className="text-foreground"> Due by {result.due_on}.</strong> : null}</p>
         {canManage ? <div className="flex gap-2">{(["xlsx", "pdf", "csv"] as const).map((format) => <Button key={format} size="sm" variant="outline" disabled={!result?.rows.length} onClick={() => format === "pdf" ? setPrinting(true) : void payrollDownload(`/statutory/${report}/export?from=${from}&to=${to}&format=${format}`, `${report}.${format}`).catch((error: Error) => toast.error(error.message))}><Download aria-hidden="true" />{{ xlsx: "Excel", pdf: "PDF", csv: "CSV" }[format]}</Button>)}</div> : null}
       </div>
-      {printing ? <PrintDocumentDialog path={`/payroll/statutory/${report}/export`} params={{ from, to, format: "pdf" }} filename={`${report}.pdf`} canSeal={canManage} onClose={() => setPrinting(false)} /> : null}
+      {printing ? <PrintDocumentDialog kind="payroll_reports" path={`/payroll/statutory/${report}/export`} params={{ from, to, format: "pdf" }} filename={`${report}.pdf`} canSeal={canManage} onClose={() => setPrinting(false)} /> : null}
       {result?.drafts ? <p className="rounded-lg border border-destructive/40 p-3 text-sm">{result.drafts} payslips of this period are still drafts and are not in this list. Approve them first.</p> : null}
       {data.isError ? <p role="alert" className="text-sm text-destructive">{data.error.message}</p> : null}
       {valid ? <PayTable<Cell[]>

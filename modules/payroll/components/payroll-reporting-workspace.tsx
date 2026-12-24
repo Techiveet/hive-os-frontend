@@ -317,7 +317,7 @@ export function PayrollReportingWorkspace() {
       aria-labelledby="payroll-reports-title"
       className="space-y-6 p-4 sm:p-6 lg:p-8"
     >
-      {printing ? <PrintDocumentDialog path={`/payroll/reports/${report}/export?${printQuery(queryString)}`} filename={`${report}-report.pdf`} canSeal={hasAnyPermission(["manage_payroll"])} onClose={() => setPrinting(false)} /> : null}
+      {printing ? <PrintDocumentDialog kind="payroll_reports" path={`/payroll/reports/${report}/export?${printQuery(queryString)}`} filename={`${report}-report.pdf`} canSeal={hasAnyPermission(["manage_payroll"])} onClose={() => setPrinting(false)} /> : null}
       <header className="overflow-hidden rounded-3xl border border-slate-500 bg-slate-950 px-5 py-7 text-white shadow-xl sm:px-8 dark:border-slate-400">
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-end">
           <div>

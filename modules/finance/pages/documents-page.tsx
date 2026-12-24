@@ -290,7 +290,7 @@ export default function FinanceDocumentsPage({ group }: { group: "sales" | "purc
       <ApplyDialog key={`apply-${applying?.id}`} document={applying} busy={extra.isPending} onOpenChange={(next) => { if (!next) setApplying(null); }} onSubmit={(allocations) => { if (applying) extra.mutate({ task: () => financeApi.applyDocument(applying.id, allocations), done: (made) => `${made.number} was used.` }); }} />
       <EinvoiceDialog key={`irn-${registering?.id}`} document={registering} busy={extra.isPending} onOpenChange={(next) => { if (!next) setRegistering(null); }} onSubmit={(payload) => { if (registering) extra.mutate({ task: () => financeOperationsApi.registerEinvoice(registering.id, payload), done: () => "E-invoice numbers saved." }); }} />
 
-      {printing ? <PrintDocumentDialog path={`/finance/documents/${printing.id}/pdf`} filename={`${printing.number}.pdf`} canSeal={canManage} sealNote={printing.status === "draft" ? "A draft cannot be stamped. Approve it first." : printing.status === "voided" ? "A voided document cannot be stamped." : undefined} onClose={() => setPrinting(null)} /> : null}
+      {printing ? <PrintDocumentDialog kind={["sales_quote", "sales_order", "sales_invoice", "customer_receipt", "credit_note"].includes(printing.type) ? "sales" : "purchases"} path={`/finance/documents/${printing.id}/pdf`} filename={`${printing.number}.pdf`} canSeal={canManage} sealNote={printing.status === "draft" ? "A draft cannot be stamped. Approve it first." : printing.status === "voided" ? "A voided document cannot be stamped." : undefined} onClose={() => setPrinting(null)} /> : null}
 
       {/* Details dialog */}
       <Dialog

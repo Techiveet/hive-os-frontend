@@ -102,7 +102,7 @@ export default function FinanceReportsPage() {
         <Card><CardHeader><CardTitle><h2 className="text-base font-semibold">{reportLabel}</h2></CardTitle><CardDescription>Generated {new Date(query.data.generated_at).toLocaleString()}.</CardDescription></CardHeader><CardContent>{columns.length ? <FinanceTable<Record<string, unknown>> caption={`${reportLabel} rows for the selected reporting period.`} rows={query.data.rows.map((row, index) => ({ ...row, __row: index }))} getKey={(row) => String(row.__row)} columns={columns} /> : <p className="text-sm text-muted-foreground">No report rows matched this period.</p>}</CardContent></Card>
       </>
     )}
-    {printing ? <PrintDocumentDialog path={`/finance/reports/${report}/export/pdf`} params={reportParams} filename={`${report}.pdf`} canSeal={hasAnyPermission(["manage_finance"])} onClose={() => setPrinting(false)} /> : null}
+    {printing ? <PrintDocumentDialog kind="finance_reports" path={`/finance/reports/${report}/export/pdf`} params={reportParams} filename={`${report}.pdf`} canSeal={hasAnyPermission(["manage_finance"])} onClose={() => setPrinting(false)} /> : null}
   </FinanceShell>;
 }
 
