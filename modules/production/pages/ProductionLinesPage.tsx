@@ -412,7 +412,7 @@ export default function ProductionLinesPage() {
         header: t("production.lines.rated_speed", "Rated speed"),
         cell: ({ row }) => (
           <span className="text-sm tabular-nums font-semibold">
-            {Number(row.original.rated_speed_bph).toLocaleString()} {t("production.lines.bph", "bph")}
+            {Number(row.original.rated_speed_bph).toLocaleString()} an hour
           </span>
         ),
       },
@@ -438,10 +438,12 @@ export default function ProductionLinesPage() {
         ),
       },
       {
-        accessorKey: "commissioned_on",
-        header: t("production.lines.commissioned", "Commissioned"),
+        id: "hour_cost",
+        header: "Cost of one hour",
         cell: ({ row }) => (
-          <span className="text-xs tabular-nums">{row.original.commissioned_on ?? "—"}</span>
+          <span className="text-sm tabular-nums">
+            ETB {(Number(row.original.labour_rate ?? 0) + Number(row.original.machine_rate ?? 0) + Number(row.original.overhead_rate ?? 0)).toLocaleString()}
+          </span>
         ),
       },
       {
@@ -471,17 +473,18 @@ export default function ProductionLinesPage() {
           const line = row.original;
           return (
             <div className="flex items-center gap-1">
-              <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => setInspectId(line.id)}>
+              <Button variant="ghost" size="sm" aria-label={`Show ${line.name}`} className="h-8 w-8 p-0" onClick={() => setInspectId(line.id)}>
                 <Eye className="h-3.5 w-3.5" />
               </Button>
               {canManage ? (
                 <>
-                  <Button variant="outline" size="sm" className="h-8 w-8 p-0" onClick={() => openEdit(line)}>
+                  <Button variant="outline" size="sm" aria-label={`Change ${line.name}`} className="h-8 w-8 p-0" onClick={() => openEdit(line)}>
                     <Pencil className="h-3.5 w-3.5" />
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
+                    aria-label={`Delete ${line.name}`}
                     className="h-8 w-8 p-0 text-destructive"
                     onClick={() => setDeleteTarget(line)}
                   >
@@ -500,10 +503,10 @@ export default function ProductionLinesPage() {
   if (!canView) {
     return (
       <ProductionShell
-        title={t("production.lines.title", "Production lines")}
+        title={t("production.lines.title", "Work centres")}
         description={t(
           "production.lines.subtitle",
-          "The rated speed here is the denominator of the OEE performance factor.",
+          "Machines, lines and places of work, with their speed, hours and hourly cost.",
         )}
       >
         <ProductionError
@@ -521,10 +524,10 @@ export default function ProductionLinesPage() {
 
   return (
     <ProductionShell
-      title={t("production.lines.title", "Production lines")}
+      title={t("production.lines.title", "Work centres")}
       description={t(
         "production.lines.subtitle",
-        "Nameplate speed, supported formats, and default warehouses — the master data OEE and work orders depend on.",
+        "Machines, lines and places of work, with their speed, hours and hourly cost. Job cards and OEE are counted from them.",
       )}
       actions={
         <div className="flex flex-wrap gap-2">
@@ -535,7 +538,7 @@ export default function ProductionLinesPage() {
           {canManage ? (
             <Button type="button" onClick={openCreate}>
               <Plus className="mr-2 h-4 w-4" />
-              {t("production.lines.add_btn", "Add line")}
+              {t("production.lines.add_btn", "Add a work centre")}
             </Button>
           ) : null}
         </div>
@@ -554,7 +557,7 @@ export default function ProductionLinesPage() {
         />
         <ProductionMetricCard
           title={t("production.lines.nameplate_total", "Combined nameplate")}
-          value={`${nameplateTotal.toLocaleString()} ${t("production.lines.bph", "bph")}`}
+          value={`${nameplateTotal.toLocaleString()} an hour`}
           description={t("production.lines.nameplate_desc", "Sum of rated speed on active lines")}
         />
       </div>
@@ -659,7 +662,7 @@ export default function ProductionLinesPage() {
                 <div>
                   <dt className="text-muted-foreground">{t("production.lines.rated_speed", "Rated speed")}</dt>
                   <dd className="font-semibold tabular-nums">
-                    {Number(inspectLine.rated_speed_bph).toLocaleString()} {t("production.lines.bph", "bph")}
+                    {Number(inspectLine.rated_speed_bph).toLocaleString()} an hour
                   </dd>
                 </div>
                 <div>
@@ -805,8 +808,8 @@ function LineFormDialog({
         <DialogHeader>
           <DialogTitle>
             {form.id
-              ? t("production.lines.edit_title", "Edit production line")
-              : t("production.lines.create_title", "Add production line")}
+              ? t("production.lines.edit_title", "Change work centre")
+              : t("production.lines.create_title", "Add a work centre")}
           </DialogTitle>
           <DialogDescription>
             {t("production.lines.create_desc", "Describe the equipment as it runs, not as it was sold.")}

@@ -28,6 +28,12 @@ const sections: [string, string, string?][] = [
   ["Factory setup", "/dashboard/production/settings"],
 ];
 
+/** On a phone the row of screens is wider than the page: bring the open one into it. */
+const showActive = (link: HTMLAnchorElement | null) => {
+  const row = link?.closest("nav");
+  if (link && row) row.scrollLeft = link.offsetLeft - row.clientWidth / 2 + link.offsetWidth / 2;
+};
+
 export function ProductionShell({
   title,
   description,
@@ -54,7 +60,7 @@ export function ProductionShell({
           {actions ? <div className="relative flex shrink-0 flex-wrap gap-2">{actions}</div> : null}
         </div>
       </header>
-      <nav aria-label="Production sections" className="overflow-x-auto rounded-xl border bg-card p-1">
+      <nav aria-label="Production sections" className="relative overflow-x-auto rounded-xl border bg-card p-1">
         <div className="flex min-w-max gap-1 lg:min-w-0 lg:flex-wrap">
           {sections.filter(([, href, screen]) => !screen || !screens || screens.includes(screen) || pathname.startsWith(href)).map(([label, href]) => {
             const active =
@@ -66,6 +72,7 @@ export function ProductionShell({
                 key={href}
                 href={href}
                 aria-current={active ? "page" : undefined}
+                ref={active ? showActive : undefined}
                 className={cn(
                   "flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                   active
