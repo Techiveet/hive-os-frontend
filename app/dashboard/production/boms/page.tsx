@@ -1,7 +1,1 @@
-"use client";
-
-import BillsOfMaterialsPage from "@/modules/production/pages/BillsOfMaterialsPage";
-
-export default function Page() {
-  return <BillsOfMaterialsPage />;
-}
+export { default } from "@/modules/production/factory/recipes-page";

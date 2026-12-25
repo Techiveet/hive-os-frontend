@@ -25,6 +25,14 @@ export interface ProductionLine {
   output_warehouse_id?: number | null;
   component_warehouse_id?: number | null;
   commissioned_on?: string | null;
+  labour_rate?: number | string;
+  machine_rate?: number | string;
+  overhead_rate?: number | string;
+  crew_size?: number | string;
+  hours_per_day?: number | string;
+  days_per_week?: number | string;
+  efficiency_percent?: number | string;
+  service_asset_id?: number | null;
   is_active: boolean;
   notes?: string | null;
   metadata?: Record<string, unknown> | null;

@@ -10,6 +10,8 @@ export const documentKinds = {
   attendance_reports: "Attendance reports",
   store_documents: "Store vouchers and stock papers",
   inventory_reports: "Stock reports",
+  production_documents: "Production orders, job cards and quality certificates",
+  production_reports: "Production reports",
 } as const;
 
 export type DocumentKind = keyof typeof documentKinds;
