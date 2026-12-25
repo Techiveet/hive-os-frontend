@@ -43,17 +43,9 @@ export function ProductionShell({
   const screens = useFactory().data?.factory.screens;
   return (
     <section aria-labelledby="production-page-title" className="flex min-w-0 flex-col gap-6 pb-10">
-      <header className="relative overflow-hidden rounded-3xl border bg-[linear-gradient(135deg,hsl(var(--card))_15%,hsl(var(--primary)/0.09)_100%)] p-5 shadow-sm sm:p-7">
-        <div
-          aria-hidden="true"
-          className="absolute -right-16 -top-16 size-48 rounded-full bg-primary/10 blur-3xl"
-        />
+      <header className="relative overflow-hidden rounded-xl border bg-card p-5">
         <div className="relative flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <Factory aria-hidden="true" className="size-4 text-primary" />
-              <span>Production</span>
-            </div>
             <h1 id="production-page-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">
               {title}
             </h1>
@@ -63,7 +55,7 @@ export function ProductionShell({
         </div>
       </header>
       <nav aria-label="Production sections" className="overflow-x-auto rounded-xl border bg-card p-1">
-        <div className="flex min-w-max gap-1">
+        <div className="flex min-w-max gap-1 lg:min-w-0 lg:flex-wrap">
           {sections.filter(([, href, screen]) => !screen || !screens || screens.includes(screen) || pathname.startsWith(href)).map(([label, href]) => {
             const active =
               href === "/dashboard/production"

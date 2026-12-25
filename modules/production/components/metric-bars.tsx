@@ -37,12 +37,15 @@ export function MetricMeter({
   target,
   suffix = "%",
   hint,
+  empty = false,
 }: {
   label: string;
   value: number;
   target?: number;
   suffix?: string;
   hint?: string;
+  /** Nothing was measured in this period, which is not the same as a bad result. */
+  empty?: boolean;
 }) {
   const tone = target != null ? toneForTarget(value, target) : "good";
   const classes = TONE_CLASSES[tone];
@@ -52,8 +55,8 @@ export function MetricMeter({
     <div className="rounded-2xl border border-border/60 bg-card p-4">
       <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">{label}</p>
       <p className="mt-1 text-3xl font-black tabular-nums tracking-tight">
-        {value.toFixed(1)}
-        <span className="ml-0.5 text-lg font-bold text-muted-foreground">{suffix}</span>
+        {empty ? "—" : value.toFixed(1)}
+        {empty ? null : <span className="ml-0.5 text-lg font-bold text-muted-foreground">{suffix}</span>}
       </p>
       <div
         className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted"
@@ -65,8 +68,8 @@ export function MetricMeter({
       >
         <div className={`h-full rounded-full ${classes.bar}`} style={{ width: `${width}%` }} />
       </div>
-      <p className={`mt-2 text-xs font-semibold ${classes.text}`}>
-        {target != null ? `${classes.label} · target ${(target * 100).toFixed(0)}%` : hint ?? ""}
+      <p className={`mt-2 text-xs font-semibold ${empty ? "text-muted-foreground" : classes.text}`}>
+        {empty ? "No shifts were recorded in this period" : target != null ? `${classes.label} · target ${(target * 100).toFixed(0)}%` : hint ?? ""}
       </p>
     </div>
   );

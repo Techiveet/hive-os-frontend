@@ -124,21 +124,25 @@ export default function ProductionOverviewPage() {
         <>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <MetricMeter
+              empty={overview.oee.planned_minutes === 0}
               label={t("production.overview.oee", "OEE")}
               value={overview.oee.oee}
               target={overview.targets.overall}
             />
             <MetricMeter
+              empty={overview.oee.planned_minutes === 0}
               label={t("production.overview.availability", "Availability")}
               value={overview.oee.availability}
               target={overview.targets.availability}
             />
             <MetricMeter
+              empty={overview.oee.planned_minutes === 0}
               label={t("production.overview.performance", "Performance")}
               value={overview.oee.performance}
               target={overview.targets.performance}
             />
             <MetricMeter
+              empty={overview.oee.planned_minutes === 0}
               label={t("production.overview.quality", "Quality")}
               value={overview.oee.quality}
               target={overview.targets.quality}
@@ -159,8 +163,8 @@ export default function ProductionOverviewPage() {
             <SummaryTile
               icon={<PackageCheck className="h-4 w-4" />}
               label={t("production.overview.good_output", "Good output")}
-              value={overview.oee.good_units.toLocaleString()}
-              meta={`${overview.oee.reject_units.toLocaleString()} ${t("production.overview.rejected", "rejected")}`}
+              value={overview.orders.produced_quantity.toLocaleString()}
+              meta={`${overview.orders.planned_quantity.toLocaleString()} planned`}
             />
             <SummaryTile
               href="/dashboard/production/orders?status=waiting_quality"
@@ -173,7 +177,7 @@ export default function ProductionOverviewPage() {
             {!factory || factory.screens.includes("water") ? <SummaryTile
               icon={<Droplets className="h-4 w-4" />}
               label={t("production.overview.water_compliance", "Treated water compliance")}
-              value={`${overview.water_treatment.compliance_percent.toFixed(1)}%`}
+              value={overview.water_treatment.logs === 0 ? "—" : `${overview.water_treatment.compliance_percent.toFixed(1)}%`}
               meta={`${overview.water_treatment.logs.toLocaleString()} ${t("production.overview.readings", "readings")} · ${overview.water_treatment.failed} ${t("production.overview.failed", "failed")}`}
               alert={overview.water_treatment.failed > 0}
             /> : null}

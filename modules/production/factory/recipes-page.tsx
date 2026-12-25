@@ -13,11 +13,12 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { getErrorMessage } from "@/lib/errors";
 import { ProductionShell } from "@/modules/production/components/production-shell";
 import { factoryApi, useFactory, type FactoryGood, type FactoryOptions, type Recipe, type RecipeCost, type RecipeItem, type RecipeKind } from "./api";
-import { Amount, AskFirst, Check, Choose, Facts, failed, Field, GoodPicker, money, num, Pages, Panel, StateBadge, words } from "./parts";
+import { Amount, AskFirst, Check, Choose, Facts, failed, Field, GoodPicker, money, num, Pages, Panel, StateBadge } from "./parts";
 
 const path = "/dashboard/production/boms";
 const states = { draft: "Draft", active: "In use", archived: "Old version" };
 const kinds: Record<RecipeKind, string> = { make: "Made here", pack: "Packed from bulk or single pieces", subcontract: "Made by another company", phantom: "A mix that is used at once and never stored" };
+const shortKinds: Record<RecipeKind, string> = { make: "Made here", pack: "Packed", subcontract: "Made outside", phantom: "Mix, not stored" };
 const roles = { input: "Material", co_product: "Made together (shares the cost)", by_product: "By-product (lowers the cost)" };
 
 export default function RecipesPage() {
@@ -55,7 +56,7 @@ function RecipeList({ onOpen }: { onOpen: (id: number) => void }) {
           <TableBody>{list.data.data.map((recipe) => (
             <TableRow key={recipe.id}>
               <TableCell>{recipe.good ? <button type="button" className="min-h-11 text-left font-medium underline underline-offset-4" onClick={() => onOpen(recipe.id)}>{recipe.good.name}</button> : <span>{recipe.product?.name ?? recipe.name} <span className="text-sm text-muted-foreground">(older recipe, make a new one)</span></span>}</TableCell>
-              <TableCell>{recipe.code}</TableCell><TableCell>{recipe.kind === "make" ? "Made here" : words(recipe.kind)}</TableCell><TableCell className="text-right tabular-nums">{num(recipe.batch_quantity)} {recipe.uom ?? recipe.good?.uom}</TableCell>
+              <TableCell>{recipe.code}</TableCell><TableCell>{shortKinds[recipe.kind]}</TableCell><TableCell className="text-right tabular-nums">{num(recipe.batch_quantity)} {recipe.uom ?? recipe.good?.uom}</TableCell>
               <TableCell className="text-right tabular-nums">{recipe.items_count}</TableCell><TableCell className="text-right tabular-nums">{recipe.operations_count}</TableCell><TableCell><StateBadge value={recipe.status} names={states} /></TableCell>
             </TableRow>))}</TableBody>
         </Table>
@@ -112,7 +113,7 @@ function CostPanel({ cost, unit }: { cost: RecipeCost; unit: string }) {
   return (
     <Panel title="What one batch should cost" about="Materials at what they cost in the store now, work at the hourly rates of the work centres.">
       <div className="grid gap-6 lg:grid-cols-2">
-        <table className="w-full max-w-md self-start text-sm"><tbody>{rows.filter(([, value]) => value !== 0).map(([label, value]) => <tr key={label}><th scope="row" className="py-1.5 text-left font-normal">{label}</th><td className="text-right tabular-nums">{money(value)}</td></tr>)}{cost.co_product_share > 0 ? <tr><th scope="row" className="py-1.5 text-left font-normal">Carried by products made together</th><td className="text-right tabular-nums">{num(cost.co_product_share)} %</td></tr> : null}<tr className="border-t font-semibold"><th scope="row" className="py-2 text-left">One {unit}</th><td className="text-right tabular-nums">{money(cost.unit)}</td></tr></tbody></table>
+        <table className="w-full max-w-md self-start text-sm"><tbody>{rows.filter(([, value]) => value !== 0).map(([label, value]) => <tr key={label}><th scope="row" className="py-1.5 text-left font-normal">{label}</th><td className="text-right tabular-nums">{money(value)}</td></tr>)}{cost.co_product_share > 0 ? <tr><th scope="row" className="py-1.5 text-left font-normal">Carried by products made together</th><td className="text-right tabular-nums">{num(cost.co_product_share)} %</td></tr> : null}<tr className="border-t font-semibold"><th scope="row" className="py-2 text-left">For 1 {unit}</th><td className="text-right tabular-nums">{money(cost.unit)}</td></tr></tbody></table>
         <Table><TableHeader><TableRow><TableHead>Material</TableHead><TableHead className="text-right">Quantity</TableHead><TableHead className="text-right">Cost</TableHead></TableRow></TableHeader><TableBody>{cost.lines.map((line) => <TableRow key={line.good_id}><TableCell>{line.name}{line.unit_cost === 0 ? <span className="text-sm text-muted-foreground"> (no cost known)</span> : null}</TableCell><TableCell className="text-right tabular-nums">{num(line.quantity)} {line.unit}</TableCell><TableCell className="text-right tabular-nums">{money(line.cost)}</TableCell></TableRow>)}</TableBody></Table>
       </div>
     </Panel>
