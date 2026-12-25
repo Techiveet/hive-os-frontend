@@ -34,10 +34,10 @@ export const salesModule: FrontendModuleDefinition = {
     {
       ...common,
       translationKey: "nav.sales_register",
-      fallbackLabel: "Retail Register",
+      fallbackLabel: "Point of Sale",
       href: "/dashboard/sales/register",
       icon: Barcode,
-      permissions: ["manage_sales"],
+      permissions: ["use_pos", "approve_pos", "manage_pos", "manage_sales"],
     },
     {
       ...common,

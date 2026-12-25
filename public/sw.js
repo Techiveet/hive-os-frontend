@@ -28,7 +28,7 @@ self.addEventListener("activate", (event) => {
       .then((keys) => {
         return Promise.all(
           keys
-            .filter((key) => key.startsWith("hive-os-shell-") && key !== CACHE_NAME)
+            .filter((key) => key.startsWith("hive-os-shell-") && key !== CACHE_NAME && key !== "hive-os-shell-till")
             .map((key) => caches.delete(key))
         );
       })
@@ -48,6 +48,26 @@ self.addEventListener("fetch", (event) => {
     url.port === "3000" ||
     url.port === "3001"
   ) {
+    return;
+  }
+
+  // The till has to open again without a connection. Its build files are asked from the server first and only taken from
+  // here when there is no answer, so an old chunk is never used while the server can be reached.
+  if (request.method === "GET" && url.origin === self.location.origin && url.pathname.startsWith("/_next/static/")) {
+    event.respondWith(
+      fetch(request).then(async (response) => {
+        const client = event.clientId ? await self.clients.get(event.clientId) : null;
+        if (response.status === 200 && client && new URL(client.url).pathname.startsWith("/dashboard/sales/register")) {
+          const copy = response.clone();
+          event.waitUntil(caches.open("hive-os-shell-till").then((cache) => cache.put(request, copy)));
+        }
+        return response;
+      }).catch(async (error) => {
+        const kept = await caches.match(request, { cacheName: "hive-os-shell-till" });
+        if (kept) return kept;
+        throw error;
+      })
+    );
     return;
   }
 
