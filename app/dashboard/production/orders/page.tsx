@@ -1,7 +1,1 @@
-"use client";
-
-import WorkOrdersPage from "@/modules/production/pages/WorkOrdersPage";
-
-export default function Page() {
-  return <WorkOrdersPage />;
-}
+export { default } from "@/modules/production/factory/orders-page";

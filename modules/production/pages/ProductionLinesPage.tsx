@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
   Select,
   SelectContent,
@@ -40,6 +41,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { usePermissions } from "@/hooks/use-permissions";
+import { factoryApi } from "@/modules/production/factory/api";
 import { productionApi } from "@/modules/production/api";
 import { dialogSelectDismissProps } from "@/modules/production/dialog-select-dismiss";
 import type { ProductionLine } from "@/modules/production/types";
@@ -60,6 +62,19 @@ const LINE_TYPES = [
   { value: "preform_blowing", label: "Preform Blowing" },
   { value: "packing", label: "Packing / Shrink Wrap" },
   { value: "manual", label: "Manual / Semi-Automatic" },
+  { value: "machine", label: "Machine" },
+  { value: "process", label: "Process (mixing, cooking, treatment)" },
+  { value: "line", label: "Assembly or filling line" },
+] as const;
+
+const COST_FIELDS = [
+  ["labour_rate", "Crew cost for one hour (ETB)"],
+  ["machine_rate", "Machine cost for one hour (ETB)"],
+  ["overhead_rate", "Overhead for one hour (ETB)"],
+  ["crew_size", "People"],
+  ["hours_per_day", "Hours a day"],
+  ["days_per_week", "Days a week"],
+  ["efficiency_percent", "Really worked (%)"],
 ] as const;
 
 type LineActiveFilter = "all" | "active" | "retired";
@@ -74,6 +89,14 @@ type LineForm = {
   output_warehouse_id: string;
   component_warehouse_id: string;
   commissioned_on: string;
+  labour_rate: string;
+  machine_rate: string;
+  overhead_rate: string;
+  crew_size: string;
+  hours_per_day: string;
+  days_per_week: string;
+  efficiency_percent: string;
+  service_asset_id: string;
   is_active: boolean;
   notes: string;
 };
@@ -87,6 +110,14 @@ const DEFAULT_LINE_FORM: LineForm = {
   output_warehouse_id: "",
   component_warehouse_id: "",
   commissioned_on: "",
+  labour_rate: "0",
+  machine_rate: "0",
+  overhead_rate: "0",
+  crew_size: "1",
+  hours_per_day: "8",
+  days_per_week: "6",
+  efficiency_percent: "100",
+  service_asset_id: "",
   is_active: true,
   notes: "",
 };
@@ -105,7 +136,15 @@ function lineToForm(line: ProductionLine): LineForm {
     supported_formats: (line.supported_formats ?? []).join(", "),
     output_warehouse_id: line.output_warehouse_id ? String(line.output_warehouse_id) : "",
     component_warehouse_id: line.component_warehouse_id ? String(line.component_warehouse_id) : "",
-    commissioned_on: line.commissioned_on ?? "",
+    commissioned_on: line.commissioned_on?.slice(0, 10) ?? "",
+    labour_rate: String(Number(line.labour_rate ?? 0)),
+    machine_rate: String(Number(line.machine_rate ?? 0)),
+    overhead_rate: String(Number(line.overhead_rate ?? 0)),
+    crew_size: String(Number(line.crew_size ?? 1)),
+    hours_per_day: String(Number(line.hours_per_day ?? 8)),
+    days_per_week: String(Number(line.days_per_week ?? 6)),
+    efficiency_percent: String(Number(line.efficiency_percent ?? 100)),
+    service_asset_id: line.service_asset_id ? String(line.service_asset_id) : "",
     is_active: line.is_active,
     notes: line.notes ?? "",
   };
@@ -121,11 +160,19 @@ function linePayloadFromForm(form: LineForm): Record<string, unknown> {
       .split(",")
       .map((value) => value.trim())
       .filter(Boolean),
-    output_warehouse_id: form.output_warehouse_id ? Number(form.output_warehouse_id) : undefined,
-    component_warehouse_id: form.component_warehouse_id ? Number(form.component_warehouse_id) : undefined,
-    commissioned_on: form.commissioned_on || undefined,
+    output_warehouse_id: form.output_warehouse_id ? Number(form.output_warehouse_id) : null,
+    component_warehouse_id: form.component_warehouse_id ? Number(form.component_warehouse_id) : null,
+    commissioned_on: form.commissioned_on || null,
+    labour_rate: Number(form.labour_rate) || 0,
+    machine_rate: Number(form.machine_rate) || 0,
+    overhead_rate: Number(form.overhead_rate) || 0,
+    crew_size: Number(form.crew_size) || 0,
+    hours_per_day: Number(form.hours_per_day) || 0,
+    days_per_week: Number(form.days_per_week) || 0,
+    efficiency_percent: Number(form.efficiency_percent) || 0,
+    service_asset_id: Number(form.service_asset_id) || null,
     is_active: form.is_active,
-    notes: form.notes || undefined,
+    notes: form.notes || null,
   };
 }
 
@@ -365,7 +412,7 @@ export default function ProductionLinesPage() {
         header: t("production.lines.rated_speed", "Rated speed"),
         cell: ({ row }) => (
           <span className="text-sm tabular-nums font-semibold">
-            {Number(row.original.rated_speed_bph).toLocaleString()} {t("production.lines.bph", "bph")}
+            {Number(row.original.rated_speed_bph).toLocaleString()} an hour
           </span>
         ),
       },
@@ -391,10 +438,12 @@ export default function ProductionLinesPage() {
         ),
       },
       {
-        accessorKey: "commissioned_on",
-        header: t("production.lines.commissioned", "Commissioned"),
+        id: "hour_cost",
+        header: "Cost of one hour",
         cell: ({ row }) => (
-          <span className="text-xs tabular-nums">{row.original.commissioned_on ?? "—"}</span>
+          <span className="text-sm tabular-nums">
+            ETB {(Number(row.original.labour_rate ?? 0) + Number(row.original.machine_rate ?? 0) + Number(row.original.overhead_rate ?? 0)).toLocaleString()}
+          </span>
         ),
       },
       {
@@ -424,17 +473,18 @@ export default function ProductionLinesPage() {
           const line = row.original;
           return (
             <div className="flex items-center gap-1">
-              <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => setInspectId(line.id)}>
+              <Button variant="ghost" size="sm" aria-label={`Show ${line.name}`} className="h-8 w-8 p-0" onClick={() => setInspectId(line.id)}>
                 <Eye className="h-3.5 w-3.5" />
               </Button>
               {canManage ? (
                 <>
-                  <Button variant="outline" size="sm" className="h-8 w-8 p-0" onClick={() => openEdit(line)}>
+                  <Button variant="outline" size="sm" aria-label={`Change ${line.name}`} className="h-8 w-8 p-0" onClick={() => openEdit(line)}>
                     <Pencil className="h-3.5 w-3.5" />
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
+                    aria-label={`Delete ${line.name}`}
                     className="h-8 w-8 p-0 text-destructive"
                     onClick={() => setDeleteTarget(line)}
                   >
@@ -453,10 +503,10 @@ export default function ProductionLinesPage() {
   if (!canView) {
     return (
       <ProductionShell
-        title={t("production.lines.title", "Production lines")}
+        title={t("production.lines.title", "Work centres")}
         description={t(
           "production.lines.subtitle",
-          "The rated speed here is the denominator of the OEE performance factor.",
+          "Machines, lines and places of work, with their speed, hours and hourly cost.",
         )}
       >
         <ProductionError
@@ -474,10 +524,10 @@ export default function ProductionLinesPage() {
 
   return (
     <ProductionShell
-      title={t("production.lines.title", "Production lines")}
+      title={t("production.lines.title", "Work centres")}
       description={t(
         "production.lines.subtitle",
-        "Nameplate speed, supported formats, and default warehouses — the master data OEE and work orders depend on.",
+        "Machines, lines and places of work, with their speed, hours and hourly cost. Job cards and OEE are counted from them.",
       )}
       actions={
         <div className="flex flex-wrap gap-2">
@@ -488,7 +538,7 @@ export default function ProductionLinesPage() {
           {canManage ? (
             <Button type="button" onClick={openCreate}>
               <Plus className="mr-2 h-4 w-4" />
-              {t("production.lines.add_btn", "Add line")}
+              {t("production.lines.add_btn", "Add a work centre")}
             </Button>
           ) : null}
         </div>
@@ -507,7 +557,7 @@ export default function ProductionLinesPage() {
         />
         <ProductionMetricCard
           title={t("production.lines.nameplate_total", "Combined nameplate")}
-          value={`${nameplateTotal.toLocaleString()} ${t("production.lines.bph", "bph")}`}
+          value={`${nameplateTotal.toLocaleString()} an hour`}
           description={t("production.lines.nameplate_desc", "Sum of rated speed on active lines")}
         />
       </div>
@@ -612,7 +662,7 @@ export default function ProductionLinesPage() {
                 <div>
                   <dt className="text-muted-foreground">{t("production.lines.rated_speed", "Rated speed")}</dt>
                   <dd className="font-semibold tabular-nums">
-                    {Number(inspectLine.rated_speed_bph).toLocaleString()} {t("production.lines.bph", "bph")}
+                    {Number(inspectLine.rated_speed_bph).toLocaleString()} an hour
                   </dd>
                 </div>
                 <div>
@@ -747,6 +797,7 @@ function LineFormDialog({
   onSubmit: () => void;
 }) {
   const { t } = useTranslation();
+  const machines = useQuery({ queryKey: ["factory", "machines"], queryFn: factoryApi.machines, enabled: open });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -757,8 +808,8 @@ function LineFormDialog({
         <DialogHeader>
           <DialogTitle>
             {form.id
-              ? t("production.lines.edit_title", "Edit production line")
-              : t("production.lines.create_title", "Add production line")}
+              ? t("production.lines.edit_title", "Change work centre")
+              : t("production.lines.create_title", "Add a work centre")}
           </DialogTitle>
           <DialogDescription>
             {t("production.lines.create_desc", "Describe the equipment as it runs, not as it was sold.")}
@@ -772,7 +823,7 @@ function LineFormDialog({
               id="line-name"
               value={form.name}
               onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
-              placeholder="Line 1 — PET Blow-Fill-Cap"
+              placeholder="Filling line 1"
             />
           </div>
           <div className="space-y-2">
@@ -803,7 +854,7 @@ function LineFormDialog({
             </Select>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="line-speed">{t("production.lines.rated_speed_bph", "Rated speed (bottles/hour)")}</Label>
+            <Label htmlFor="line-speed">{t("production.lines.rated_speed_bph", "Rated speed (units an hour)")}</Label>
             <Input
               id="line-speed"
               type="number"
@@ -835,6 +886,22 @@ function LineFormDialog({
             onChange={(value) => setForm((prev) => ({ ...prev, component_warehouse_id: value }))}
             allowClear
           />
+          <fieldset className="grid gap-4 rounded-lg border p-4 md:col-span-2 md:grid-cols-3">
+            <legend className="px-1 text-sm font-medium">Cost and time</legend>
+            {COST_FIELDS.map(([field, label]) => (
+              <div key={field} className="space-y-2">
+                <Label htmlFor={`line-${field}`}>{label}</Label>
+                <Input id={`line-${field}`} type="number" min="0" step="any" value={form[field]} onChange={(event) => setForm((prev) => ({ ...prev, [field]: event.target.value }))} />
+              </div>
+            ))}
+            <div className="space-y-2 md:col-span-2">
+              <Label htmlFor="line-asset">Machine in the maintenance module</Label>
+              <NativeSelect id="line-asset" className="w-full" value={form.service_asset_id} onChange={(event) => setForm((prev) => ({ ...prev, service_asset_id: event.target.value }))}>
+                <NativeSelectOption value="">None</NativeSelectOption>
+                {machines.data?.assets.map((asset) => <NativeSelectOption key={asset.id} value={String(asset.id)}>{asset.name}</NativeSelectOption>)}
+              </NativeSelect>
+            </div>
+          </fieldset>
           <div className="space-y-2">
             <Label htmlFor="line-commissioned">{t("production.lines.commissioned", "Commissioned on")}</Label>
             <Input

@@ -53,8 +53,6 @@ import {
 } from "@/components/ui/select";
 import { usePermissions } from "@/hooks/use-permissions";
 import { dialogSelectDismissProps } from "@/modules/production/dialog-select-dismiss";
-import { crmApi } from "@/modules/crm/api";
-import type { CrmContact } from "@/modules/crm/types";
 import { productionApi } from "@/modules/production/api";
 import type {
   ContainerBalance,
@@ -128,7 +126,8 @@ const DEFAULT_TYPE_FORM: TypeForm = {
 function movementPayloadFromForm(form: MovementForm): Record<string, unknown> {
   return {
     container_type_id: Number(form.container_type_id),
-    customer_contact_id: form.customer_contact_id ? Number(form.customer_contact_id) : undefined,
+    customer_contact_id: form.customer_contact_id && !form.customer_contact_id.startsWith("sales-") ? Number(form.customer_contact_id) : undefined,
+    sales_customer_id: form.customer_contact_id.startsWith("sales-") ? Number(form.customer_contact_id.slice(6)) : undefined,
     production_order_id: form.production_order_id ? Number(form.production_order_id) : undefined,
     movement_type: form.movement_type,
     quantity: Number(form.quantity),
@@ -186,9 +185,11 @@ function hasActiveMovementFilters(opts: {
   );
 }
 
-function contactLabel(contact: { id: number; name?: string | null; code?: string | null }): string {
-  if (contact.code && contact.name) return `${contact.code} — ${contact.name}`;
-  return contact.name || contact.code || `#${contact.id}`;
+/** A contact, or a customer of sales who has no contact yet (then id is null). */
+type Holder = { key: string; id: number | null; name: string; phone: string | null };
+
+function contactLabel(contact: Holder): string {
+  return contact.phone ? `${contact.name}, ${contact.phone}` : contact.name;
 }
 
 const PAGE_SIZE = 25;
@@ -301,11 +302,8 @@ export default function ContainerDepositsPage() {
   });
 
   const contactsQuery = useQuery({
-    queryKey: ["crm", "contacts", "container-picker", debouncedContactSearch, tab],
-    queryFn: async () =>
-      unwrapList<CrmContact>(
-        (await crmApi.listContacts({ limit: 250, search: debouncedContactSearch || undefined })).data,
-      ),
+    queryKey: ["production", "containers", "customers", debouncedContactSearch],
+    queryFn: () => productionApi.listContainerCustomers(debouncedContactSearch).then((res) => res.data as Holder[]),
     enabled: movementOpen || tab === "balances" || tab === "movements",
   });
 
@@ -387,13 +385,13 @@ export default function ContainerDepositsPage() {
 
   const summary: ContainerFleetSummary | undefined = summaryQuery.data?.data;
   const types: ContainerType[] = typesQuery.data?.data ?? [];
-  const contacts: CrmContact[] = contactsQuery.data ?? [];
+  const contacts: Holder[] = contactsQuery.data ?? [];
   const orders: ProductionOrder[] = ordersQuery.data?.data ?? [];
 
   const contactNameById = React.useMemo(() => {
     const map = new Map<number, string>();
     for (const contact of contacts) {
-      map.set(contact.id, contactLabel(contact));
+      if (contact.id !== null) map.set(contact.id, contact.name);
     }
     return map;
   }, [contacts]);
@@ -877,7 +875,7 @@ export default function ContainerDepositsPage() {
               onChange={(value) => setCustomerFilter(value === "all" ? "" : value)}
               options={[
                 { value: "all", label: t("production.common.all", "All") },
-                ...contacts.map((contact) => ({ value: String(contact.id), label: contactLabel(contact) })),
+                ...contacts.filter((contact) => contact.id !== null).map((contact) => ({ value: contact.key, label: contactLabel(contact) })),
               ]}
             />
             <label className="flex h-9 items-center gap-2 text-sm">
@@ -937,7 +935,7 @@ export default function ContainerDepositsPage() {
               onChange={(value) => setCustomerFilter(value === "all" ? "" : value)}
               options={[
                 { value: "all", label: t("production.common.all", "All") },
-                ...contacts.map((contact) => ({ value: String(contact.id), label: contactLabel(contact) })),
+                ...contacts.filter((contact) => contact.id !== null).map((contact) => ({ value: contact.key, label: contactLabel(contact) })),
               ]}
             />
             <FilterSelect
@@ -1371,7 +1369,7 @@ function MovementDialog({
   form: MovementForm;
   setForm: React.Dispatch<React.SetStateAction<MovementForm>>;
   types: ContainerType[];
-  contacts: CrmContact[];
+  contacts: Holder[];
   orders: ProductionOrder[];
   contactSearch: string;
   setContactSearch: (value: string) => void;
@@ -1459,7 +1457,7 @@ function MovementDialog({
               <SelectContent>
                 <SelectItem value="none">{t("production.containers.walk_in", "Walk-in")}</SelectItem>
                 {contacts.map((contact) => (
-                  <SelectItem key={contact.id} value={String(contact.id)}>
+                  <SelectItem key={contact.key} value={contact.key}>
                     {contactLabel(contact)}
                   </SelectItem>
                 ))}

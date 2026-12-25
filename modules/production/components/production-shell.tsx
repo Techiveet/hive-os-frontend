@@ -9,17 +9,30 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { useFactory } from "@/modules/production/factory/api";
 
-const sections = [
+/** name, address, the screen of the factory type it belongs to */
+const sections: [string, string, string?][] = [
   ["Overview", "/dashboard/production"],
-  ["Work Orders", "/dashboard/production/orders"],
-  ["Shift Runs", "/dashboard/production/runs"],
-  ["Water & CIP", "/dashboard/production/quality"],
-  ["Jars & Deposits", "/dashboard/production/containers"],
-  ["Batch Trace", "/dashboard/production/traceability"],
-  ["BOMs", "/dashboard/production/boms"],
-  ["Lines", "/dashboard/production/lines"],
-] as const;
+  ["Orders", "/dashboard/production/orders"],
+  ["Shop floor", "/dashboard/production/floor"],
+  ["Recipes", "/dashboard/production/boms"],
+  ["Planning", "/dashboard/production/planning"],
+  ["Tests", "/dashboard/production/tests"],
+  ["Lots and recalls", "/dashboard/production/traceability"],
+  ["Shifts and stops", "/dashboard/production/runs"],
+  ["Work centres", "/dashboard/production/lines"],
+  ["Water & CIP", "/dashboard/production/quality", "water"],
+  ["Jars & deposits", "/dashboard/production/containers", "containers"],
+  ["Reports", "/dashboard/production/reports"],
+  ["Factory setup", "/dashboard/production/settings"],
+];
+
+/** On a phone the row of screens is wider than the page: bring the open one into it. */
+const showActive = (link: HTMLAnchorElement | null) => {
+  const row = link?.closest("nav");
+  if (link && row) row.scrollLeft = link.offsetLeft - row.clientWidth / 2 + link.offsetWidth / 2;
+};
 
 export function ProductionShell({
   title,
@@ -33,19 +46,12 @@ export function ProductionShell({
   children: ReactNode;
 }) {
   const pathname = usePathname();
+  const screens = useFactory().data?.factory.screens;
   return (
     <section aria-labelledby="production-page-title" className="flex min-w-0 flex-col gap-6 pb-10">
-      <header className="relative overflow-hidden rounded-3xl border bg-[linear-gradient(135deg,hsl(var(--card))_15%,hsl(var(--primary)/0.09)_100%)] p-5 shadow-sm sm:p-7">
-        <div
-          aria-hidden="true"
-          className="absolute -right-16 -top-16 size-48 rounded-full bg-primary/10 blur-3xl"
-        />
+      <header className="relative overflow-hidden rounded-xl border bg-card p-5">
         <div className="relative flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <Factory aria-hidden="true" className="size-4 text-primary" />
-              <span>Production execution</span>
-            </div>
             <h1 id="production-page-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">
               {title}
             </h1>
@@ -54,9 +60,9 @@ export function ProductionShell({
           {actions ? <div className="relative flex shrink-0 flex-wrap gap-2">{actions}</div> : null}
         </div>
       </header>
-      <nav aria-label="Production sections" className="overflow-x-auto rounded-xl border bg-card p-1">
-        <div className="flex min-w-max gap-1">
-          {sections.map(([label, href]) => {
+      <nav aria-label="Production sections" className="relative overflow-x-auto rounded-xl border bg-card p-1">
+        <div className="flex min-w-max gap-1 lg:min-w-0 lg:flex-wrap">
+          {sections.filter(([, href, screen]) => !screen || !screens || screens.includes(screen) || pathname.startsWith(href)).map(([label, href]) => {
             const active =
               href === "/dashboard/production"
                 ? pathname === href
@@ -66,8 +72,9 @@ export function ProductionShell({
                 key={href}
                 href={href}
                 aria-current={active ? "page" : undefined}
+                ref={active ? showActive : undefined}
                 className={cn(
-                  "rounded-lg px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                  "flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                   active
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground",

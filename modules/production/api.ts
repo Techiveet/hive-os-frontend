@@ -71,6 +71,7 @@ export const productionApi = {
   deleteTreatmentLog: (id: number) => http.delete(`${BASE_URL}/water-treatment/${id}`),
 
   // Returnable containers and deposits
+  listContainerCustomers: (search: string) => http.get(`${BASE_URL}/containers/customers`, { params: { search: search || undefined } }),
   containerSummary: () => http.get(`${BASE_URL}/containers/summary`),
   listContainerBalances: (params?: Record<string, unknown>) =>
     http.get(`${BASE_URL}/containers/balances`, { params }),

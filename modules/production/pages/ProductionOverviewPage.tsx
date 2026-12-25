@@ -15,6 +15,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ProductionShell } from "@/modules/production/components/production-shell";
+import { useFactory } from "@/modules/production/factory/api";
 import { productionApi } from "@/modules/production/api";
 import type { ProductionLine, ProductionOverview } from "@/modules/production/types";
 import { DailyOutputChart, MetricMeter, ParetoBars } from "@/modules/production/components/metric-bars";
@@ -27,6 +29,7 @@ const isoDaysAgo = (days: number) => {
 
 export default function ProductionOverviewPage() {
   const { t } = useTranslation();
+  const factory = useFactory().data?.factory;
 
   const [from, setFrom] = React.useState(isoDaysAgo(29));
   const [to, setTo] = React.useState(isoDaysAgo(0));
@@ -53,21 +56,10 @@ export default function ProductionOverviewPage() {
   const lines: ProductionLine[] = linesQuery.data?.data ?? [];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-3xl font-black tracking-tight">
-            {t("production.overview.title", "Production Overview")}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {t(
-              "production.overview.subtitle",
-              "Line effectiveness, stoppage causes, reject drivers, and treated-water compliance.",
-            )}
-          </p>
-        </div>
-
-        {/* Filters in one row above the charts. */}
+    <ProductionShell
+      title={t("production.overview.title", "Production overview")}
+      description="How well the factory works: output, stops, rejects, waiting lots and work centres."
+      actions={
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <Label htmlFor="production-from" className="text-xs">
@@ -112,8 +104,13 @@ export default function ProductionOverviewPage() {
             </Select>
           </div>
         </div>
-      </div>
-
+      }
+    >
+      {factory && !factory.type ? (
+        <p className="rounded-xl border bg-card p-5">
+          Start by saying what the factory makes. <Link className="font-medium underline underline-offset-4" href="/dashboard/production/settings">Set up the factory</Link>
+        </p>
+      ) : null}
       {overviewQuery.isLoading ? (
         <div className="flex items-center gap-2 rounded-2xl border border-border/60 bg-card p-8 text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" />
@@ -127,21 +124,25 @@ export default function ProductionOverviewPage() {
         <>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <MetricMeter
+              empty={overview.oee.planned_minutes === 0}
               label={t("production.overview.oee", "OEE")}
               value={overview.oee.oee}
               target={overview.targets.overall}
             />
             <MetricMeter
+              empty={overview.oee.planned_minutes === 0}
               label={t("production.overview.availability", "Availability")}
               value={overview.oee.availability}
               target={overview.targets.availability}
             />
             <MetricMeter
+              empty={overview.oee.planned_minutes === 0}
               label={t("production.overview.performance", "Performance")}
               value={overview.oee.performance}
               target={overview.targets.performance}
             />
             <MetricMeter
+              empty={overview.oee.planned_minutes === 0}
               label={t("production.overview.quality", "Quality")}
               value={overview.oee.quality}
               target={overview.targets.quality}
@@ -150,7 +151,7 @@ export default function ProductionOverviewPage() {
 
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <SummaryTile
-              href="/dashboard/production/orders?open_only=1"
+              href="/dashboard/production/orders?status=open"
               icon={<Factory className="h-4 w-4" />}
               label={t("production.overview.open_orders", "Open work orders")}
               value={overview.orders.open.toLocaleString()}
@@ -162,24 +163,24 @@ export default function ProductionOverviewPage() {
             <SummaryTile
               icon={<PackageCheck className="h-4 w-4" />}
               label={t("production.overview.good_output", "Good output")}
-              value={overview.oee.good_units.toLocaleString()}
-              meta={`${overview.oee.reject_units.toLocaleString()} ${t("production.overview.rejected", "rejected")}`}
+              value={overview.orders.produced_quantity.toLocaleString()}
+              meta={`${overview.orders.planned_quantity.toLocaleString()} planned`}
             />
             <SummaryTile
-              href="/dashboard/production/orders?qa_status=pending"
+              href="/dashboard/production/orders?status=waiting_quality"
               icon={<ShieldCheck className="h-4 w-4" />}
               label={t("production.overview.awaiting_qa", "Batches awaiting QA")}
               value={overview.orders.awaiting_qa.toLocaleString()}
               meta={`${overview.orders.quarantined.toLocaleString()} ${t("production.overview.quarantined", "quarantined or rejected")}`}
               alert={overview.orders.quarantined > 0}
             />
-            <SummaryTile
+            {!factory || factory.screens.includes("water") ? <SummaryTile
               icon={<Droplets className="h-4 w-4" />}
               label={t("production.overview.water_compliance", "Treated water compliance")}
-              value={`${overview.water_treatment.compliance_percent.toFixed(1)}%`}
+              value={overview.water_treatment.logs === 0 ? "—" : `${overview.water_treatment.compliance_percent.toFixed(1)}%`}
               meta={`${overview.water_treatment.logs.toLocaleString()} ${t("production.overview.readings", "readings")} · ${overview.water_treatment.failed} ${t("production.overview.failed", "failed")}`}
               alert={overview.water_treatment.failed > 0}
-            />
+            /> : null}
           </div>
 
           {/* The jar fleet is a standing position rather than a period figure,
@@ -335,7 +336,7 @@ export default function ProductionOverviewPage() {
           </div>
         </>
       )}
-    </div>
+    </ProductionShell>
   );
 }
 

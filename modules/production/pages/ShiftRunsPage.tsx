@@ -709,10 +709,10 @@ export default function ShiftRunsPage() {
 
   return (
     <ProductionShell
-      title={t("production.runs.title", "Shift Runs")}
+      title={t("production.runs.title", "Shifts and stops")}
       description={t(
         "production.runs.subtitle",
-        "Counts are entered once, here. Work order totals and OEE are both derived from these rows.",
+        "Every shift with its count and its stops. OEE is counted from them.",
       )}
       actions={
         <div className="flex flex-wrap gap-2">
